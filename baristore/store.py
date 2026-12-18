@@ -345,6 +345,33 @@ def newer(offered, installed_version, installed_date=""):
     return bool(when and then) and when > then
 
 
+APPNEST_SOURCE = "https://raw.githubusercontent.com/teefixx/AppNest/altstore/apps.json"
+APPNEST_IPA = "https://github.com/SideloadLabs/AppNest/releases/download/nightly/LiveContainer.ipa"
+
+
+def appnest_copy(app, source, bundle_id, versions):
+    # Only opt in these two entries. Never trust source-supplied catalog keys,
+    # bundle overrides or recommendations from a third-party feed.
+    if source["url"] != APPNEST_SOURCE:
+        return ""
+    meta = app.get("baristore")
+    name = _text(meta, "copy")
+    if name not in ("LiveContainer2", "LiveContainer3") or bundle_id != "com.kdt." + name:
+        return ""
+    # Older stores take the prebuilt IPA. This fork needs the unmodified
+    # standalone Nightly, verified before the on-device copy is made.
+    if isinstance(meta, dict) and "nightly" in meta:
+        original = meta["nightly"]
+        digest = _text(original, "sha256")
+        if (len(versions) != 1 or _text(original, "downloadURL") != APPNEST_IPA or
+                not re.fullmatch("[0-9a-f]{64}", digest) or not _size(original)):
+            return ""
+        versions[0].update(url=APPNEST_IPA, sha256=digest, size=_size(original))
+    if not all(v["url"] == APPNEST_IPA and re.fullmatch("[0-9a-f]{64}", v["sha256"]) for v in versions):
+        return ""
+    return name
+
+
 def parse_source(doc, source):
     """Parses an AltSource document (versions[] or the legacy flat fields),
     with the beta tracks of SideStore's format (`releaseChannels`: a track
@@ -402,10 +429,12 @@ def parse_source(doc, source):
         versions = [v for v in versions if v["url"]]
         if not versions:
             continue
-        copy = _text(ours(a), "copy")
+        local_copy = appnest_copy(a, source, bundle_id, versions)
+        copy = local_copy or _text(ours(a), "copy")
+        catalog_key = ("appnest:" + bundle_id) if local_copy else (_text(ours(a), "key") or bundle_id)
         for v in versions:
             v["copy"] = copy
-        apps.append({"key": _text(ours(a), "key") or bundle_id, "bundle_id": bundle_id, "name": _text(a, "name"),
+        apps.append({"key": catalog_key, "bundle_id": bundle_id, "name": _text(a, "name"),
                      "developer": _text(a, "developerName"), "subtitle": _text(a, "subtitle"),
                      "description": _text(a, "localizedDescription"), "icon": _text(a, "iconURL"),
                      "tint": _text(a, "tintColor"), "category": _text(a, "category").lower(),

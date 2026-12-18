@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.repository == 'barismd/BariStore'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

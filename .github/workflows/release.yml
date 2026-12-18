@@ -1,53 +1,67 @@
-name: Test and release
-
+name: Test and sync BariStore
 on:
   push:
     branches: [main]
-    paths: ["baristore/**", "tests/**", "docs/install.sh", ".github/workflows/release.yml"]
+  schedule:
+    - cron: "41 * * * *"
   workflow_dispatch:
-
 permissions:
-  contents: write
-
-# One run at a time: a second one waits, as both would replace the same release.
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
+  contents: read
+concurrency: baristore-sync
 jobs:
-  release:
+  check:
+    if: github.repository == 'teefixx/BariStore'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    outputs:
+      tip: ${{ steps.compare.outputs.tip }}
+      tree: ${{ steps.prepare.outputs.tree }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: compare
+        run: |
+          tip=$(git ls-remote --exit-code https://github.com/barismd/BariStore.git refs/heads/main | cut -f1)
+          [[ "$tip" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$tip" != "$(cat .github/upstream-sha)" ]]; then
+            echo "tip=$tip" >> "$GITHUB_OUTPUT"
+          fi
+      - id: prepare
+        if: steps.compare.outputs.tip != ''
+        env:
+          TIP: ${{ steps.compare.outputs.tip }}
+        run: |
+          bash .github/sync.sh "$TIP"
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
+        if: steps.compare.outputs.tip != '' || github.event_name != 'schedule'
         with:
           python-version: "3.13"
-      # What a-Shell ships with its Python; nothing else is used.
-      - name: Tests
+      - name: Test install, updates, AppNest copies and upstream functionality
+        if: steps.compare.outputs.tip != '' || github.event_name != 'schedule'
         run: |
           pip install -q cryptography pillow
           for t in tests/test_*.py; do python3 -I "$t" || exit 1; done
-      - name: Tests with a-Shell's cryptography (3.4.8)
-        run: |
           python3 -m venv "$RUNNER_TEMP/ashell"
           "$RUNNER_TEMP/ashell/bin/pip" install -q "cryptography==3.4.8" pillow
           for t in tests/test_*.py; do "$RUNNER_TEMP/ashell/bin/python" -I "$t" || exit 1; done
-      - name: Publish the release
+  publish:
+    needs: check
+    if: needs.check.outputs.tip != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Reproduce and publish only the tested tree
         env:
-          GH_TOKEN: ${{ github.token }}
+          TIP: ${{ needs.check.outputs.tip }}
+          TREE: ${{ needs.check.outputs.tree }}
         run: |
-          version="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' baristore/__init__.py)"
-          # a-Shell's builds update from this branch, not from releases; a release
-          # names the build. Open Minis's and rootshell's builds are no longer
-          # published for (owner, 1.4.3): they keep the build they have.
-          notes="BariStore ${version} for a-Shell, from ${GITHUB_SHA} ($(date -u +%Y-%m-%d)). Install: open a-Shell and run
-          curl -fsSL https://barismd.github.io/BariStore/install.sh | sh
-          (https://barismd.github.io/BariStore/). Coming from Open Minis or rootshell: https://github.com/barismd/BariStore/blob/main/docs/switching.md"
-          kind="--latest"; case "$version" in *-*) kind="--prerelease";; esac
-          # v<version>: one release per version; a version published again
-          # replaces its release, so its tag and notes are this build's.
-          if gh release view "v$version" >/dev/null 2>&1; then
-            gh release delete "v$version" --cleanup-tag --yes
-          fi
-          gh release create "v$version" $kind --title "BariStore $version" --notes "$notes" --target "${GITHUB_SHA}"
+          bash .github/sync.sh "$TIP"
+          test "$(git write-tree)" = "$TREE"
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Sync barismd/BariStore $TIP"
+          git push origin HEAD:main

@@ -1,6 +1,6 @@
 #!/bin/sh
 # BariStore for a-Shell and a-Shell mini (the website's install line, https://barismd.github.io/BariStore/):
-#   curl -fsSL https://barismd.github.io/BariStore/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/teefixx/BariStore/main/docs/install.sh | sh
 # Puts BariStore in Documents/.baristore/app and the `baristore` command in
 # Documents/bin (a-Shell looks for commands there). Run it again to install
 # the newest build; `baristore update` does the same from BariStore.
@@ -28,7 +28,7 @@ if [ "$TERM_PROGRAM" != "a-Shell" ]; then
 fi
 
 DOCS="$HOME/Documents"
-TARBALL="${BARISTORE_TARBALL:-https://codeload.github.com/barismd/BariStore/tar.gz/refs/heads/main}"
+TARBALL="${BARISTORE_TARBALL:-https://codeload.github.com/teefixx/BariStore/tar.gz/refs/heads/main}"
 APP="$DOCS/.baristore/app"
 WORK="$DOCS/.baristore/install"
 

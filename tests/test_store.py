@@ -235,6 +235,35 @@ class Store(unittest.TestCase):
             store._client = old
             helpers.stop(listener)
 
+    def test_appnest_only_grants_matching_copy_from_exact_source(self):
+        from baristore import update
+        self.assertIn("/teefixx/BariStore/main/", update.VERSION_URL)
+        self.assertIn("/teefixx/BariStore/", update.TARBALL_URL)
+        self.assertIn("/barismd/BariStore/", store.OWN)
+        for n in ("2", "3"):
+            name = "LiveContainer" + n
+            original = dict(downloadURL=store.APPNEST_IPA, sha256="a" * 64, size=123)
+            meta = dict(copy=name, nightly=original, key="ignored", bundleIdentifier="ignored")
+            a = dict(bundleIdentifier="com.kdt." + name, baristore=meta, name="AppNest " + n,
+                     versions=[dict(version="4.2.1", downloadURL="https://example.org/ready.ipa")])
+
+            def parse(url=store.APPNEST_SOURCE):
+                return store.parse_source({"apps": [a]}, store.source(url, "AppNest"))[1][0]
+
+            app = parse()
+            self.assertEqual(app["key"], "appnest:com.kdt." + name)
+            self.assertEqual(app["bundle_id"], a["bundleIdentifier"])
+            v = app["versions"][0]
+            self.assertEqual((v["copy"], v["url"], v["size"], v["sha256"]),
+                             (name, store.APPNEST_IPA, 123, "a" * 64))
+            for other in (store.APPNEST_SOURCE + ".fake", store.APPNEST_SOURCE.replace("https:", "http:")):
+                self.assertEqual(parse(other)["versions"][0]["copy"], "")
+            meta["copy"] = "LiveContainer1"
+            self.assertEqual(parse()["versions"][0]["copy"], "")
+            meta["copy"] = name
+            original["sha256"] = ""
+            self.assertEqual(parse()["versions"][0]["copy"], "")
+
     def test_baristores_own_source(self):
         """BariStore's source (the altsource branch's apps.json, 1.4.3) gives
         its apps as 1.4.2's picks were: their keys, identifiers, copies,

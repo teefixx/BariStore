@@ -12,9 +12,10 @@ import re
 import shutil
 import tarfile
 
-from . import BRANCH, REPOSITORY, VERSION, http, state, store
+from . import BRANCH, VERSION, http, state, store
 from .log import line as log
 
+REPOSITORY = "teefixx/BariStore"  # Keep the built-in catalog on barismd.
 VERSION_URL = "https://raw.githubusercontent.com/%s/%s/baristore/__init__.py" % (REPOSITORY, BRANCH)
 TARBALL_URL = "https://codeload.github.com/%s/tar.gz/refs/heads/%s" % (REPOSITORY, BRANCH)
 
