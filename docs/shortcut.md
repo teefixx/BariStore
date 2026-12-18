@@ -69,3 +69,15 @@ Name it after the app, then ⓘ › **Add to Home Screen**.
 - The JIT script (universal, legacy, geode, macios or detach, as in StikDebug, or one imported in Options › JIT
   scripts: `js:` and its name) is chosen on the app's page, or given after the identifier:
   `baristore openjit APP universal`.
+
+## Switch guests in AppNest or LiveContainer
+
+This fork supports `baristore openlc APP`. Use the guest identifier from My Apps › In LiveContainer.
+For example, replace `baristore openjit lc org.example.Reader` with `baristore openlc org.example.Reader`.
+Connect the same loopback VPN and use a-Shell's Execute Command with Open the app set to Yes.
+On iOS 27, try Execute Long Command if a-Shell only brings the existing window to the front.
+
+Save your work first. This restarts the host and selects the requested guest's default container.
+It uses the paired device and developer disk image without attaching a debugger. Use the original
+`openjit lc` command for guests requiring JIT. Both commands are also accepted in a running
+BariStore terminal. Finish any active task before switching. Hidden or locked guests are excluded.

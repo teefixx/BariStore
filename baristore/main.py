@@ -2,6 +2,7 @@
 
     baristore                 open the store
     baristore refresh         refresh apps
+    baristore openlc APP      restart with a guest without JIT
     baristore openjit APP     open an app with JIT (its identifier)
     baristore openjit lc APP  open an app inside LiveContainer with JIT
     baristore update          update BariStore
@@ -40,6 +41,7 @@ USAGE = """baristore           open the store
 baristore open …    a BariStore link's
                     command (links.html)
 baristore refresh   refresh apps
+baristore openlc APP  restart with a guest without JIT
 baristore openjit APP [script]
                     open an app with JIT
 baristore openjit lc APP [script]
@@ -289,6 +291,24 @@ def main(argv, restarted=False, kept=None):
         if restarted:       # the store a link started was updated: into the new build, the link shown already
             return serve(Running.load(), True, kept)
         return open_link(argv[1:], Running.load(), kept)
+    if command == "openlc":
+        if len(argv) != 2 or not argv[1].strip():
+            say(USAGE)
+            return 1
+        progress = Progress(shortcut)
+        progress()
+        running, busy = task_store(Running.load())
+        failing = "Could not start %s." % argv[1]
+        if busy_there(busy, failing):
+            return 1
+        if running:
+            return follow_there(running, {"action": "openlc", "bundle_id": argv[1]}, failing)
+        from . import app as app_mod
+        held.start()
+        store = app_mod.App()
+        store.spawn("Starting %s" % argv[1], {"action": "openlc", "command": True, "bundle_id": argv[1]},
+                    lambda a: a.enable_jit_lc(argv[1], with_jit=False))
+        return follow_here(store, failing)
     if command not in (None, "refresh", "update", "openjit") or (command == "openjit" and len(argv) < 2) \
             or (command == "openjit" and argv[1] == "lc" and len(argv) < 3):
         say(USAGE)
@@ -484,8 +504,9 @@ def follow_there(r, request, failing):
     there, its answer here; its page shows a question it asks. A store that
     stops answering (a-Shell left meanwhile) is waited for 20 s, not 85."""
     # A command's task (a Shortcut's) asks for Wi-Fi, never for mobile data (S27).
-    if (r.ask("api/action", dict(request, command=True), timeout=8) or {}).get("ok") is not True:
-        say(texts.sentences(failing, "BariStore did not answer."))
+    reply = r.ask("api/action", dict(request, command=True), timeout=8) or {}
+    if reply.get("ok") is not True:
+        say(texts.sentences(failing, reply.get("message") or "BariStore did not answer."))
         return 1
     lost, asked = 0, False
     while True:
@@ -522,6 +543,30 @@ def refresh(there, busy):
     store = app.App()
     store.spawn("Refreshing all apps", None, lambda a: a.refresh_all())
     return follow_here(store, failing)
+
+
+def guest_line(store, line):
+    """Accept a Shortcut delivered as input to the active a-Shell window.
+    Only dispatch explicit guest commands. Never evaluate shell input."""
+    from . import web
+    from .device import jit
+    parts = line.split()
+    if parts[:1] == ["baristore"]:
+        parts = parts[1:]
+    if parts[:1] == ["openlc"] and len(parts) == 2:
+        request = {"action": "openlc", "bundle_id": parts[1]}
+    elif parts[:2] == ["openjit", "lc"] and len(parts) in (3, 4):
+        if len(parts) == 4 and not jit.known(parts[3]):
+            return False
+        request = {"action": "jit", "lc": True, "bundle_id": parts[2], "name": parts[2],
+                   "script": parts[3] if len(parts) == 4 else ""}
+    else:
+        return False
+    request["command"] = True
+    result = web.action(store, request, None)
+    if not result["ok"]:
+        say(result["message"])
+    return True
 
 
 def read_lines(lines):
@@ -604,7 +649,7 @@ def serving(store, server, bridge, running, saved, restarted, kept, events):
                 line = typed.get_nowait()
             except queue.Empty:
                 continue
-            # "quit" quits, "log" prints the log, other words get a hint; an
+            # Guest commands run on the existing task thread. An
             # empty line and the input's end do nothing.
             if line is None:
                 continue
@@ -614,6 +659,8 @@ def serving(store, server, bridge, running, saved, restarted, kept, events):
             if word in ("q", "quit", "exit"):
                 event = "quit"
                 break
+            if guest_line(store, word):
+                continue
             if word in ("log", "baristore log"):
                 from . import doctor
                 say(doctor.report(store, False))

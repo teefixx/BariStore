@@ -2411,7 +2411,7 @@ class App:
         script = jit.choose(e.name, bundle_id, e.jit_requests, self.facts, chosen, e.jit_read)
         return self._start_jit(s, bundle_id, e.name, script)
 
-    def enable_jit_lc(self, bundle_id, script=None):
+    def enable_jit_lc(self, bundle_id, script=None, *, with_jit=True):
         """JIT for an app inside LiveContainer, in one tap (owner, 1.4.0-alpha.3):
         LiveContainer started under the debugger with the app as its `selected`
         one, as its own JIT launch does (lcapps.py), served as StikDebug serves
@@ -2433,6 +2433,11 @@ class App:
         if found is None:
             raise TaskError("LiveContainer does not have %s, or hides or locks it." % bundle_id)
         a, own_script = found
+        if not with_jit:
+            self.step("Starting %s" % a["name"])
+            self.check_cancel()
+            jit.launch(s, lc, False, ["-selected", a["folder"]])
+            return a["name"]
         chosen = script or state.settings()["jit_scripts"].get("lc:" + a["bundle_id"])
         if not chosen and own_script and (self.facts is None or jit.has_txm(self.facts)):
             return self._start_jit(s, lc, a["name"], jsjit.PREFIX, ["-selected", a["folder"]],

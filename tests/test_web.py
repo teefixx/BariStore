@@ -792,6 +792,52 @@ class Web(unittest.TestCase):
         self.web.shown_at -= 3.5            # no ask for 3.5 s: a-Shell is not in front
         self.assertFalse(ping())
 
+    def test_guest_commands_while_running(self):
+        from unittest.mock import patch
+        from baristore import main
+        running = main.Running(self.port, KEY)
+        with patch.object(main.Running, "load", return_value=running), patch.object(
+                self.app, "enable_jit_lc", return_value="Opened") as start:
+            self.assertEqual(main.main(["openlc", "org.example.Reader"]), 0)
+            start.assert_called_once_with("org.example.Reader", with_jit=False)
+            self.wait_task()
+            self.assertEqual(main.main(["openjit", "lc", "net.example.Music"]), 0)
+            start.assert_called_with("net.example.Music", None)
+            self.wait_task()
+            for line in ["baristore openlc org.other.App", "baristore openjit lc io.example.Video"]:
+                self.assertTrue(main.guest_line(self.app, line))
+                self.assertFalse(self.wait_task()["error"])
+            self.assertEqual(start.call_count, 4)
+            self.assertFalse(main.guest_line(self.app, "baristore openlc"))
+            self.assertFalse(main.guest_line(self.app, "baristore openlc guest extra"))
+            self.assertFalse(main.guest_line(self.app, "baristore openjit lc"))
+            self.assertFalse(main.guest_line(self.app, "baristore update"))
+
+    def test_guest_cold_start(self):
+        from unittest.mock import patch
+        from baristore import main
+        with patch.object(main.Running, "load", return_value=None), patch.object(
+                app_mod.App, "enable_jit_lc", return_value="Opened") as start, patch.object(main.held, "start"):
+            self.assertEqual(main.main(["openlc", "org.example.Cold"]), 0)
+            start.assert_called_once_with("org.example.Cold", with_jit=False)
+
+    def test_guest_restart_without_debugger(self):
+        from unittest.mock import patch
+        guest = {"name": "Reader", "bundle_id": "org.example.Reader", "folder": "Reader-2.app"}
+        with patch.object(self.app, "jit_device", return_value="session"), patch.object(
+                self.app, "lc_id", return_value="host"), patch.object(app_mod.services, "app_container"), patch.object(
+                app_mod.lcapps, "find", return_value=(guest, "unused")) as find, patch.object(
+                app_mod.lcapps, "give_container"), patch.object(app_mod.jit, "launch") as launch, patch.object(
+                self.app, "_start_jit") as attach:
+            self.assertTrue(self.action(action="openlc", bundle_id=guest["bundle_id"])["ok"])
+            self.assertFalse(self.wait_task()["error"])
+            launch.assert_called_once_with("session", "host", False, ["-selected", guest["folder"]])
+            find.return_value = None
+            self.assertTrue(self.action(action="openlc", bundle_id="unknown")["ok"])
+            self.assertTrue(self.wait_task()["error"])
+            self.assertEqual(launch.call_count, 1)
+            attach.assert_not_called()
+
     def test_a_shortcut_task_goes_to_the_store_only_in_front(self):
         # owner, 1.4.1: a-Shell mini left in the app switcher, its store took the Refresh all Shortcut's task, iOS
         # stopped it, and the Shortcut said "The operation took too long"; the store refreshed once opened again.

@@ -713,6 +713,9 @@ def action(app, r, web):
         if name == "delete":
             bid = _s(r, "bundle_id")
             return started("Deleting %s" % _s(r, "name"), lambda a: a.delete_app(bid))
+        if name == "openlc":
+            bid = _s(r, "bundle_id")
+            return started("Starting %s" % bid, lambda a: a.enable_jit_lc(bid, with_jit=False))
         if name == "jit":
             bid, script = _s(r, "bundle_id"), _s(r, "script") or None
             if r.get("lc") is True:
