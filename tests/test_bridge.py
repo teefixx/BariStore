@@ -578,6 +578,29 @@ class BridgeTest(unittest.TestCase):
         self.b.stop()
         self.assertEqual("\n".join(log_mod.recent()).count("BariStore's icon was tapped while it runs"), 2)
 
+    def test_running_store_execute_command(self):
+        method = Obj(imp=ORIGINAL)
+        lookup = self.rt.method
+        self.rt.method = lambda cls, n: method if n == "scene:continueUserActivity:" else lookup(cls, n)
+        got = self.catch()
+
+        def send(body, kind="AsheKube.app.a-Shell.ExecuteCommand"):
+            url = Obj(absoluteString=lambda: Text("ashell:" + body))
+            info = Obj(objectForKey_=lambda key: url if key.value == "url" else None)
+            self.rt.imps[method.imp]("self", "cmd", "scene", Obj(activityType=lambda: Text(kind), userInfo=lambda: info))
+
+        send("baristore%20openlc%20com.atebits.Tweetie2%0A")
+        send("baristore%20openjit%20lc%20org.demo.Guest%0A")
+        self.assertEqual(got.get(timeout=5), links.read(["lcstart", "com.atebits.Tweetie2"]))
+        self.assertEqual(got.get(timeout=5), links.read(["lcjit", "org.demo.Guest"]))
+        self.assertFalse(self.rt.original_calls)
+        send("baristore%20openlc%20org.demo.App%0Aecho%20test%0A")
+        send("baristore%20openlc%20org.demo.App", "other")
+        send("baristore%20refresh%0A")
+        self.assertEqual(len(self.rt.original_calls), 3)
+        self.b.stop()
+        self.assertEqual(method.imp, ORIGINAL)
+
     def test_a_jit_icon_is_a_link(self):
         got = self.catch()
         self.rt.native(context("ashell://baristore%20open%20jit%20com.a.b"),

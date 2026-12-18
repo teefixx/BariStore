@@ -947,7 +947,8 @@ class Bridge:
                     delegate = next((d for d in delegates if d), None)
                     if delegate is None:
                         raise Missing("no scene delegate")
-                    method = rt.method(rt.class_of(delegate), "scene:openURLContexts:")
+                    delegate_class = rt.class_of(delegate)
+                    method = rt.method(delegate_class, "scene:openURLContexts:")
                     if method is None:
                         raise Missing("no scene:openURLContexts:")
                     original = rt.imp(method)
@@ -956,12 +957,47 @@ class Bridge:
                     _kept.append(callback)
                     rt.set_imp(method, ours)
                 self.catch = Catch(method, original, found)
+                try:
+                    activity = rt.method(delegate_class, "scene:continueUserActivity:")
+                    if activity and activity != method:
+                        previous = rt.imp(activity)
+                        callback, ours = rt.make_imp(self._activity_handler(rt.imp_caller(previous), found, wants))
+                        _kept.append(callback)
+                        rt.set_imp(activity, ours)
+                        self.catch.activity = (activity, previous)
+                except Exception as e:
+                    log("bridge: Execute Command unavailable (%s)" % e)
             except Exception as e:
                 log("bridge: links are not taken from a-Shell's handler (%s): a link waits until BariStore quits" % e)
                 return False
         threading.Thread(target=self._deliver, args=(found, take), daemon=True, name="links").start()
         log("bridge: links reach the running BariStore")
         return True
+
+    def _activity_handler(self, original, found, wants):
+        """Handle only a single guest command while the store owns this window."""
+        rt = self.rt
+
+        def handler(this, cmd, scene, activity):
+            try:
+                if wants():
+                    with rt.pool():
+                        kind = rt.text(rt.send(activity, "activityType"))
+                        if kind == "AsheKube.app.a-Shell.ExecuteCommand":
+                            info = rt.send(activity, "userInfo")
+                            url = rt.send(info, "objectForKey:", rt.string("url"), argtypes=[_id])
+                            if rt.responds(url, "absoluteString"):
+                                args = links.guest_activity(rt.text(rt.send(url, "absoluteString")))
+                                if args:
+                                    found.put(args)
+                                    return
+            except BaseException:
+                pass
+            try:
+                original(this, cmd, scene, activity)
+            except BaseException:
+                pass
+        return handler
 
     def _handler(self, original, found, wants):
         """a-Shell's `scene:openURLContexts:`, as BariStore replaces it: on
@@ -1017,6 +1053,11 @@ class Bridge:
             log("bridge: links go to a-Shell again")
         except Exception as e:
             log("bridge: could not put a-Shell's link handler back (%s)" % e)
+        if caught.activity:
+            try:
+                self.rt.set_imp(*caught.activity)
+            except Exception as e:
+                log("bridge: could not restore Execute Command (%s)" % e)
         caught.found.put(None)
 
 
@@ -1025,4 +1066,5 @@ class Catch:
     (its address), and the links waiting for `Bridge._deliver`."""
 
     def __init__(self, method, original, found):
+        self.activity = None
         self.method, self.original, self.found = method, original, found

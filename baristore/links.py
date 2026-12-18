@@ -122,6 +122,19 @@ def again(d):
     return {"kind": "", "parts": [], "error": error if isinstance(error, str) and error else "This link opens nothing."}
 
 
+def guest_activity(address):
+    """Execute Command sends an ashell: URL with one newline per command.
+    Pass multi-command shortcuts and all other actions back to a-Shell."""
+    scheme, _, body = address.partition(":")
+    if scheme not in ("ashell", "ashellplus", "ashellmini") or len(body) > MOST:
+        return None
+    cmd = urllib.parse.unquote(body.removeprefix("//"))
+    match = re.fullmatch(r"baristore[ \t]+(openlc|openjit[ \t]+lc)[ \t]+([A-Za-z0-9.-]+)[ \t]*\r?\n?", cmd)
+    if match:
+        return ["lcstart" if match[1] == "openlc" else "lcjit", match[2]]
+    return None
+
+
 def from_url(address):
     """What a running store takes from an address a-Shell was opened with,
     decoded as its scene delegate does (what follows `scheme:`, a leading
