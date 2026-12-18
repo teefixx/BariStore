@@ -364,12 +364,12 @@ def appnest_apps(apps, c):
     main = next((a for a in apps if a["bundle_id"] == "com.kdt.livecontainer" and
                  a["versions"][0]["url"] == APPNEST_IPA), None)
     if not main:
-        raise SourceError("Cannot find the official standalone AppNest Nightly.")
+        raise SourceError("Could not verify the AppNest Nightly release.")
     try:
         r = get(c or client(), APPNEST_RELEASE, "application/json")
         if not r.ok:
             r.read()
-            raise SourceError("AppNest Nightly metadata unavailable (HTTP %d)." % r.status)
+            raise SourceError("It answered HTTP %d." % r.status)
         release = r.json()
     except http.HttpError as e:
         raise SourceError(why(e))
@@ -377,7 +377,7 @@ def appnest_apps(apps, c):
     digest = _text(asset, "digest").removeprefix("sha256:")
     date = _text(asset, "updated_at")
     if not re.fullmatch("[0-9a-f]{64}", digest) or not _size(asset) or not _when(date):
-        raise SourceError("AppNest Nightly is missing its checksum, size or date.")
+        raise SourceError("Could not verify the AppNest Nightly release.")
     v = dict(main["versions"][0], source="AppNest Nightly", date=date,
              sha256=digest, size=_size(asset), channel="")
     result = []

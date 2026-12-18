@@ -931,6 +931,7 @@
  "It answered HTTP {0}.": "أجاب بـ HTTP {0}.",
  "It could not be reached.": "تعذّر الوصول إليه.",
  "It did not answer in time.": "لم يُجب في الوقت المناسب.",
+ "Could not verify the AppNest Nightly release.": "تعذر التحقق من إصدار AppNest Nightly.",
  "It is not an AltSource.": "ليس AltSource.",
  "Its address could not be found.": "تعذّر العثور على عنوانه.",
  "Its secure connection failed.": "فشل اتصاله الآمن.",

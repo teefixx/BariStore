@@ -931,6 +931,7 @@
  "It answered HTTP {0}.": "Ответ: HTTP {0}.",
  "It could not be reached.": "Не удалось связаться.",
  "It did not answer in time.": "Не ответил вовремя.",
+ "Could not verify the AppNest Nightly release.": "Не удалось проверить выпуск AppNest Nightly.",
  "It is not an AltSource.": "Это не AltSource.",
  "Its address could not be found.": "Адрес не найден.",
  "Its secure connection failed.": "Не удалось установить защищённое соединение.",

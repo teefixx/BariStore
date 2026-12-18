@@ -831,6 +831,7 @@
  "It answered HTTP {0}.": "HTTP {0}が返されました。",
  "It could not be reached.": "接続できませんでした。",
  "It did not answer in time.": "時間内に応答がありませんでした。",
+ "Could not verify the AppNest Nightly release.": "AppNest Nightly のリリースを検証できませんでした。",
  "It is not an AltSource.": "AltSourceではありません。",
  "Its address could not be found.": "アドレスが見つかりませんでした。",
  "Its secure connection failed.": "安全な接続に失敗しました。",

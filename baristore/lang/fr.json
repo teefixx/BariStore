@@ -891,6 +891,7 @@
  "It answered HTTP {0}.": "Il a répondu HTTP {0}.",
  "It could not be reached.": "Il est injoignable.",
  "It did not answer in time.": "Il n’a pas répondu à temps.",
+ "Could not verify the AppNest Nightly release.": "Impossible de vérifier la version AppNest Nightly.",
  "It is not an AltSource.": "Ce n’est pas une AltSource.",
  "Its address could not be found.": "Son adresse est introuvable.",
  "Its secure connection failed.": "Sa connexion sécurisée a échoué.",
