@@ -594,7 +594,8 @@ def livecontainer_copy(ipa, name, team):
     LiveContainer's app group (the same team)."""
     app = ipa.main_app()
     info = dict(app.info)
-    info["CFBundleDisplayName"] = info["CFBundleName"] = name
+    display = "AppNest " + name[-1] if info.get("CFBundleDisplayName") == "AppNest" else name
+    info["CFBundleDisplayName"] = info["CFBundleName"] = display
     info["CFBundleIdentifier"] = "com.kdt.%s" % name
     types = info.get("CFBundleURLTypes")
     first = dict(types[0]) if isinstance(types, list) and types and isinstance(types[0], dict) else {}

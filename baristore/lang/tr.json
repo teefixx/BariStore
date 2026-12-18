@@ -891,6 +891,7 @@
  "It answered HTTP {0}.": "HTTP {0} yanıtını verdi.",
  "It could not be reached.": "Ona ulaşılamadı.",
  "It did not answer in time.": "Zamanında yanıt vermedi.",
+ "Could not verify the AppNest Nightly release.": "AppNest Nightly sürümü doğrulanamadı.",
  "It is not an AltSource.": "AltSource değil.",
  "Its address could not be found.": "Adresi bulunamadı.",
  "Its secure connection failed.": "Güvenli bağlantısı kurulamadı.",

@@ -337,12 +337,49 @@ def newer(offered, installed_version, installed_date=""):
     sources gave them (M4, the owner's S16). An older version, or one that
     cannot be told newer, is no update."""
     a, b = _numbers(offered.get("version")), _numbers(installed_version)
-    if offered.get("version") == installed_version:
+    if offered.get("version") == installed_version and offered.get("source_url") != APPNEST_SOURCE:
         return False
     if a is not None and b is not None and a != b:
         return a > b
     when, then = _when(offered.get("date", "")), _when(installed_date)
     return bool(when and then) and when > then
+
+
+APPNEST_SOURCE = "https://github.com/SideloadLabs/AppNest/releases/download/nightly/apps_nightly.json"
+APPNEST_IPA = "https://github.com/SideloadLabs/AppNest/releases/download/nightly/LiveContainer.ipa"
+APPNEST_RELEASE = "https://api.github.com/repos/SideloadLabs/AppNest/releases/tags/nightly"
+
+
+def appnest_apps(apps, c):
+    # The feed still calls itself LiveContainer. Isolate its entries from
+    # BariStore's built-ins, which use the same original bundle identifiers.
+    main = next((a for a in apps if a["bundle_id"] == "com.kdt.livecontainer" and
+                 a["versions"][0]["url"] == APPNEST_IPA), None)
+    if not main:
+        raise SourceError("Could not verify the AppNest Nightly release.")
+    try:
+        r = get(c or client(), APPNEST_RELEASE, "application/json")
+        if not r.ok:
+            r.read()
+            raise SourceError("It answered HTTP %d." % r.status)
+        release = r.json()
+    except http.HttpError as e:
+        raise SourceError(why(e))
+    asset = next((a for a in _list(release, "assets") if _text(a, "browser_download_url") == APPNEST_IPA), {})
+    digest = re.fullmatch(r"sha256:([0-9a-f]{64})", _text(asset, "digest"))
+    date = _text(asset, "updated_at")
+    if not digest or not _size(asset) or not _when(date):
+        raise SourceError("Could not verify the AppNest Nightly release.")
+    v = dict(main["versions"][0], source="AppNest Nightly", date=date,
+             sha256=digest.group(1), size=_size(asset), channel="")
+    result = []
+    for suffix in ("", "2", "3"):
+        copy = "LiveContainer" + suffix if suffix else ""
+        bid = "com.kdt." + copy if copy else main["bundle_id"]
+        result.append(dict(main, key="appnest:" + bid, bundle_id=bid,
+                           name=("AppNest " + suffix).strip(), developer="SideloadLabs",
+                           versions=[dict(v, copy=copy)]))
+    return result
 
 
 def parse_source(doc, source):
@@ -499,7 +536,11 @@ def read_source(url, c=None):
         raise SourceError("It is not an AltSource.")
     s = source(url, _text(doc, "name") or default_name(url) or _host(url))
     name, apps = parse_source(doc, s)
-    return {"url": url, "name": name, "identifier": _text(doc, "identifier"), "apps": apps,
+    identifier = _text(doc, "identifier")
+    if url == APPNEST_SOURCE:
+        name, identifier = "AppNest Nightly", "io.github.sideloadlabs.appnest.nightly"
+        apps = appnest_apps(apps, c)
+    return {"url": url, "name": name, "identifier": identifier, "apps": apps,
             "news": parse_news(doc, name, url), "at": time.time()}
 
 

@@ -235,6 +235,33 @@ class Store(unittest.TestCase):
             store._client = old
             helpers.stop(listener)
 
+    def test_appnest_nightly(self):
+        v = dict(version="4.2.1", downloadURL=store.APPNEST_IPA)
+        a = dict(bundleIdentifier="com.kdt.livecontainer", name="LiveContainer", versions=[v],
+                 baristore=dict(copy="LiveContainer3", key="ignored"))
+        asset = dict(browser_download_url=store.APPNEST_IPA, digest="sha256:" + "a"*64,
+                     size=123, updated_at="2026-12-15T10:00:00Z")
+        def response(url):
+            return {"assets": [asset]} if url == store.APPNEST_RELEASE else {"apps": [a]}
+        with Fetches(response):
+            apps = store.read_source(store.APPNEST_SOURCE)["apps"]
+            self.assertEqual([a["name"] for a in apps], ["AppNest", "AppNest 2", "AppNest 3"])
+            self.assertEqual([a["versions"][0]["copy"] for a in apps], ["", "LiveContainer2", "LiveContainer3"])
+            for app in apps:
+                self.assertEqual(app["key"], "appnest:" + app["bundle_id"])
+                version = app["versions"][0]
+                self.assertEqual(version["sha256"], "a"*64)
+                self.assertEqual(version["url"], store.APPNEST_IPA)
+                self.assertTrue(store.newer(version, "4.2.1", "2026-12-01"))
+                self.assertFalse(store.newer(version, "4.2.1", asset["updated_at"]))
+            other = store.read_source(store.APPNEST_SOURCE + ".fake")["apps"]
+            self.assertEqual(len(other), 1)
+            self.assertEqual(other[0]["versions"][0]["copy"], "")
+            self.assertFalse(store.newer(dict(version, source_url=store.OWN), "4.2.1", "2026-12-01"))
+            asset["digest"] = ""
+            with self.assertRaises(store.SourceError):
+                store.read_source(store.APPNEST_SOURCE)
+
     def test_baristores_own_source(self):
         """BariStore's source (the altsource branch's apps.json, 1.4.3) gives
         its apps as 1.4.2's picks were: their keys, identifiers, copies,
@@ -278,6 +305,16 @@ class Store(unittest.TestCase):
         self.assertEqual(sorted(a["key"] for a in theirs), ["com.SideStore.SideStore", "com.kdt.LiveContainer2",
                                                            "com.kdt.livecontainer", "com.kdt.livecontainer.sidestore"])
         self.assertFalse(any(a["recommended"] for a in theirs))
+
+    def test_appnest_existing_installs_follow_official_nightly(self):
+        bid = "com.kdt.livecontainer"
+        install.save_installed([install.Installed(bundle_id=bid + ".T", original_id=bid, store_key=bid,
+                                                 origin=store.APPNEST_SOURCE)])
+        try:
+            e, = install.installed()
+            self.assertEqual((e.origin, e.store_key), (store.APPNEST_SOURCE, "appnest:" + bid))
+        finally:
+            os.remove(install.registry_path())
 
     def test_installed_apps_follow_the_picks_to_baristores_source(self):
         entries = [install.Installed(bundle_id="com.kdt.livecontainer.T", store_key="com.kdt.livecontainer|LiveContainer.ipa",

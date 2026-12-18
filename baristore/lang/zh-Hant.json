@@ -831,6 +831,7 @@
  "It answered HTTP {0}.": "它回傳了 HTTP {0}。",
  "It could not be reached.": "無法連接。",
  "It did not answer in time.": "未及時回應。",
+ "Could not verify the AppNest Nightly release.": "無法驗證 AppNest Nightly 版本。",
  "It is not an AltSource.": "它不是 AltSource。",
  "Its address could not be found.": "找不到它的位址。",
  "Its secure connection failed.": "安全連線失敗。",

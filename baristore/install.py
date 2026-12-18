@@ -198,6 +198,9 @@ def installed():
                 continue                                    # no record of an app (M11: another build's file)
             if not e.kind:
                 e.kind = guess_kind(e)
+            # An earlier install from this source used its unqualified bundle ID as the catalog key.
+            if e.origin == store.APPNEST_SOURCE and e.original_id == "com.kdt.livecontainer":
+                e.store_key = "appnest:" + e.original_id
             # BariStore's source offers what came from its picks and from a retired default (1.4.3): their updates
             # come from there, its stable releases as a source's ("stable" was the picks').
             if e.origin and (store.is_own(e.origin) or store.address(e.origin) in map(store.address, store.RETIRED)):

@@ -371,6 +371,21 @@ class LiveContainerCopies(unittest.TestCase):
     """LiveContainer2 / LiveContainer3 made from LiveContainer as LiveContainer
     makes them (LCUtils.m, archiveIPAWithBundleName)."""
 
+    def test_appnest_copies_keep_livecontainer_schemes(self):
+        info = {"CFBundleIdentifier": "com.kdt.livecontainer", "CFBundleExecutable": "LiveContainer",
+                "CFBundleName": "LiveContainer", "CFBundleDisplayName": "AppNest"}
+        src = os.path.join(scratch("appnest"), "LiveContainer.ipa")
+        make_ipa(src, [("Payload/LiveContainer.app/Info.plist", plistlib.dumps(info), 0o644),
+                       ("Payload/LiveContainer.app/LiveContainer", with_uuid(macho(0x8000)), 0o755)])
+        for suffix in ("2", "3"):
+            ipa = bundle.Ipa(src)
+            bundle.livecontainer_copy(ipa, "LiveContainer" + suffix, "TEAM123456")
+            app = ipa.main_app()
+            self.assertEqual(app.id, "com.kdt.LiveContainer" + suffix)
+            self.assertEqual(app.info["CFBundleDisplayName"], "AppNest " + suffix)
+            self.assertEqual(app.info["CFBundleURLTypes"][0]["CFBundleURLSchemes"], ["livecontainer" + suffix])
+            self.assertEqual(app.info["PrimaryLiveContainerTeamId"], "TEAM123456")
+
     def test_copy(self):
         ident, _, _ = identity()
         lc = {"CFBundleIdentifier": "com.kdt.livecontainer", "CFBundleExecutable": "LiveContainer",
