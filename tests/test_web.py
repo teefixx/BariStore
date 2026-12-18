@@ -992,6 +992,28 @@ class Web(unittest.TestCase):
             self.assertFalse(main.guest_line(self.app, "baristore openjit lc"))
             self.assertFalse(main.guest_line(self.app, "baristore update"))
 
+    def test_guest_urls_without_page_polling(self):
+        from unittest.mock import patch
+        from baristore import links
+        with patch.object(self.app, "enable_jit_lc", return_value="Opened") as start:
+            for address, kind in [
+                    ("ashellplus://baristore%20openlc%20org.demo.App", "lcstart"),
+                    ("ashellmini://baristore%20open%20lcstart%20org.demo.App", "lcstart"),
+                    ("ashell://baristore%20openjit%20lc%20org.demo.App", "lcjit"),
+                    ("ashellplus://baristore%20open%20lcjit%20org.demo.App", "lcjit")]:
+                link = links.read(links.from_url(address))
+                self.assertEqual(link["kind"], kind)
+                self.web.receive_link(link)
+                self.assertFalse(self.wait_task()["error"])
+                if kind == "lcstart":
+                    start.assert_called_once_with("org.demo.App", with_jit=False)
+                else:
+                    start.assert_called_once_with("org.demo.App", None)
+                start.reset_mock()
+            self.assertTrue(self.action(action="link", link=link, window="other")["ok"])
+            self.assertFalse(self.wait_task()["error"])
+            start.assert_called_once_with("org.demo.App", None)
+
     def test_guest_cold_start(self):
         from unittest.mock import patch
         from baristore import main

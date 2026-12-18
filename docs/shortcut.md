@@ -98,3 +98,11 @@ Save your work first. This restarts the host and selects the requested guest's d
 It uses the paired device and developer disk image without attaching a debugger. Use the original
 `openjit lc` command for guests requiring JIT. Both commands are also accepted in a running
 BariStore terminal. Finish any active task before switching. Hidden or locked guests are excluded.
+
+For a shortcut that opens the running store, connect the VPN, then use URL and Open URLs.
+Use the URL for the installed edition of a-Shell and replace org.example.Reader with the guest ID.
+
+- a-Shell: `ashellplus://baristore%20open%20lcstart%20org.example.Reader`
+- a-Shell mini: `ashellmini://baristore%20open%20lcstart%20org.example.Reader`
+
+Use lcjit instead of lcstart to start with JIT. The first tap can show BariStore while it starts the guest.

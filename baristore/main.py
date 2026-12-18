@@ -577,9 +577,9 @@ def serve(saved, restarted, kept, link=None):
         return 1
     updating = False
     try:
-        bridge.catch_links(store.open_link, lambda: not server.quitting)
+        bridge.catch_links(server.receive_link, lambda: not server.quitting)
         if link is not None:
-            store.open_link(link)
+            server.receive_link(link)
         code = serving(store, server, bridge, running, saved, restarted, kept, events)
         updating = code == UPDATED
         return code

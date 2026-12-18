@@ -33,7 +33,7 @@ import urllib.parse
 from .log import line as log
 
 KINDS = {"source": ("url",), "app": ("id",), "sourceapp": ("url", "id"), "ipa": ("url",),
-         "certificate": ("url", "url"), "jit": ("id",), "lcjit": ("id",)}
+         "certificate": ("url", "url"), "jit": ("id",), "lcjit": ("id",), "lcstart": ("id",)}
 MOST = 4096
 ID = re.compile(r"[A-Za-z0-9.-]+")
 
@@ -137,6 +137,10 @@ def from_url(address):
         words = shlex.split(command)
     except ValueError:
         return None
+    if len(words) == 3 and words[:2] == ["baristore", "openlc"]:
+        return ["lcstart", words[2]]
+    if len(words) == 4 and words[:3] == ["baristore", "openjit", "lc"] and "." in words[3]:
+        return ["lcjit", words[3]]
     if words == ["baristore"]:
         return {"do": "show"}
     if words[:2] == ["baristore", "open"]:

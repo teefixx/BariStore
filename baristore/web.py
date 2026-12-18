@@ -426,11 +426,29 @@ class Web:
                 back = 0.0
             last = time.time()      # after the checks: one that hung is not a stop
 
+    def receive_link(self, link, window=""):
+        """Dispatch guest icons even when the web view has stopped polling.
+        Keep ordinary links and errors in the normal page flow."""
+        kind = link.get("kind")
+        if kind not in ("lcjit", "lcstart") or link.get("error"):
+            return self.app.open_link(link, window)
+        bid, = link["parts"]
+        with_jit = kind == "lcjit"
+        request = {"action": "jit" if with_jit else "openlc", "bundle_id": bid,
+                   "name": bid, "lc": True}
+        log("links: starting %s for %s" % (kind, bid))
+        result = action(self.app, request, self)
+        if not result["ok"]:
+            self.app.open_link({"kind": "", "parts": [], "error": result["message"]}, window)
+
     def take_link(self, link, window):
         """A link's command found this store running: "there" when the page
         shows it (another window: an iPad's, in front, the link's own window
         closed, S29), "here" when the command's window is to show the page
         with it (no other window shows it)."""
+        if link.get("kind") in ("lcjit", "lcstart"):
+            self.receive_link(link)
+            return "there"
         others = [w for w in self.bridge.windows() if w != window] if window else []
         if window and not others and not self.bridge.window_shows(window):
             self.app.open_link(link, window)
