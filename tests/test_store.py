@@ -235,34 +235,34 @@ class Store(unittest.TestCase):
             store._client = old
             helpers.stop(listener)
 
-    def test_appnest_only_grants_matching_copy_from_exact_source(self):
+    def test_appnest_nightly(self):
         from baristore import update
         self.assertIn("/teefixx/BariStore/main/", update.VERSION_URL)
-        self.assertIn("/teefixx/BariStore/", update.TARBALL_URL)
         self.assertIn("/barismd/BariStore/", store.OWN)
-        for n in ("2", "3"):
-            name = "LiveContainer" + n
-            original = dict(downloadURL=store.APPNEST_IPA, sha256="a" * 64, size=123)
-            meta = dict(copy=name, nightly=original, key="ignored", bundleIdentifier="ignored")
-            a = dict(bundleIdentifier="com.kdt." + name, baristore=meta, name="AppNest " + n,
-                     versions=[dict(version="4.2.1", downloadURL="https://example.org/ready.ipa")])
-
-            def parse(url=store.APPNEST_SOURCE):
-                return store.parse_source({"apps": [a]}, store.source(url, "AppNest"))[1][0]
-
-            app = parse()
-            self.assertEqual(app["key"], "appnest:com.kdt." + name)
-            self.assertEqual(app["bundle_id"], a["bundleIdentifier"])
-            v = app["versions"][0]
-            self.assertEqual((v["copy"], v["url"], v["size"], v["sha256"]),
-                             (name, store.APPNEST_IPA, 123, "a" * 64))
-            for other in (store.APPNEST_SOURCE + ".fake", store.APPNEST_SOURCE.replace("https:", "http:")):
-                self.assertEqual(parse(other)["versions"][0]["copy"], "")
-            meta["copy"] = "LiveContainer1"
-            self.assertEqual(parse()["versions"][0]["copy"], "")
-            meta["copy"] = name
-            original["sha256"] = ""
-            self.assertEqual(parse()["versions"][0]["copy"], "")
+        v = dict(version="4.2.1", downloadURL=store.APPNEST_IPA)
+        a = dict(bundleIdentifier="com.kdt.livecontainer", name="LiveContainer", versions=[v],
+                 baristore=dict(copy="LiveContainer3", key="ignored"))
+        asset = dict(browser_download_url=store.APPNEST_IPA, digest="sha256:" + "a"*64,
+                     size=123, updated_at="2026-12-15T10:00:00Z")
+        def response(url):
+            return {"assets": [asset]} if url == store.APPNEST_RELEASE else {"apps": [a]}
+        with Fetches(response):
+            apps = store.read_source(store.APPNEST_SOURCE)["apps"]
+            self.assertEqual([a["name"] for a in apps], ["AppNest", "AppNest 2", "AppNest 3"])
+            self.assertEqual([a["versions"][0]["copy"] for a in apps], ["", "LiveContainer2", "LiveContainer3"])
+            for app in apps:
+                self.assertEqual(app["key"], "appnest:" + app["bundle_id"])
+                version = app["versions"][0]
+                self.assertEqual(version["sha256"], "a"*64)
+                self.assertEqual(version["url"], store.APPNEST_IPA)
+                self.assertTrue(store.newer(version, "4.2.1", "2026-12-01"))
+                self.assertFalse(store.newer(version, "4.2.1", asset["updated_at"]))
+            other = store.read_source(store.APPNEST_SOURCE + ".fake")["apps"]
+            self.assertEqual(len(other), 1)
+            self.assertEqual(other[0]["versions"][0]["copy"], "")
+            asset["digest"] = ""
+            with self.assertRaises(store.SourceError):
+                store.read_source(store.APPNEST_SOURCE)
 
     def test_baristores_own_source(self):
         """BariStore's source (the altsource branch's apps.json, 1.4.3) gives
@@ -308,6 +308,16 @@ class Store(unittest.TestCase):
                                                            "com.kdt.livecontainer", "com.kdt.livecontainer.sidestore"])
         self.assertFalse(any(a["recommended"] for a in theirs))
 
+    def test_appnest_existing_installs_follow_official_nightly(self):
+        bid = "com.kdt.LiveContainer2"
+        install.save_installed([install.Installed(bundle_id=bid + ".T", original_id=bid, store_key=bid,
+                                                 origin=store.OLD_APPNEST)])
+        try:
+            e, = install.installed()
+            self.assertEqual((e.origin, e.store_key), (store.APPNEST_SOURCE, "appnest:" + bid))
+        finally:
+            os.remove(install.registry_path())
+
     def test_installed_apps_follow_the_picks_to_baristores_source(self):
         entries = [install.Installed(bundle_id="com.kdt.livecontainer.T", store_key="com.kdt.livecontainer|LiveContainer.ipa",
                                      origin="https://github.com/LiveContainer/LiveContainer/releases", channel="stable"),
@@ -325,6 +335,16 @@ class Store(unittest.TestCase):
 
 
 class Sources(unittest.TestCase):
+    def test_replace_appnest_fork_once(self):
+        old = store.source(store.OLD_APPNEST, "old")
+        new = store.source(store.APPNEST_SOURCE, "new")
+        for entries in ([old], [old, new], [new, old]):
+            store.save_sources(entries)
+            urls = [s["url"] for s in store.sources()]
+            self.assertEqual(urls.count(store.APPNEST_SOURCE), 1)
+            self.assertNotIn(store.OLD_APPNEST, urls)
+
+
     def setUp(self):
         clear_sources()
 
