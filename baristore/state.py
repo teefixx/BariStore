@@ -116,11 +116,11 @@ def read_text(name, default=""):
 # as the team is, on for a free one and off for a paid one (feature 14);
 # Keep the original identifier for a certificate's installs, issue 57),
 # whether setup is done, the anisette server chosen in Options ("" =
-# automatic), the anisette servers the user added, and the sources whose
-# news is off.
-DEFAULTS = {"theme": "system", "language": "", "oled": False, "increased_memory": False, "remove_extensions": False,
-            "install_main_profile": "", "keep_id": True, "setup_done": False, "anisette": "", "anisette_servers": [],
-            "jit_scripts": {}, "news_off": []}
+# automatic), the anisette servers the user added, the sources whose news
+# is off.
+DEFAULTS = {"theme": "system", "language": "", "oled": True, "increased_memory": False,
+            "remove_extensions": False, "install_main_profile": "", "keep_id": True, "setup_done": False,
+            "anisette": "", "anisette_servers": [], "jit_scripts": {}, "news_off": []}
 
 _settings_lock = threading.Lock()
 

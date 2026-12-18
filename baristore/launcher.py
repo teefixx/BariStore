@@ -7,6 +7,17 @@ build)."""
 import sys
 
 
+def close_own(kept):
+    """BariStore's own view, which an update handed over, closed with the terminal: no build took it (never left
+    over a-Shell with no store behind it)."""
+    own = kept.pop("own", None)
+    if own:
+        try:
+            own["close"]()
+        except Exception:
+            pass
+
+
 def run(argv):
     restarted, kept = False, {}
     while True:
@@ -16,6 +27,7 @@ def run(argv):
             from baristore import main
             code = main.main(argv, restarted, kept)
         except Exception:
+            close_own(kept)
             if restarted:
                 # The new build did not start: the log says why (the page only that BariStore stopped).
                 import traceback
@@ -26,5 +38,6 @@ def run(argv):
                     pass
             raise
         if code != main.UPDATED:
+            close_own(kept)
             return code
         restarted = True

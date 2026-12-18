@@ -20,10 +20,6 @@ from .device import services, session
 from .pairing import flow, netinfo
 
 
-def short(s, keep):
-    return s if len(s) <= keep else s[:keep] + "…"
-
-
 def reach(url):
     started = time.monotonic()
     try:
@@ -93,7 +89,7 @@ def _report(app, checks):
             add("pairing svc", str(e))
     record = flow.load_record()
     if record:
-        add("pairing", "yes, %s, udid %s" % (record.peer.model, short(record.peer.udid, 8)))
+        add("pairing", "yes, %s" % record.peer.model)
         if checks and why is None:
             try:
                 s = app.device()

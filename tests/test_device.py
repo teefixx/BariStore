@@ -9,6 +9,7 @@ the RSD port). A host the device does not know is NotPaired.
 import base64
 import json
 import os
+import plistlib
 import socket
 import ssl
 import struct
@@ -24,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers  # noqa: E402,F401  (a scratch BARISTORE_HOME)
 import mock_pairing_device  # noqa: E402
 from baristore import awake, crypto  # noqa: E402
-from baristore.device import jit, rppairing, session, tls_psk, xpc  # noqa: E402
+from baristore.device import jit, rppairing, services, session, tls_psk, xpc  # noqa: E402
 from baristore.pairing import identity, tlv8  # noqa: E402
 
 
@@ -476,6 +477,22 @@ class Requests(unittest.TestCase):
         self.assertEqual(found, {"legacy", "universal"})
         self.assertEqual(int.from_bytes(codesign.JIT_REQUESTS[0][0], "little"), BRK(0xF00D))
         self.assertEqual(int.from_bytes(codesign.JIT_REQUESTS[1][0], "little"), BRK(0x69))
+
+
+class ServiceMessages(unittest.TestCase):
+    def test_a_short_wait_covers_the_length_alone(self):
+        # The heartbeat waits 3 s for a message; once its length is read the body is waited for as long as any,
+        # or a slow body would leave the stream in the middle of a message.
+        body = plistlib.dumps({"Interval": 10}, fmt=plistlib.FMT_XML)
+        timeouts = []
+
+        class Conn:
+            def read_exact(self, n, timeout):
+                timeouts.append(timeout)
+                return struct.pack(">I", len(body)) if n == 4 else body
+
+        self.assertEqual(services.ServiceConn(Conn()).recv(3), {"Interval": 10})
+        self.assertEqual(timeouts, [3, 60])
 
 
 class Awake(unittest.TestCase):

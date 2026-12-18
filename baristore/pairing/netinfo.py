@@ -85,10 +85,9 @@ def route_address():
     connect sends nothing."""
     for target in ("192.168.1.1", "10.255.255.255", "172.16.0.1"):
         try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect((target, 9))
-            addr = s.getsockname()[0]
-            s.close()
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect((target, 9))
+                addr = s.getsockname()[0]
             if addr != "0.0.0.0" and not _link_local(addr):
                 return addr
         except OSError:
@@ -122,35 +121,27 @@ def _lan(ifaces, route=None):
 
 
 def discover():
-    """A dict: interfaces, inets [(iface, addr)] and inet6s [(iface, addr)] of
-    every address this device has, wifi {iface, addr, mask, broadcast,
-    ifindex} (`_lan`), vpn {iface, addr, peer} (a VPN's tunnel, LocalDevVPN's
-    first), v6 (the Wi-Fi
-    interface's link-local address), how it was found."""
-    text, how = run_ifconfig()
+    """A dict: wifi {iface, addr, broadcast, ifindex} (`_lan`), vpn {iface,
+    addr} (a VPN's tunnel, LocalDevVPN's first), v6 (the Wi-Fi interface's
+    link-local address)."""
+    text, _ = run_ifconfig()
     ifaces = parse_ifconfig(text) if text else []
-    info = {"how": how, "interfaces": ifaces, "wifi": None, "vpn": None, "v6": None, "route": route_address(),
-            "inets": [], "inet6s": []}
+    route = route_address()
+    info = {"wifi": None, "vpn": None, "v6": None}
+    loopback = False
     for i in ifaces:
         for e in i["inet"]:
-            if not e["addr"].startswith("127."):
-                info["inets"].append((i["name"], e["addr"]))
-            if _is_vpn(i["name"], e) and not (info["vpn"] and info["vpn"]["loopback"]):
-                info["vpn"] = {"iface": i["name"], "addr": e["addr"], "peer": e["peer"], "loopback": _loopback_first(e)}
-        for a in i["inet6"]:
-            if a != "::1":
-                info["inet6s"].append((i["name"], a))
-    lan = _lan(ifaces, info["route"])
+            if _is_vpn(i["name"], e) and not loopback:
+                info["vpn"] = {"iface": i["name"], "addr": e["addr"]}
+                loopback = _loopback_first(e)
+    lan = _lan(ifaces, route)
     if lan:
         i, e = lan
-        mask = e["mask"] or "255.255.255.0"
-        info["wifi"] = {"iface": i["name"], "addr": e["addr"], "mask": mask,
-                        "broadcast": e["broadcast"] or _broadcast(e["addr"], mask)}
+        info["wifi"] = {"iface": i["name"], "addr": e["addr"],
+                        "broadcast": e["broadcast"] or _broadcast(e["addr"], e["mask"] or "255.255.255.0")}
         info["v6"] = next((a.split("%")[0] for a in i["inet6"] if a.lower().startswith("fe80")), None)
-    if not ifaces and info["route"] and not info["route"].startswith("10.7."):
-        info["wifi"] = {"iface": "?", "addr": info["route"], "mask": "255.255.255.0",
-                        "broadcast": _broadcast(info["route"], "255.255.255.0")}
-        info["how"] += " + route"
+    if not ifaces and route and not route.startswith("10.7."):
+        info["wifi"] = {"iface": "?", "addr": route, "broadcast": _broadcast(route, "255.255.255.0")}
     if info["wifi"]:
         try:
             info["wifi"]["ifindex"] = socket.if_nametoindex(info["wifi"]["iface"])
@@ -160,12 +151,12 @@ def discover():
 
 
 def shown(addr):
-    """An address as a log may show it (issues are public): private and
-    link-local ones whole, a public one only by its network (its first two
-    IPv4 numbers, its first two IPv6 groups)."""
+    """An address as a log may show it (issues are public): a private IPv4
+    one whole, any other only by its network (its first two IPv4 numbers, its
+    first two IPv6 groups: an IPv6 address holds its hardware's identifier)."""
     a = addr.split("%")[0]
     if ":" in a:
-        return a if a.lower().startswith(("fe80", "fd", "fc")) or a == "::1" else ":".join(a.split(":")[:2]) + ":…"
+        return a if a == "::1" else ":".join(a.split(":")[:2]) + ":…"
     private = a.startswith(("10.", "192.168.", "127.", "169.254.", "198.18.", "198.19.")) or \
         re.match(r"172\.(1[6-9]|2\d|3[01])\.", a) or re.match(r"100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.", a)
     return a if private else ".".join(a.split(".")[:2]) + ".…"

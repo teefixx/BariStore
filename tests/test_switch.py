@@ -144,7 +144,7 @@ class Store(unittest.TestCase):
         # What setup here made before is replaced.
         with open(state.path("anisette-other-00000000.plist"), "wb") as f:
             f.write(b"x")
-        state.save_settings({"oled": True})
+        state.save_settings({"oled": False})
         r = self.post("/api/switch", {"text": seal(payload), "password": "wrong password"})
         self.assertFalse(r["ok"])
         self.assertFalse(os.path.exists(state.path("account.plist")))
@@ -162,7 +162,9 @@ class Store(unittest.TestCase):
         self.assertFalse(os.path.exists(path))
         s = self.app.snapshot()
         self.assertTrue(s["setup"]["paired"] and s["setup"]["signed_in"])
-        self.assertEqual((s["setup"]["team"], s["setup"]["free"], s["setup"]["udid"]), ("TEAM", True, record.peer.udid))
+        self.assertEqual((s["setup"]["team"], s["setup"]["free"], self.app.i["setup"]["udid"]),
+                         ("TEAM", True, record.peer.udid))
+        self.assertNotIn("udid", s["setup"])            # the page does not need it
         self.assertEqual((s["settings"]["setup_done"], s["settings"]["theme"]), (True, "dark"))
         self.assertNotIn("switch_hidden", s["settings"])
         e = install.installed()[0]

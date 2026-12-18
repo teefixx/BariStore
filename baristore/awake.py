@@ -23,6 +23,7 @@ ID = ctypes.c_void_p
 _lock = threading.Lock()
 _holders = 0
 _done = None
+_thread = None
 
 
 class ObjC:
@@ -161,12 +162,15 @@ def _keep(done):
 def hold():
     """Keeps a-Shell running until the function returned is called (once);
     holds overlap."""
-    global _holders, _done
+    global _holders, _done, _thread
     with _lock:
         _holders += 1
         if _holders == 1:
+            if _thread is not None:
+                _thread.join()      # the one before has set the audio session back first: not after the new one began
             _done = threading.Event()
-            threading.Thread(target=_keep, args=(_done,), daemon=True, name="awake").start()
+            _thread = threading.Thread(target=_keep, args=(_done,), daemon=True, name="awake")
+            _thread.start()
     released = []
 
     def release():

@@ -184,10 +184,6 @@ def put(listed, s):
         listed.append(s)
 
 
-def listed():
-    return sources()
-
-
 def change(fn):
     """`fn(list)` changes the user's list in place, the one way it changes;
     its answer."""

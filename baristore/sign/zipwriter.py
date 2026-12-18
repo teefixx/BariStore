@@ -56,14 +56,12 @@ class _NewEntry:
         self.w.f.seek(end)
         self.rec.crc, self.rec.csize, self.rec.usize = self.crc, self.csize, self.usize
         self.w.records.append(self.rec)
-        self.w.open_entry = None
 
 
 class ZipWriter:
     def __init__(self, path):
         self.f = open(path, "wb", buffering=1 << 20)
         self.records = []
-        self.open_entry = None
 
     def _local(self, rec, extra=b""):
         rec.offset = self.f.tell()
@@ -82,8 +80,7 @@ class ZipWriter:
         dostime, dosdate = _dos_time(time.localtime())
         rec = _Record(raw, flags, 8, dostime, dosdate, 0, 0, 0, 0, (0o100000 | (mode & 0o7777)) << 16, 20)
         self._local(rec)
-        self.open_entry = _NewEntry(self, rec, rec.offset)
-        return self.open_entry
+        return _NewEntry(self, rec, rec.offset)
 
     def add(self, name, data, mode):
         e = self.start(name, mode)

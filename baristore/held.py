@@ -14,8 +14,8 @@ WHY = "Keep a-Shell open until BariStore is done."
 
 
 class Hold:
-    def __init__(self, number, secs, at):
-        self.number, self.secs, self.at = number, secs, at     # at: when it ended (wall time)
+    def __init__(self, secs, at):
+        self.secs, self.at = secs, at     # at: when it ended (wall time)
 
 
 _last = None
@@ -41,15 +41,13 @@ def stop():
 def _tick():
     global _last
     before = time.time()
-    count = 0
     while not _stop.wait(1):
         now = time.time()
         gap = now - before - 1
         before = now
         if gap >= 5:
-            count += 1
             with _lock:
-                _last = Hold(count, int(gap + 0.5), now)
+                _last = Hold(int(gap + 0.5), now)
             log("held: iOS stopped a-Shell for %d s" % int(gap + 0.5))
 
 

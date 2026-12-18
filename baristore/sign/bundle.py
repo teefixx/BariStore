@@ -286,7 +286,12 @@ class Packing:
     def __init__(self, out_path, source_path):
         self.reader = zipfile.ZipFile(source_path)
         self.source = open(source_path, "rb")
-        self.zip = ZipWriter(out_path)
+        try:
+            self.zip = ZipWriter(out_path)
+        except BaseException:
+            self.reader.close()
+            self.source.close()
+            raise
         self.requests = set()
 
     def close(self):
@@ -549,14 +554,13 @@ class Ipa:
                     packing.zip.add(path, entry.data, entry.mode)
             return packing.zip.finish()
         finally:
-            packing.reader.close()
-            packing.source.close()
+            packing.close()
 
 
 # What LiveContainer leaves out of its own copies (LCUtils.m, archiveIPAWithBundleName, read 2026-12-01).
 COPY_LEAVES_OUT = ("PlugIns/", "Frameworks/SideStoreSupport.framework/", "Frameworks/SideStore.framework/",
                    "Frameworks/SideStoreApp.framework/", "Intents.intentdefinition", "ViewApp.intentdefinition",
-                   "Metadata.appintents/", "Metadata.appintents")
+                   "Metadata.appintents")
 
 
 def new_uuid(macho):

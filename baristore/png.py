@@ -58,11 +58,13 @@ def decode(data):
         raise ValueError("too big")
     channels = CHANNELS[color]
     stride = width * channels
+    want = (stride + 1) * height
     try:
-        raw = zlib.decompress(bytes(idat))
+        inflater = zlib.decompressobj()
+        raw = inflater.decompress(bytes(idat), want + 1)        # never more than the header says (a bomb)
     except zlib.error as e:
         raise ValueError("damaged: %s" % e)
-    if len(raw) != (stride + 1) * height:
+    if len(raw) != want:
         raise ValueError("damaged: wrong size")
     pixels = unfilter(raw, stride, height, channels)
     return width, height, to_rgb(pixels, channels)

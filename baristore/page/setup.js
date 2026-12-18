@@ -37,7 +37,7 @@ function login() {
   const email = $("#email").value.trim(), password = $("#password").value;
   if (!email || !password) { toast("Enter your Apple ID email and password.", true); return; }
   letFocusGo();
-  act("login", { email, password });
+  actShown("login", { email, password });
 }
 /** Where setup is: 1 the connection, 2 pairing, 3 the Apple ID (also asked for from Options beside enterprise
  *  certificates: `signingIn`), 4 done. */
@@ -110,6 +110,10 @@ VIEWS.setup = () => {
       <h1 class="center">${t("All set")}</h1>
       <div class="card" style="margin-top:22px"><div class="li">${sq("phone", COLOURS.blue)}<div class="grow t">${t("Paired with {0}", esc(st.device_name || t("this device")))}</div></div>
         <div class="li">${st.signed_in ? sq("person", COLOURS.brand) : sq("cert", COLOURS.purple)}<div class="grow t ell" dir="auto">${who}</div></div></div>
+      <div class="mid"><div class="homebox"><img src="logo.png" alt="" width="44" height="44"><div class="grow">
+        <h2>${t("BariStore on the Home Screen")}</h2><div class="muted small">${t("Optional, recommended")}</div>
+        <button class="btn sec" onclick="addHome('')">${ic("plus")}<span>${t("Add to Home Screen")}</span></button>
+        <div class="muted small">${t("Then Settings › Profile Downloaded › Install.")}</div></div></div></div>
       <div class="end"><button class="btn" onclick="setupDone()">${t("Open the store")}</button>${again}</div>`;
   }
   return `<div class="setup">${top}${body}</div>`;
@@ -192,7 +196,7 @@ function removeAnisette(url) {
 
 // ---------------------------------------------------------------- an enterprise certificate (setup and Options)
 /** Its .p12 (and password) and its .mobileprovision. Nothing goes to Apple. */
-OPEN.enterprise = (p) => Object.assign(p, { p12: "", p12Name: "", profile: "", profileName: "", pass: "" });
+OPEN.enterprise = (p) => Object.assign(p, { p12: "", p12Name: "", profile: "", profileName: "", pass: "", ...p });
 VIEWS.enterprise = (p) => {
   const file = (key, label, accept, icon) => `<button class="li tap" onclick="pickCertificateFile('${key}', '${accept}')">
       ${icon}<div class="grow"><div>${label}</div><div class="muted small ell">${esc(p[key + "Name"] || t("Not chosen"))}</div></div>

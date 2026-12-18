@@ -5,6 +5,7 @@ XML + DER entitlements, and a detached CMS SignedData carrying Apple's
 1.2.840.113635.100.9.1/.2 cdhash attributes."""
 
 import hashlib
+import io
 import plistlib
 import struct
 import time
@@ -338,15 +339,15 @@ def cms(cd, identity, sign=True):
     return der.seq(der.oid("1.2.840.113549.1.7.2"), der.ctx(0, signed_data))
 
 
-def sign_thin(f, length, target, identity, out, first=b""):
+def sign_thin(f, length, target, identity, out):
     """Signs one architecture in one pass, as its `length` bytes come from
-    `f` (`first` already read from it), writing the signed file to `out` as
-    it goes; returns the signature (its SuperBlob). The signature's size is
-    known before any page is hashed (the CMS has the same size whatever it
-    signs), so the header that announces it is written first, every page
-    hashed once on its way out, and one RSA signature made. Only the header
-    and the page hashes are kept: a big binary is never whole in memory."""
-    head = read_head(f, length, first)
+    `f`, writing the signed file to `out` as it goes; returns the signature
+    (its SuperBlob). The signature's size is known before any page is hashed
+    (the CMS has the same size whatever it signs), so the header that
+    announces it is written first, every page hashed once on its way out, and
+    one RSA signature made. Only the header and the page hashes are kept: a
+    big binary is never whole in memory."""
+    head = read_head(f, length)
     mach = Thin(head, length)
     code_end = mach.code_end()
     dataoff = (code_end + 15) & ~15
@@ -419,28 +420,10 @@ def sign_thin(f, length, target, identity, out, first=b""):
     return sb
 
 
-class _Bytes:
-    def __init__(self, data):
-        self.data, self.at = memoryview(data), 0
-
-    def read(self, n):
-        piece = self.data[self.at:self.at + n]
-        self.at += len(piece)
-        return bytes(piece)
-
-
-class _Collect:
-    def __init__(self):
-        self.parts = []
-
-    def write(self, b):
-        self.parts.append(b)
-
-
 def _sign_in_memory(data, target, identity):
-    out = _Collect()
-    sign_thin(_Bytes(data), len(data), target, identity, out)
-    return b"".join(out.parts)
+    out = io.BytesIO()
+    sign_thin(io.BytesIO(data), len(data), target, identity, out)
+    return out.getvalue()
 
 
 def entitlements_in(signature):

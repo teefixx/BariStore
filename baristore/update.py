@@ -115,7 +115,13 @@ def download_and_replace(step):
     old = app_dir() + ".old"
     state.remove_tree(old)
     os.rename(app_dir(), old)
-    os.rename(new, app_dir())
+    try:
+        os.rename(new, app_dir())
+    except OSError as e:
+        os.rename(old, app_dir())       # never half a build: the old one stays
+        state.remove_tree(new)
+        log("update: the new build could not be put in place: %s" % e)
+        raise RuntimeError("The new build cannot be used, so nothing was changed.") from e
     state.remove_tree(old)
     # The command in ~/Documents/bin, as install.sh puts it there.
     command = os.path.join(os.path.dirname(state.home()), "bin", "baristore")

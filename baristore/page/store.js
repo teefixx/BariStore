@@ -27,9 +27,9 @@ function shortText(a) {
 /** Screenshots come shrunk from BariStore (full-size ones would fill the page's memory). */
 function shotUrl(u, size) { return "icon?s=" + size + "&u=" + encodeURIComponent(u); }
 /** An app in a list: its icon, name and one line; the whole row opens its page (GET too, as the App Store's). */
-function lockup(a, { i = "", from = "", name = "", sub = "" } = {}) {
-  return `<div class="lock" role="button" data-key="${esc(a.key)}" data-i="${i}" data-from="${esc(from)}"
-    onclick="openApp(this.dataset.key, this.dataset.i, this.dataset.from)">${iconHtml(a)}
+function lockup(a, { i = "", name = "", sub = "" } = {}) {
+  return `<div class="lock" role="button" data-key="${esc(a.key)}" data-i="${i}"
+    onclick="openApp(this.dataset.key, this.dataset.i)">${iconHtml(a)}
     <div class="grow"><div class="nm ell" dir="auto">${esc(name || a.name)}</div><div class="ds ell" dir="auto">${esc(sub || shortText(a) || a.developer || "")}</div></div>
     <span class="get">${isInstalled(a) ? t("VIEW") : t("GET")}</span></div>`;
 }
@@ -164,9 +164,9 @@ function defaultVersion(a) {
   return pool.reduce((best, x) => String(x.v.date || "") > String(best.v.date || "") ? x : best, pool[0])?.i || 0;
 }
 /** An app's page; from a source's apps (`from`: its address) with that source's version picked. */
-function openApp(key, version, from = "") {
+function openApp(key, version) {
   if (!appOf(key)) return;
-  push({ kind: "app", key, v: version === "" || version == null ? null : +version, from });
+  push({ kind: "app", key, v: version === "" || version == null ? null : +version });
 }
 OPEN.app = (p) => {
   const a = appOf(p.key);
@@ -298,6 +298,7 @@ function advancedHtml(app, p) {
       <div class="radio"></div><div class="grow"><div class="b">${esc(channelName(a, x))} <span class="muted" style="font-weight:400">${ver(versionOf(a, x))}</span></div>
       <div class="muted small" dir="auto">${esc(x.source)}${x.date ? " · " + esc(String(x.date).slice(0, 10)) : ""}${x.size ? " · " + Math.round(x.size / 1e6) + " MB" : ""}</div>
       ${x.warning ? `<div class="note">${esc(tr(x.warning))}</div>` : ""}</div></div>`)}`;
+  // #customid (the custom bundle ID) is the field at a page's very bottom: nav.js makes room for the keyboard before it has the focus.
   const choice = (c) => `<div class="choice ${c.id === picked.id ? "on" : ""}" role="button" data-id="${esc(c.id)}" onclick="pickChoice(this.dataset.id)">
       <div class="radio"></div><div class="grow"><div class="b ell">${esc(c.title)}</div>
       ${c.note ? `<div class="muted small ell">${esc(c.note)}</div>` : ""}${c.hint ? `<div class="muted small">${esc(c.hint)}</div>` : ""}
@@ -390,9 +391,10 @@ function squareIcon(file) {
  *  connects and with the App IDs; BariStore's own list before that): Install to LiveContainer is offered then
  *  (`app`: not for LiveContainer itself). */
 const isLc = (id) => String(id || "").toLowerCase().startsWith("com.kdt.livecontainer");
+const isLcKind = (kind) => kind === "livecontainer" || kind === "livecontainer+sidestore";
 /** LiveContainer is on the device (BariStore installed it, or the device's apps last seen have it). */
 function lcOnDevice() {
-  return (S.installed || []).some((i) => i.kind === "livecontainer" || i.kind === "livecontainer+sidestore")
+  return (S.installed || []).some((i) => isLcKind(i.kind))
     || (S.device_apps || []).some((d) => isLc(d.bundle_id) || d.name === "LiveContainer");
 }
 // Not on LiveContainer's own pages, its copies' (com.kdt.LiveContainer2, 3) too.
@@ -440,20 +442,23 @@ function installHead(app, p, { title, sub, version, lc }) {
 function installBar(app, p, version) {
   return navBar(`${iconHtml(app, "i30")}`, `<button class="get fill late" onclick="${p.kind === "app" ? "install()" : "installLocal()"}">${installLabel(app, version, p.opts)}</button>`);
 }
+/** The screenshots shown on the page, and in the viewer in the same order. */
+const appShots = (a) => (a.screenshots || []).map((u) => shotUrl(u, 1100)).filter((u) => !picFailed(u));
+/** One of an app page's facts: what it is, its value. */
+const factBox = (k, val) => `<div><div class="k">${k}</div><div class="v" dir="auto">${esc(val)}</div></div>`;
 VIEWS.app = (p) => {
   const a = appOf(p.key);
   if (!a) return navBar() + `<div class="empty" style="padding-top:20vh">${S.refreshing || !C.apps.length ? t("Loading sources…") : t("This app is no longer in your sources.")}</div>`;
   if (!p.opts) OPEN.app(p);
   const v = a.versions[p.v] || a.versions[0], info = p.info;
-  const shots = (a.screenshots || []).map((u) => shotUrl(u, 1100)).filter((u) => !picFailed(u));
+  const shots = appShots(a);
   const ext = info?.state === "ok" ? (info.extensions ? String(info.extensions) : t("None")) : info?.state === "loading" ? "…" : "—";
-  const fact = (k, val) => `<div><div class="k">${k}</div><div class="v" dir="auto">${esc(val)}</div></div>`;
   const desc = plain(tr(a.description || "")), notes = plain(v?.notes, v?.version);
   return installBar(a, p, v?.version) + installHead(a, p, { title: v?.app_name || a.name, sub: a.developer || shortText(a), version: v?.version, lc: "installToLc()" })
     + (v?.warning ? `<div class="notice">${esc(tr(v.warning))}</div>` : "")
     + (tooOld(v?.min_os) ? `<div class="notice bad">${t("This version needs iOS {0}; this device has {1}.", esc(v.min_os), esc(S.ios))}</div>` : "")
-    + `<div class="facts">${fact(t("Version"), v?.version || "—")}${fact(t("Size"), v?.size ? Math.round(v.size / 1e6) + " MB" : "—")}
-      ${fact(t("Extensions"), ext)}${fact(t("Source"), v?.source || "")}</div>`
+    + `<div class="facts">${factBox(t("Version"), v?.version || "—")}${factBox(t("Size"), v?.size ? Math.round(v.size / 1e6) + " MB" : "—")}
+      ${factBox(t("Extensions"), ext)}${factBox(t("Source"), v?.source || "")}</div>`
     + (shots.length ? `<div class="shots">${shots.map((u, i) => `<div class="pic${shownPics.has(u) ? "" : " loading"}" role="button" onclick="openViewer(${i})">${pic(u, true)}</div>`).join("")}</div>` : "")
     + (desc ? `<div class="desc${p.more ? " open" : ""}"><p dir="auto">${esc(desc.slice(0, 4000))}</p>
       ${!p.more && (desc.length > 150 || desc.includes("\n")) ? `<button class="morebtn" onclick="cur().more = true; render()">${t("more")}</button>` : ""}</div>` : "")
@@ -545,7 +550,7 @@ function checkAdded() {
   const task = S?.task, a = S?.added;
   if (!task?.done || task.error || task.action !== "ipa_fetch" || !a || a.id === addedShown) return;
   addedShown = a.id;
-  act("dismiss").then(poll);
+  act("dismiss");
   push({ kind: "local", ipa: a });
 }
 /** Files' picker. Its input stays in the page until it answers: iOS can drop a detached one, and its change
@@ -589,10 +594,10 @@ OPEN.local = (p) => {
 };
 VIEWS.local = (p) => {
   const ipa = p.ipa, app = { name: ipa.name, icon_url: ipa.icon_url, bundle_id: ipa.bundle_id };
-  const info = p.info, fact = (k, val) => `<div><div class="k">${k}</div><div class="v" dir="auto">${esc(val)}</div></div>`;
+  const info = p.info;
   return installBar(app, p, ipa.version) + installHead({ ...ipa, ...app }, p, { title: ipa.name, sub: ipa.bundle_id, version: ipa.version, lc: "installLocalToLc()" })
-    + `<div class="facts">${fact(t("Version"), ipa.version || "—")}${fact(t("Size"), Math.round(ipa.size / 1e6) + " MB")}
-      ${fact(t("Extensions"), info?.extensions ? String(info.extensions) : t("None"))}</div>`
+    + `<div class="facts">${factBox(t("Version"), ipa.version || "—")}${factBox(t("Size"), Math.round(ipa.size / 1e6) + " MB")}
+      ${factBox(t("Extensions"), info?.extensions ? String(info.extensions) : t("None"))}</div>`
     + advanced(ipa, p);
 };
 function installLocal() {
@@ -646,7 +651,7 @@ function newsApps(n) {
     appsById = new Map();
     for (const a of C.apps) if (!appsById.has(a.bundle_id)) appsById.set(a.bundle_id, a);
   }
-  return (n.apps || [n.app]).map((id) => id && appsById.get(id)).filter(Boolean);
+  return (n.apps || []).map((id) => appsById.get(id)).filter(Boolean);
 }
 /** A news item's picture; its app's icon is not one (sources often give it): the row shows that icon anyway. */
 const newsPic = (n) => n.image && !newsApps(n).some((a) => (a.icon || a.icon_url) === n.image) ? n.image : "";

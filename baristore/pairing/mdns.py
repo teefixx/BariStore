@@ -2,14 +2,13 @@
 parser, and the system resolver as a probe of mDNSResponder's cache.
 
 The announcement is one response (QR, AA; id 0; no questions) with PTR, SRV,
-TXT and A (and AAAA) records; SRV, TXT, A and AAAA carry the cache-flush bit.
-The same shape siboot and BariStore's rootshell build send (device-proven)."""
+TXT and A records; SRV, TXT and A carry the cache-flush bit. The same shape siboot and BariStore's rootshell build send (device-proven)."""
 
 import socket
 import struct
 
 PORT = 5353
-A, PTR, TXT, AAAA, SRV = 1, 12, 16, 28, 33
+A, PTR, TXT, SRV = 1, 12, 16, 33
 
 
 def name(n):
@@ -26,17 +25,21 @@ def record(owner, kind, rdata, ttl, unique=False):
     return name(owner) + struct.pack(">HHIH", kind, 1 | (0x8000 if unique else 0), ttl, len(rdata)) + rdata
 
 
-def header(answers, additional=0, flags=0x8400, questions=0):
-    return struct.pack(">HHHHHH", 0, flags, questions, answers, 0, additional)
+def header(answers, flags=0x8400, questions=0):
+    return struct.pack(">HHHHHH", 0, flags, questions, answers, 0, 0)
+
+
+def question(owner, kind):
+    """A query for `owner`'s records of `kind`, class IN."""
+    return header(0, flags=0, questions=1) + name(owner) + struct.pack(">HH", kind, 1)
 
 
 class Announcement:
-    def __init__(self, service, instance, host, addresses, port, txt, addresses6=()):
+    def __init__(self, service, instance, host, addresses, port, txt):
         self.service = service            # _remotepairing-pairable-host._tcp.local
         self.instance = instance          # the host identity's identifier
         self.host = host                  # <label>.local, what the SRV names
         self.addresses = list(addresses)  # IPv4 strings for A records
-        self.addresses6 = list(addresses6)
         self.port = port
         self.txt = list(txt)
 
@@ -57,8 +60,6 @@ class Announcement:
             record(full, TXT, txt, ttl, True),
         ]
         records += [record(self.host, A, socket.inet_aton(ip), ttl, True) for ip in self.addresses]
-        records += [record(self.host, AAAA, socket.inet_pton(socket.AF_INET6, ip), ttl, True)
-                    for ip in self.addresses6]
         return header(len(records)) + b"".join(records)
 
 

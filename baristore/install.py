@@ -4,14 +4,14 @@ profiles, signing, the loopback install, the pairing file written into the
 apps that refresh themselves, and our record of what is installed."""
 
 import base64
-import calendar
-import datetime
+import io
 import json
 import os
 import pkgutil
 import plistlib
 import secrets
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 from . import der, icons, state, store
@@ -215,8 +215,8 @@ def installed():
 def save_installed(entries):
     try:
         state.write_private(registry_path(), json.dumps([e.json() for e in entries], indent=2))
-    except OSError:
-        pass
+    except OSError as e:
+        log("install: the list of installed apps was not saved: %s" % (e.strerror or e))
 
 
 def now():
@@ -446,7 +446,7 @@ def certificate(portal, team, ask):
     if pick not in labels:
         raise InstallError("Cancelled: no certificate was revoked.")
     c = certs[labels.index(pick)]
-    log("install: revoking certificate %s" % c.serial)
+    log("install: revoking a certificate")
     portal.revoke(team, c.serial)
     return portal.certificate(team)
 
@@ -456,12 +456,6 @@ class Prepared:
         self.path, self.size, self.main_id, self.expires, self.version = path, size, main_id, expires, version
         self.ids, self.increased_memory, self.kind, self.cert_serial = ids, increased_memory, kind, cert_serial
         self.requests = sorted(requests)
-
-
-def _unix(v):
-    if isinstance(v, datetime.datetime):
-        return calendar.timegm(v.utctimetuple())
-    return 0
 
 
 INTERMEDIATES = ("AppleWWDRCAG3.cer", "AppleWWDRCAG4.cer", "AppleWWDRCAG5.cer", "AppleWWDRCAG6.cer",
@@ -477,10 +471,7 @@ def chain_for(leaf_info):
     """The leaf's Apple intermediate and root, from the ones BariStore knows."""
     for name in INTERMEDIATES:
         cert = _cert(name)
-        try:
-            info = der.cert_info(cert)
-        except ValueError:
-            continue
+        info = der.cert_info(cert)
         if info.subject != leaf_info.issuer:
             continue
         chain = [cert]
@@ -490,24 +481,13 @@ def chain_for(leaf_info):
                 chain.append(r)
                 break
         return chain
-    raise InstallError("the certificate Apple issued chains to an Apple CA BariStore does not know")
+    raise InstallError("BariStore does not know the Apple CA that issued the certificate.")
 
 
-def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
-    """Prepares App IDs/profiles and signs. First Apple is asked what every
-    app needs (`holder[0]`, the task's Shared, unless it has it already),
-    then the IPA is read; the profiles of an app and its extensions are asked
-    for at the same time. With Use main profile only the app's App ID and
-    profile are: every extension keeps its identifier under the app's and is
-    signed with the app's profile and its application-identifier, as
-    SideStore's Use Main Profile and AltSign sign them (an extension's
-    identifier need not match its profile's App ID; LiveContainer's own
-    guide installs it so)."""
-    portal = portal_mod.Portal(ctx.gs, ctx.account)
-    team = ctx.team.id
-    if holder[0] is None:
-        holder[0] = shared(portal, team, ctx.udid, ctx.device_name, ctx.session, ctx.ask)
-    sh = holder[0]
+def read_ipa(ipa_path, opts, team, status, progress):
+    """The IPA read and changed as the options say (extensions removed, a
+    LiveContainer copy, the user's icon): it and its main app. Shared with
+    the enterprise certificate's signing."""
     started = time.monotonic()
     status("Reading the app")
     shown = [-1]
@@ -535,6 +515,25 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
         except ValueError as e:
             log("install: the icon cannot be used: %s" % e)
             raise InstallError("The icon you chose cannot be used: choose another.")
+    return ipa, main
+
+
+def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
+    """Prepares App IDs/profiles and signs. First Apple is asked what every
+    app needs (`holder[0]`, the task's Shared, unless it has it already),
+    then the IPA is read; the profiles of an app and its extensions are asked
+    for at the same time. With Use main profile only the app's App ID and
+    profile are: every extension keeps its identifier under the app's and is
+    signed with the app's profile and its application-identifier, as
+    SideStore's Use Main Profile and AltSign sign them (an extension's
+    identifier need not match its profile's App ID; LiveContainer's own
+    guide installs it so)."""
+    portal = portal_mod.Portal(ctx.gs, ctx.account)
+    team = ctx.team.id
+    if holder[0] is None:
+        holder[0] = shared(portal, team, ctx.udid, ctx.device_name, ctx.session, ctx.ask)
+    sh = holder[0]
+    ipa, main = read_ipa(ipa_path, opts, team, status, progress)
     bundles = ipa.bundles()
     apps = sorted((b for b in bundles if b.kind != bundle.FRAMEWORK), key=lambda b: b.depth())
     own = [b for b in apps if b.dir == main.dir or not opts.main_profile]
@@ -598,7 +597,7 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
     expires = None
     for b, (grouped, profile) in zip(own, answers):
         p = bundle.profile_plist(profile)
-        until = _unix(p.get("ExpirationDate"))
+        until = der.unix(p.get("ExpirationDate"))
         if until:
             expires = until if expires is None else min(expires, until)
         entitlements = p.get("Entitlements")
@@ -659,7 +658,7 @@ def alt_certificate(bundles, main, cert, udid, info_edits):
     info_edits.setdefault(target.dir, {})["ALTCertificateID"] = cert.serial
     if main.id.startswith("com.rileytestut.AltStore"):
         info_edits.setdefault(main.dir, {})["ALTDeviceID"] = udid
-    log("install: ALTCertificate.p12 for %s (certificate %s)" % (target.name, cert.serial))
+    log("install: ALTCertificate.p12 for %s" % target.name)
     return [(target.dir + "/ALTCertificate.p12", data)]
 
 
@@ -682,23 +681,14 @@ def signed_with(entry, cert, team):
 ANOTHER_CERTIFICATE = "it was signed with another certificate"
 APP_ID_EXPIRED = "its App ID had expired"
 NO_NEW_PROFILE = "its new profile could not be installed"
-SIGNED_AGAIN = (ANOTHER_CERTIFICATE, APP_ID_EXPIRED, NO_NEW_PROFILE)
-
-
-def refresh_profiles(portal, team, device, entries, sh, status):
-    """The quick refresh, as AltStore and SideStore do it: an app on the
-    device, signed with the certificate BariStore still signs with, only
-    needs fresh profiles for its App IDs; misagent installs them and nothing
-    is signed or sent. Per app: ("ok", expires, cert serial) or ("full", why
-    it needs a full refresh, for the log; why in short, for the answer:
-    SIGNED_AGAIN). `device()`: the session, asked for once the profiles came
-    (on mobile data: in Airplane Mode, S27)."""
-    return install_profiles(device, fetch_profiles(portal, team, entries, sh, status), status)
 
 
 def fetch_profiles(portal, team, entries, sh, status):
-    """The quick refresh's part with Apple: every profile asked for at the
-    same time. What install_profiles takes."""
+    """The quick refresh, as AltStore and SideStore do it: an app on the
+    device, signed with the certificate BariStore still signs with, only
+    needs fresh profiles for its App IDs; misagent installs them and nothing
+    is signed or sent. This is its part with Apple: every profile asked for
+    at the same time. What install_profiles takes."""
     cert, existing = sh.cert, sh.app_ids
     plans = []
     for e in entries:
@@ -728,17 +718,18 @@ def fetch_profiles(portal, team, entries, sh, status):
             return None, str(e)
         if not any(c == cert.der for c in p.get("DeveloperCertificates") or []):
             return None, "the new profile does not list the app's certificate"
-        return (profile, _unix(p.get("ExpirationDate"))), None
+        return (profile, der.unix(p.get("ExpirationDate"))), None
 
     with ThreadPoolExecutor(min(len(wanted), 8)) as pool:
         return cert, plans, dict(zip(wanted, pool.map(fetch, wanted.values())))
 
 
 def install_profiles(device, fetched, status):
-    """The quick refresh's part on the device (fetch_profiles' `fetched`)."""
+    """The quick refresh's part on the device (fetch_profiles' `fetched`). Per app: ("ok", expires, cert serial)
+    or ("full", why it needs a full refresh, for the log; why in short, for the answer: ANOTHER_CERTIFICATE,
+    APP_ID_EXPIRED or NO_NEW_PROFILE). `device()`: the session, asked for once the profiles came (on mobile data:
+    in Airplane Mode, S27)."""
     cert, plans, profiles = fetched
-    if not profiles:
-        return [("ok", 0, cert.serial) if isinstance(p, list) else ("full",) + p for p in plans]
     done, out, session = {}, [], None
     for plan in plans:
         if not isinstance(plan, list):
@@ -755,7 +746,7 @@ def install_profiles(device, fetched, status):
                     try:
                         services.install_profile(session, got[0])
                         done[app.id] = (got[1], None)
-                    except (services.ServiceError, OSError, Exception) as e:
+                    except Exception as e:
                         done[app.id] = (None, str(e))
                 else:
                     done[app.id] = (None, why)
@@ -775,17 +766,12 @@ def p12_password():
     return "".join(secrets.choice(alphabet) for _ in range(10))
 
 
-def percent_encode(text):
-    safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
-    return "".join(chr(b) if chr(b) in safe else "%%%02X" % b for b in text.encode())
-
-
 def livecontainer_certificate_url(data, password):
     """LiveContainer's certificate import (LCSettingsView.handleURL, the
     callback SideStore's certificate export calls): the p12 in base64 and its
     password; LiveContainer stores both in its app group for JIT-less mode."""
     return "livecontainer://certificate?cert=%s&password=%s" % (
-        percent_encode(base64.b64encode(data).decode()), percent_encode(password))
+        urllib.parse.quote(base64.b64encode(data).decode(), safe=""), urllib.parse.quote(password, safe=""))
 
 
 def place_pairing_file(session, installed_id, kind, record):
@@ -825,7 +811,7 @@ def place_pairing_file(session, installed_id, kind, record):
         xml = record.remote_only_xml()
         for path in files:
             mkdirs(path)
-            afc.write_file(path, _Bytes(xml), len(xml))
+            afc.write_file(path, io.BytesIO(xml), len(xml))
         if prefs:
             mkdirs(prefs)
             try:
@@ -840,20 +826,11 @@ def place_pairing_file(session, installed_id, kind, record):
             d["isPairingReset"] = False
             d["activePairingProtocol"] = "rppairing"
             xml = plistlib.dumps(d, fmt=plistlib.FMT_XML)
-            afc.write_file(prefs, _Bytes(xml), len(xml))
+            afc.write_file(prefs, io.BytesIO(xml), len(xml))
     finally:
         afc.close()
     log("install: pairing file written into %s" % installed_id)
     return True
-
-
-class _Bytes:
-    def __init__(self, data):
-        self.data = data
-
-    def read(self, n):
-        piece, self.data = self.data[:n], self.data[n:]
-        return piece
 
 
 def signed_path():

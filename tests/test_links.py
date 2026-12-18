@@ -15,6 +15,7 @@ import os
 import plistlib
 import shlex
 import sys
+import threading
 import time
 import unittest
 import urllib.parse
@@ -111,6 +112,15 @@ class Parse(unittest.TestCase):
         for args, error in cases:
             self.assertEqual(links.read(args), {"kind": "", "parts": [], "error": error}, args)
 
+    def test_a_home_screen_icons_links(self):
+        # home.py's: one identifier, in the readable form (links.html makes no such kind).
+        self.assertEqual(links.read(["jit", "com.a.B-c"]), {"kind": "jit", "parts": ["com.a.B-c"]})
+        self.assertEqual(links.read(["lcjit", "com.a"]), {"kind": "lcjit", "parts": ["com.a"]})
+        self.assertEqual(links.read(["lcjit." + b64("com.a")]), {"kind": "lcjit", "parts": ["com.a"]})
+        for args, error in ((["jit"], "This link is missing a part."), (["jit", "a.b", "c.d"], "This link has a part too many."),
+                            (["lcjit", "a/b"], "This is not an app's identifier: a/b.")):
+            self.assertEqual(links.read(args)["error"], error, args)
+
     def test_an_address_as_the_link_maker_takes_it(self):
         self.assertEqual(links.url("https://example.org/a.json#top"), "https://example.org/a.json")
         self.assertEqual(links.url("https://example.org"), "https://example.org/")
@@ -143,8 +153,23 @@ class FromUrl(unittest.TestCase):
         self.assertEqual(links.from_url("ashell://baristore open source.aHR0cHM6Ly9hLmIv"),
                          ["source.aHR0cHM6Ly9hLmIv"])
         for other in ("ashell://ls%20-l", "ashell://baristore%20open%20%27x", "https://baristore%20open%20x",
-                      "ashell://baristore", "ashell://baristore%20close%20x", "baristore open x", "", "nil"):
+                      "ashell://baristore%20close%20x", "baristore open x", "", "nil", "ashell://baristore%20refresh",
+                      "ashell://baristore%20openjit", "ashell://baristore%20openjit%20lc",
+                      "ashell://baristore%20openjit%20a", "ashell://baristore%20openjit%20lc%20a%20b",
+                      "ashell://baristore%20openjit%20%27x", "ashell://baristore%20log"):
             self.assertIsNone(links.from_url(other), other)
+
+    def test_the_commands_of_a_home_screen_icon(self):
+        # What home.py's profiles run (the words percent-encoded, joined by %20): the store itself, or JIT for an app.
+        self.assertEqual(links.from_url("ashell://baristore"), {"do": "show"})
+        self.assertEqual(links.from_url("ashellmini://baristore"), {"do": "show"})
+        self.assertIsNone(links.from_url("ashell://baristore%20openjit%20com.a.B-c"))     # a Shortcut's command, not an icon's
+        self.assertEqual(links.from_url("ashell://baristore%20open%20jit%20com.a.B-c"), ["jit", "com.a.B-c"])
+        self.assertEqual(links.from_url("ashell://baristore%20open%20lcjit%20com.a"), ["lcjit", "com.a"])
+        # home.py names the app it runs in: a-Shell's own scheme and a-Shell mini's (both take ashell).
+        self.assertEqual(links.from_url("ashellplus://baristore"), {"do": "show"})
+        self.assertEqual(links.from_url("ashellplus://baristore%20open%20jit%20com.a"), ["jit", "com.a"])
+        self.assertEqual(links.from_url("ashellmini://baristore%20open%20lcjit%20com.a"), ["lcjit", "com.a"])
 
 
 class Response:
@@ -277,11 +302,25 @@ class Opened(unittest.TestCase):
         self.assertEqual(entry["versions"][got["version"]]["source_url"], "https://four.example/s.json")
         self.assertEqual(self.ready(["app", "no.such"])["error"], "None of your sources has this app: no.such.")
 
+    def test_a_home_screen_icon_names_the_app_to_open_with_jit(self):
+        from baristore import install, lcapps
+        saved = install.installed()
+        self.addCleanup(install.save_installed, saved)
+        install.save_installed([install.Installed(bundle_id="com.a.b.TEAM", original_id="com.a.b", name="Ab")])
+        lcapps.save("com.lc", [{"bundle_id": "Com.C.D", "folder": "D.app", "name": "Dee", "icon": ""}])
+        self.addCleanup(lambda: os.remove(state.path("lc-apps.json")))
+        got = self.ready(["jit", "com.a.b"])                 # as published: the installed one's identifier
+        self.assertEqual((got["bundle_id"], got["name"], got.get("error", "")), ("com.a.b.TEAM", "Ab", ""))
+        got = self.ready(["lcjit", "com.c.d"])
+        self.assertEqual((got["bundle_id"], got["name"], got.get("error", "")), ("Com.C.D", "Dee", ""))
+        self.assertEqual(self.ready(["jit", "com.nope"])["error"], "BariStore did not install com.nope.")
+        self.assertEqual(self.ready(["lcjit", "com.nope"])["error"],
+                         "LiveContainer does not have com.nope, or hides or locks it.")
+
     def test_an_app_waits_for_the_first_read(self):
         # Opened as BariStore starts: the sources are not read yet (E5).
         self.app.read_once.clear()
         n = self.app.open_link(links.read(["app", "a.b"]))
-        time.sleep(0.3)
         self.assertEqual(self.app.i["link"]["step"], "reading")
         self.show(("https://one.example/s.json", source_doc("One", ("a.b", "AB"))))
         self.app.read_once.set()
@@ -426,7 +465,9 @@ class Opened(unittest.TestCase):
         got = self.ready(["ipa", "https://example.org/a.ipa"])
         self.assertGreater(got["id"], first)
         self.app.read_once.set()
-        time.sleep(0.2)
+        for t in threading.enumerate():
+            if t.name == "link":        # the first one's wait ends: it finds a newer link and makes nothing of its own
+                t.join(10)
         self.assertEqual(self.app.i["link"]["id"], got["id"])
         self.assertIn("link", self.app.snapshot())
         self.assertNotIn("read", self.app.snapshot()["link"] or {})
@@ -438,6 +479,7 @@ class FakeBridge:
     def __init__(self, ipad=False, windows=(), shows=()):
         self.is_ipad, self.shown_in, self.shows_page = ipad, list(windows), set(shows)
         self.moved = []
+        self.moving = threading.Event()
 
     def ipad(self):
         return self.is_ipad
@@ -450,6 +492,7 @@ class FakeBridge:
 
     def to_window(self, show, close):
         self.moved.append((show, close))
+        self.moving.set()
         return True
 
 
@@ -470,7 +513,7 @@ class Running(unittest.TestCase):
         w = self.web(b)
         self.assertEqual(w.take_link(link, "new"), "there")
         self.assertEqual(self.opened, [(link, "")])
-        time.sleep(0.9)
+        self.assertTrue(b.moving.wait(10))
         self.assertEqual(b.moved, [("old", "new")])         # once its command ended
         # No window shows the page (its terminal in front): the link's own window shows it.
         b = FakeBridge(ipad=True)
@@ -480,8 +523,7 @@ class Running(unittest.TestCase):
         b = FakeBridge(ipad=True, windows=["new"], shows=["new"])
         self.assertEqual(self.web(b).take_link(link, "new"), "there")
         self.assertEqual(self.web(FakeBridge()).take_link(link, ""), "there")
-        time.sleep(0.7)
-        self.assertEqual(b.moved, [])
+        self.assertEqual(b.moved, [])           # no other window: nothing is moved
 
 
 if __name__ == "__main__":

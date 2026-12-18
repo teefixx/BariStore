@@ -93,20 +93,13 @@ class PairingRecord:
                               raw("peer_alt_irk"), raw("peer_public_key")))
 
     def to_xml(self):
-        return record_xml(self.host, self.peer)
+        d = self.host.base_dict()
+        d.update({"peer_udid": self.peer.udid, "peer_identifier": self.peer.identifier, "peer_name": self.peer.name,
+                  "peer_model": self.peer.model, "peer_alt_irk": self.peer.alt_irk,
+                  "peer_public_key": self.peer.public_key})
+        return plistlib.dumps(d, fmt=plistlib.FMT_XML)
 
     def remote_only_xml(self):
-        return remote_only_xml(self.host)
-
-
-def record_xml(identity, peer):
-    d = identity.base_dict()
-    d.update({"peer_udid": peer.udid, "peer_identifier": peer.identifier, "peer_name": peer.name,
-              "peer_model": peer.model, "peer_alt_irk": peer.alt_irk, "peer_public_key": peer.public_key})
-    return plistlib.dumps(d, fmt=plistlib.FMT_XML)
-
-
-def remote_only_xml(identity):
-    """Only the RemotePairing keys: what apps import (SideStore rejects a file
-    that looks like it holds a second, lockdown record)."""
-    return plistlib.dumps(identity.base_dict(), fmt=plistlib.FMT_XML)
+        """Only the RemotePairing keys: what apps import (SideStore rejects a file
+        that looks like it holds a second, lockdown record)."""
+        return plistlib.dumps(self.host.base_dict(), fmt=plistlib.FMT_XML)

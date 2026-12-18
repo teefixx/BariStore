@@ -56,7 +56,9 @@ class ServiceConn:
         if n == 0 or n > 64 << 20:
             raise ServiceError("bad plist length %d" % n)
         try:
-            d = plistlib.loads(self.conn.read_exact(n, timeout))
+            # The length is read: the body is read whole, whatever `timeout` (heartbeat's is short), or the
+            # next message would start in the middle of this one.
+            d = plistlib.loads(self.conn.read_exact(n, max(timeout, 60)))
         except plistlib.InvalidFileException as e:
             raise ServiceError(str(e)) from e
         if not isinstance(d, dict):

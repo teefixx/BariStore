@@ -532,6 +532,14 @@ class Der(unittest.TestCase):
         t, _ = der.read(der.tlv(0x18, b"20500101000000Z"))
         self.assertEqual(der.time(t), 2524608000)
 
+    def test_plist_dates(self):
+        """A plist date is unix seconds, a naive one in UTC; anything else is 0."""
+        import datetime
+        self.assertEqual(der.unix(datetime.datetime(2025, 11, 21, 8, 30)), 1763713800)
+        self.assertEqual(der.unix(datetime.datetime(2025, 11, 21, 10, 30, tzinfo=datetime.timezone(datetime.timedelta(hours=2)))),
+                         1763713800)
+        self.assertEqual((der.unix(None), der.unix("2025-11-21")), (0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

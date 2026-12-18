@@ -68,5 +68,8 @@ if [ "$ok" = 1 ]; then
   # The pairing tool this branch held before (its pairing is taken over by BariStore at its first start).
   rm -rf "$DOCS/BariStore/pair.py" "$DOCS/BariStore/page.html" "$DOCS/BariStore/pairing"
   python3 "$DOCS/bin/baristore" --version
-  echo "Installed. Type baristore and press Return to open the store."
+  # The last words stand out: bold, a reverse-video command (dash's own printf; lines of 34 columns at most).
+  printf '\n\033[1;32m✓ BariStore is installed.\033[0m\n\n'
+  printf '\033[1mType \033[7m baristore \033[27m and press Return\033[0m\n'
+  printf '\033[1mto open the store.\033[0m\n\n'
 fi

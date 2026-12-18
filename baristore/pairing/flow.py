@@ -12,7 +12,7 @@ import time
 
 from .. import ashell, state
 from ..log import line as log
-from . import announcer, identity, ways
+from . import announcer, identity
 
 DISPLAY_NAME = "BariStore"
 TRIES = 3
@@ -79,7 +79,7 @@ def run(on_event, cancelled=None):
         elif st in ("paired", "failed", "stopped"):
             done.set()
 
-    ann = announcer.Announcer(state.home(), DISPLAY_NAME, ways.DEFAULT, on_state=on_state,
+    ann = announcer.Announcer(state.home(), DISPLAY_NAME, on_state=on_state,
                               on_log=lambda line: log("pair: %s" % line))
     if not ann.start():
         raise Failed(_why(ann.error))
@@ -93,7 +93,7 @@ def run(on_event, cancelled=None):
                 log("pair: nothing could be sent (%s): no Local Network access" % "; ".join(
                     w.last_error for w in ann.ways if w.last_error))
                 raise Failed(LOCAL_NETWORK)
-            if waited > WAIT_FOR_DEVICE and ann.state == "announcing":
+            if waited > WAIT_FOR_DEVICE and ann.state in ("announcing", "wrong"):
                 raise Failed("Settings did not connect within 10 minutes")
         if ann.state == "paired" and ann.record:
             state.write_private(record_path(), ann.record.to_xml())

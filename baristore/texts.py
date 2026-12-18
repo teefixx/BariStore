@@ -14,11 +14,13 @@ from . import ashell, state
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lang")
 
 
+@functools.lru_cache(maxsize=None)
 def codes():
+    """The languages the package has (its files do not change while it runs)."""
     try:
-        return sorted(n[:-5] for n in os.listdir(FOLDER) if n.endswith(".json"))
+        return tuple(sorted(n[:-5] for n in os.listdir(FOLDER) if n.endswith(".json")))
     except OSError:
-        return []
+        return ()
 
 
 def language_of(tags):

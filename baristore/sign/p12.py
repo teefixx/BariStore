@@ -16,6 +16,8 @@ import hashlib
 import hmac
 import os
 
+from cryptography.exceptions import UnsupportedAlgorithm
+
 from .. import crypto, der
 
 ITERATIONS = 2048
@@ -337,7 +339,7 @@ def _open(p12, password):
     try:
         key = crypto.rsa_from_der(keys[0])
         public = crypto.rsa_public_pkcs1(key)
-    except Exception:
+    except (ValueError, TypeError, UnsupportedAlgorithm):
         raise P12Error("Wrong password, or not an RSA key.")
     for c in certs:
         try:

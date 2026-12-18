@@ -26,7 +26,7 @@ own Python 3.13. Pairing in detail: [pairing.md](pairing.md); the Shortcuts: [sh
 
 | Piece | What it is | What BariStore uses it for |
 |---|---|---|
-| a-Shell or a-Shell mini | A terminal app on the App Store (holzschu/a-shell), and its smaller build | Runs BariStore's Python, shows its page in a-Shell's own browser, opens other apps' links |
+| a-Shell or a-Shell mini | A terminal app on the App Store (holzschu/a-shell), and its smaller build | Runs BariStore's Python, shows its page in a web view of BariStore's own, opens other apps' links |
 | A loopback VPN: [Clash Mi](https://apps.apple.com/app/id6744321968) with BariStore's profile, or LocalDevVPN | A VPN that hands `10.7.0.1` back to the device | Lets BariStore reach the device's own developer services |
 | Apple's servers | Sign-in and developer services, as Xcode uses them | Certificates, App IDs and profiles for your apps |
 | An anisette server | Device-identity data Apple's sign-in asks for | Signing in with your Apple ID |
@@ -68,22 +68,22 @@ their Options › Switch to a-Shell made instead of setting up: [switching.md](s
 | `baristore log` | the log and a short report, for help |
 | `baristore --version` | |
 
-The first start shows what to set once (Developer Mode, a loopback VPN, Local Network) and waits for Return. Before
-the first pairing it sends one mDNS question to this device's own Wi-Fi address, so iOS asks for Local Network
-access while a-Shell is in front; refused, the terminal says where to allow it.
+Before the first pairing the first start sends one mDNS question to this device's own Wi-Fi address, so iOS asks
+for Local Network access while a-Shell is in front; refused, the terminal says where to allow it.
 
 ## The store page
 
 `baristore` runs the store in its a-Shell window: a small HTTP server on a port of `127.0.0.1`, under an address
-with a random key, shown in a-Shell's own web view (`internalbrowser`). The page asks for the store's state about
+with a random key, shown in a web view of BariStore's own, over a-Shell's window (iPhone and iPad; untested on an iPad), which UIKit
+sizes above the keyboard and turns with the device. a-Shell's own web view (`internalbrowser`, its navigator bar
+hidden) shows it only where the own view cannot be presented. The page asks for the store's state about
 once a second and sends what you tap as actions. Long work runs as the one task at a time, on a thread of its own;
 the page shows its steps in a square in the middle and asks its questions (a code, a choice) in alerts, and keeps
 answering meanwhile. Every task has **Cancel**: the task stops at its next step, and what it already did stays
 (an app that was being installed when Cancel came is installed to the end, as a half-sent install would be
 worse).
 
-- **Quit:** Options › Quit BariStore, or `quit` typed in its window (the terminal button at the top left of
-  a-Shell's browser goes back to it); `log` prints the log. An empty line does nothing: a Shortcut can send one
+- **Quit:** Options › Quit BariStore, or `quit` typed in its window, or a swipe to the right on the exit screen (below); `log` prints the log. An empty line does nothing: a Shortcut can send one
   after its command.
 - **Typed again** (in another window, or from the Shortcut), `baristore` only shows the running store's page.
   `~/Documents/.baristore/running` says where it answers, and the next run answers there too: a page left open, or
@@ -98,20 +98,21 @@ worse).
   iPad), pages that slide in. A tab tapped opens at its home. Nothing is blurred (WebKit draws a blur again at
   every frame). A press sinks what is tapped; the tab bar's lens can be held and slid to another tab. Options ›
   Appearance › Black background puts dark mode on pure black (OLED). The logo is a PNG (`logo.png`, 512 px, made
-  from `logo.svg`); `icon.png` is the same without its rounded corners, for the Home Screen Shortcut's icon.
+  from `logo.svg`); `icon.png` is the same without its rounded corners (iOS rounds it), the icon of a Home Screen Shortcut and of the profile's Web Clip.
 - **Swipes.** On a page, a swipe toward the back from anywhere, the screen's edges too, goes back one page,
   however the page was opened (a tap, a link, a Shortcut), with the page under it drawn from the first frame
   (each page is a layer of its own, kept with its scroll). A finger a little off, up or down, does not move it.
-  At a tab's home only the screen's left edge does something: WebKit's own swipe brings the exit screen ("Are
-  you sure you want to quit BariStore?"), whose picture is made each time the page comes, so it is never white.
-  On it, a red half-circle, Quit, at the screen's left edge (swipe to the right, or tap): BariStore quits and
+  At a tab's home only a swipe from the back side's edge does something: the page's own code slides the store
+  away to the exit screen ("Are you sure you want to quit BariStore?"); any other swipe there does nothing. On the exit
+  screen, a red half-circle, Quit, at the screen's left edge (swipe to the right, or tap): BariStore quits and
   a-Shell's terminal comes back; a green one, Go back, at the right edge (swipe to the left from anywhere, the edge
-  too, or tap): the store. Nothing moves while an alert, a
-  menu, a question or a task's square is open. BariStore's Python runs inside a-Shell's process, so `bridge.py`
-  reaches the web view that shows the page through the Objective-C runtime (ctypes, on the main thread): it hides
-  a-Shell's browser bar, clears a-Shell's history before the page (the exit screen is then the first entry, whose
-  edge swipe a-Shell takes to its terminal), turns WebKit's swipes off on a page and on the exit screen (where the
-  edges are the page's, but the exit screen's left one, a-Shell's) and back on at a tab's home, and puts all of it
+  too, or tap): the store. Nothing moves while an alert, a menu, a question, a task's square, pairing or the
+  screenshots are open. What moves sideways itself (a source's row, the tab bar, a slider) keeps its swipe. BariStore's
+  Python runs inside a-Shell's process, so `bridge.py` presents the page's web view over a-Shell's window through the
+  Objective-C runtime (ctypes, on the main thread), with WebKit's own swipes off (the edges are the page's). Only where
+  that cannot be (no runtime, a failed step) the page is shown in a-Shell's browser: the bridge then hides its bar,
+  clears its history before the page so that the exit screen is the first entry (whose edge swipe a-Shell takes to its
+  terminal), and with it WebKit's swipe brings the exit screen at a tab's home. It puts all of it
   back when BariStore quits. What the page keeps for the session belongs to its run: BariStore started again
   opens at Featured, never at an exit screen left from the run before.
 - **Coming back is the same every time** (the one protection against a white page): a-Shell loads the page again
@@ -320,7 +321,8 @@ its source, and the one tapped opens.
 
 On an iPhone a-Shell runs a link's command only after the command running in that window (BariStore itself).
 While BariStore runs, the bridge takes the link from a-Shell's own handler (put back as BariStore quits), so the
-link opens at once and no command is queued; without the bridge it opens once BariStore is quit. On an iPad a link opens a new window: the store brings its own window in front, shows the link there and
+link opens at once and no command is queued; without the bridge it opens once BariStore is quit. The commands of a
+Home Screen profile (`baristore`, `baristore open jit|lcjit ID`) are taken the same way. On an iPad a link opens a new window: the store brings its own window in front, shows the link there and
 closes the new one. The `test` branch alone has a page of test links, `docs/dev/links.html`.
 
 ## JIT

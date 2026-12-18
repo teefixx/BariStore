@@ -1,7 +1,8 @@
 """The page's languages (baristore/lang/<code>.json): every text the page
 puts through t() or plural() is in every catalog, the catalogs hold the same
 texts, each translation keeps its English's {0}… and <b>, and a count has
-the plural forms of its language. The website's (docs/lang/<code>.json):
+the plural forms of its language, and every text is used by the page or by
+BariStore's own code. The website's (docs/lang/<code>.json):
 every text it marks is in every catalog, with the same tags.
 
     python3 -I tests/test_lang.py"""
@@ -93,9 +94,89 @@ class Catalogs(unittest.TestCase):
             src = f.read()
         body = src[src.index("ENDS = ("):src.index("def ended")]
         titles = {t.replace("%s", "{0}") for t in re.findall(r'"([^"]+)"', body)}
-        self.assertEqual(len(titles), 57, titles)
+        self.assertEqual(len(titles), 60, titles)
         for code, catalog in self.catalogs.items():
             self.assertEqual(sorted(titles - set(catalog)), [], code)
+
+    def test_what_the_home_screen_says(self):
+        """The steps, answer, errors and names of Add to Home Screen (app.add_home, home.profile, main.show_again),
+        which no page text lists: each is in the sources and in every catalog."""
+        said = ["Making the profile", "Opening Safari", "Waiting for Safari", "The browser did not open.",
+                "The browser did not ask for the profile. Try again.",
+                "Downloaded. In Settings, tap Profile Downloaded, then Install.",
+                "BariStore is open in its other window.", "BariStore on the Home Screen", "{0} with JIT"]
+        src = ""
+        for name in ("app", "main", "home"):
+            with open(os.path.join(ROOT, "baristore", name + ".py"), encoding="utf-8") as f:
+                src += f.read()
+        for text in said:
+            self.assertIn('"%s"' % text, src)
+            for code, catalog in self.catalogs.items():
+                self.assertIn(text, catalog, code)
+
+    def test_every_text_is_used(self):
+        """No text stays in the catalogs that neither the page nor BariStore's Python says: a text is used when it
+        is a string of the page's files, or of any module (a sentence of a longer text too, as tr() takes sentence
+        by sentence; {0} and %s alike), or is one of those made or read at run time, named here."""
+        import ast
+        like = lambda s: re.sub(r"%[-0-9.]*[sdr]|\{\d?\}", "{}", s.replace("%%", "%"))
+        said = []
+        for folder, _, names in os.walk(os.path.join(ROOT, "baristore")):
+            for name in names:
+                if name.endswith(".py"):
+                    with open(os.path.join(folder, name), encoding="utf-8") as f:
+                        said += [like(n.value) for n in ast.walk(ast.parse(f.read()))
+                                 if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+        text = like(page())
+        _, counts = page_keys(page())
+        # Made as "%s %d%%", "Getting %d new profile%s" and "Revoke %s%s (%s)" are, or with a word filled in when
+        # nothing better is known ("your Apple ID", "your trusted number", "this device"); the rest is what a source's own
+        # data says (BariStore's source: the descriptions of the apps it lists, the warnings of a nightly).
+        run_time = {"Sending {0}%", "Installing {0}%", "Getting 1 new profile", "Getting {0} new profiles",
+                    "Revoke {0} ({1})", "Revoke {0}, until {1} ({2})",
+                    "First trust your Apple ID in Settings › General › VPN & Device Management.",
+                    "Apple is calling your trusted number: enter the code it reads out.",
+                    "Enter the code Apple texted to your trusted number.", "paired with this device",
+                    "Nightly builds are pre-release and may be unstable.",
+                    "The developers mark this build as outdated and recommend the nightly.",
+                    "Sideload apps and refresh them on your device",
+                    "An app store that installs and refreshes apps on the device itself over a loopback VPN. "
+                    "BariStore gives it the pairing file and the signing certificate.",
+                    "Run apps inside one container, with SideStore built in",
+                    "LiveContainer with SideStore built in. BariStore gives the built-in SideStore the pairing file "
+                    "and the signing certificate.",
+                    "Run apps without installing them, beyond the 3-app limit",
+                    "Runs apps inside one app, so a free Apple ID's limit of 3 apps and 10 App IDs no longer matters. "
+                    "My Apps › LiveContainer › Give it the certificate turns on its JIT-less mode.",
+                    "A second LiveContainer, to run two apps at once",
+                    "LiveContainer's own second copy, as LiveContainer makes it: it shares LiveContainer's apps and "
+                    "runs another one at the same time. Install LiveContainer first.",
+                    "A third LiveContainer, to run three apps at once",
+                    "LiveContainer's own third copy, as LiveContainer makes it: it shares LiveContainer's apps and "
+                    "runs another one at the same time. Install LiveContainer first.",
+                    "The original alternative app store",
+                    "The original alternative app store. BariStore gives it the pairing file and the signing certificate."}
+        unused = []
+        for key in self.catalogs["tr"]:
+            alike, quoted = like(key), like(json.dumps(key, ensure_ascii=False)[1:-1])
+            noun = re.match(r"\{\} (.*)$", alike)      # a count: plural(n, "noun")
+            if (key in counts or key in run_time or quoted in text or alike in text or any(alike in s for s in said)
+                    or noun and (noun.group(1) in text or any(noun.group(1) in s for s in said))):
+                continue
+            unused.append(key)
+        self.assertEqual(unused, [])
+
+    def test_what_is_looked_up_by_name(self):
+        """The words the page keeps in tables and puts through t() later (Appearance's, JIT scripts'), which
+        test_every_text_of_the_page does not see."""
+        src = page()
+        words = []
+        for table in ("THEMES", "SCRIPT_ABOUT"):
+            body = re.search(r"const %s = \{(.*?)\};" % table, src, re.S).group(1)
+            words += re.findall(r':\s*"((?:\\.|[^"\\])*)"', body)
+        self.assertEqual(len(words), 7, words)
+        for code, catalog in self.catalogs.items():
+            self.assertEqual(sorted(set(words) - set(catalog)), [], code)
 
     def test_alike(self):
         first = set(self.catalogs["tr"])

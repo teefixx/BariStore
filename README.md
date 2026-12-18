@@ -15,14 +15,14 @@ Install, refresh and update sideloaded apps with a free Apple ID.</p>
 <sub>BariStore is free. If it helps you, you can support it here.</sub></p>
 
 <p align="center">
-<img src="docs/readme/featured.jpg" width="24%" alt="Apps from your sources">
-<img src="docs/readme/lc-apps.jpg" width="24%" alt="LiveContainer's apps with JIT, in one tap">
-<img src="docs/readme/lc-app.jpg" width="24%" alt="A JIT script and a Shortcut for each">
-<img src="docs/readme/scripts.jpg" width="24%" alt="Import StikDebug's scripts">
-<img src="docs/readme/app.jpg" width="24%" alt="Install, or send to LiveContainer">
-<img src="docs/readme/signer.jpg" width="24%" alt="An Apple ID or a certificate">
-<img src="docs/readme/my-apps.jpg" width="24%" alt="Refresh all in seconds">
-<img src="docs/readme/news.jpg" width="24%" alt="News from your sources">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/featured.jpg"><img src="docs/readme/featured.jpg" width="24%" alt="Apps from your sources"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/lc-apps.jpg"><img src="docs/readme/lc-apps.jpg" width="24%" alt="LiveContainer's apps with JIT, in one tap"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/lc-app.jpg"><img src="docs/readme/lc-app.jpg" width="24%" alt="A JIT script and a Shortcut for each"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/scripts.jpg"><img src="docs/readme/scripts.jpg" width="24%" alt="Import StikDebug's scripts"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/app.jpg"><img src="docs/readme/app.jpg" width="24%" alt="Install, or send to LiveContainer"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/signer.jpg"><img src="docs/readme/signer.jpg" width="24%" alt="An Apple ID or a certificate"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/my-apps.jpg"><img src="docs/readme/my-apps.jpg" width="24%" alt="Refresh all in seconds"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/dark/news.jpg"><img src="docs/readme/news.jpg" width="24%" alt="News from your sources"></picture>
 </p>
 
 ## Install

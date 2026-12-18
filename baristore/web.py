@@ -27,6 +27,8 @@ from .sign import bundle
 
 HEAD_WAIT = 15      # a request's head must come this soon (browsers open connections ahead of need)
 BODY_WAIT = 60      # an upload that sends nothing for this long has stopped
+# What a web view that drops a request it no longer needs (a poll cut short) makes of a connection.
+DROPPED = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout, TimeoutError)
 PIECE = 4 << 20
 # The photos a report may carry (the page's limit too).
 PHOTOS = 4
@@ -48,8 +50,7 @@ class Server(ThreadingHTTPServer):
         # short when a-Shell goes to the background): no traceback for that.
         import sys
         e = sys.exc_info()[1]
-        if not isinstance(e, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout,
-                              TimeoutError)):
+        if not isinstance(e, DROPPED):
             log("web: %s" % e)
 
 
@@ -63,8 +64,8 @@ class Share:
     lock = threading.Lock()
     port = 0
 
-    def __init__(self, path):
-        self.path, self.size = path, os.path.getsize(path)
+    def __init__(self, path, kind="application/octet-stream"):
+        self.path, self.size, self.kind = path, os.path.getsize(path), kind
         self.id = os.urandom(16).hex()
         self.name = os.path.basename(path)
         self.bytes, self.whole = 0, False
@@ -72,7 +73,7 @@ class Share:
             Share.shares[self.id] = self
 
     def url(self):
-        return "http://127.0.0.1:%d/share/%s/%s" % (Share.port, self.id, self.name)
+        return "http://127.0.0.1:%d/share/%s/%s" % (Share.port, self.id, urllib.parse.quote(self.name))
 
     def sent(self):
         return self.bytes
@@ -105,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout, TimeoutError):
+        except DROPPED:
             pass
 
     def _json(self, value):
@@ -234,7 +235,8 @@ class Handler(BaseHTTPRequestHandler):
             # The page went hidden (a beacon): another app came in front (ashell.open_url);
             # "left": it was left, for a-Shell's terminal or a reload (Web.watch).
             # "quit": the exit screen went hidden (a-Shell's own swipe at its edge, or a-Shell went away).
-            self._body(1 << 10)
+            if self._body(1 << 10) is None:
+                return
             app.hidden_at = time.time()
             if query in ("left", "quit"):
                 self.server.web.left_at = app.hidden_at
@@ -313,7 +315,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404)
         try:
             self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Type", share.kind)
             self.send_header("Content-Length", str(share.size))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -330,7 +332,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             if done == share.size:
                 share.whole = True
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout, TimeoutError):
+        except DROPPED:
             pass
 
 
@@ -500,6 +502,14 @@ class Web:
                         return
 
 
+def bridge_follows(web):
+    """The theme the page saved, in BariStore's own view."""
+    try:
+        web.bridge.look(state.settings()["theme"])
+    except Exception as e:
+        log("page: the bridge could not follow the settings (%r)" % e)
+
+
 def quit_soon(web, app):
     """The exit screen (S2-S4): once the page has its answer, a task that
     runs is cancelled, a-Shell's bar comes back and its terminal comes in
@@ -550,7 +560,7 @@ QUIET = frozenset((
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "login", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
-    "sign_again", "refresh", "refresh_all", "delete", "jit", "update_app", "update_all", "update", "place_pairing",
+    "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "update_app", "update_all", "update", "place_pairing",
     "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate"))
 BUSY = "BariStore is busy with another task: try again once it ends."
 
@@ -721,6 +731,15 @@ def action(app, r, web):
             if r.get("lc") is True:
                 return started("JIT for %s" % _s(r, "name"), lambda a: a.enable_jit_lc(bid, script))
             return started("JIT for %s" % _s(r, "name"), lambda a: a.enable_jit(bid, script))
+        if name == "add_home":
+            # BariStore's own icon or an app's, as a profile Safari installs (home.py): the page names the app, the
+            # store checks it and makes everything itself.
+            try:
+                target = app.home_target(_s(r, "app"))
+            except TaskError as e:
+                return {"ok": False, "message": str(e)}
+            return started("Adding %s to the Home Screen" % target.label,
+                           lambda a: a.add_home(target, web.bridge.keep_running))
         if name == "lc_apps":
             try:
                 app.load_lc_apps()
@@ -728,7 +747,7 @@ def action(app, r, web):
                 return {"ok": False, "message": str(e)}
             return ok()
         if name == "lc_open":
-            if app.open_app("livecontainer://livecontainer-launch?bundle-name=" + install.percent_encode(_s(r, "folder"))):
+            if app.open_app("livecontainer://livecontainer-launch?bundle-name=" + urllib.parse.quote(_s(r, "folder"), safe="")):
                 return ok("opened")
             return {"ok": False, "message": "LiveContainer did not open. Is it installed and trusted (Settings › General › "
                                             "VPN & Device Management)?"}
@@ -802,7 +821,11 @@ def action(app, r, web):
         if name == "lc_certificate":
             return started("Certificate for LiveContainer", lambda a: a.lc_certificate())
         if name == "settings":
-            state.save_settings(r.get("settings") if isinstance(r.get("settings"), dict) else {})
+            patch = r.get("settings") if isinstance(r.get("settings"), dict) else {}
+            state.save_settings(patch)
+            if "theme" in patch:
+                # BariStore's own view follows, from a thread of its own: the page has its answer first.
+                threading.Thread(target=bridge_follows, args=(web,), daemon=True, name="bridge-setting").start()
             return ok("saved")
         if name == "report":
             photos = r.get("photos") if type(r.get("photos")) is int and 0 <= r["photos"] <= PHOTOS else 0
@@ -839,10 +862,18 @@ def action(app, r, web):
             return ok()
         if name == "window_shows":
             # A `baristore` run in another window: does that window show the page already (M8)?
-            return ok("yes" if web.bridge.window_shows(_s(r, "window"), web.url()) else "")
+            # With an own view, never a-Shell's browser: another window's (an iPad's) is brought in front and
+            # this one closed.
+            window, own = _s(r, "window"), web.bridge.own
+            if own is None:
+                return ok("yes" if web.bridge.window_shows(window, web.url()) else "")
+            if window and not web.bridge.own_shows(window):
+                threading.Timer(0.6, web.bridge.to_window, args=(own.window, window)).start()
+                return ok("other")
+            return ok("own")
         if name == "bridge_bar":
             # The page's size changed: SwiftUI may have shown the navigator bar again.
-            return ok("hidden" if web.bridge.hide_bar() else "")
+            return ok("hidden" if web.bridge.hide_nav() else "")
         if name == "history":
             # The page came anew: a-Shell's history entries before it go (its swipe at the edge of the first, the
             # exit screen's, then goes to the terminal).

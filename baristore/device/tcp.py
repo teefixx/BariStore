@@ -105,7 +105,7 @@ class _Conn:
         self.ooo = {}
         now = time.monotonic()
         self.rto, self.retransmit_at, self.syn_deadline = 0.4, now + 1, now + 10
-        self.fin_sent = self.fin_received = False
+        self.fin_sent = False
         self.closing = None
         self.incoming = bytearray()
         self.eof = False
@@ -142,26 +142,24 @@ class TcpConn:
             if c.error:
                 raise TcpError(c.error)
 
-    def _more(self, have, timeout):
-        """Waits until more than `have` bytes are in."""
-        c = self.c
-        end = time.monotonic() + timeout
-        while len(c.incoming) <= have:
-            if c.error:
-                raise TcpError(c.error)
-            if c.eof:
-                raise TcpError("the device closed the connection")
-            left = end - time.monotonic()
-            if left <= 0:
-                raise TimeoutError("the device did not answer in time")
-            c.changed.wait(min(left, 1))
-
     def read_exact(self, n, timeout=60):
+        """`n` bytes; TimeoutError when nothing more came in `timeout` seconds."""
+        c = self.c
+        have, end = 0, time.monotonic() + timeout
         with self.stack.lock:
-            while len(self.c.incoming) < n:
-                self._more(len(self.c.incoming), timeout)
-            out = bytes(self.c.incoming[:n])
-            del self.c.incoming[:n]
+            while len(c.incoming) < n:
+                if len(c.incoming) > have:
+                    have, end = len(c.incoming), time.monotonic() + timeout
+                if c.error:
+                    raise TcpError(c.error)
+                if c.eof:
+                    raise TcpError("the device closed the connection")
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("the device did not answer in time")
+                c.changed.wait(min(left, 1))
+            out = bytes(c.incoming[:n])
+            del c.incoming[:n]
             return out
 
     def close(self):
@@ -181,7 +179,6 @@ class Stack:
         self.lock = threading.RLock()
         self.conns = {}
         self.down = None
-        self.stopped = False
         threading.Thread(target=self._ticker, daemon=True, name="tcp-ticker").start()
 
     def _segment(self, c, flags, seq, payload=b"", options=b""):
@@ -318,9 +315,9 @@ class Stack:
                     c.changed.notify_all()
                 elif _lt(c.rcv_nxt, seq):
                     c.ooo[seq] = bytes(payload)
-            if flags & FIN and (seq + len(payload)) & 0xFFFFFFFF == c.rcv_nxt and not c.fin_received:
+            if flags & FIN and (seq + len(payload)) & 0xFFFFFFFF == c.rcv_nxt and not c.eof:
                 c.rcv_nxt = (c.rcv_nxt + 1) & 0xFFFFFFFF
-                c.fin_received = c.eof = True
+                c.eof = True
                 c.changed.notify_all()
                 need_ack = True
             if need_ack:
@@ -328,7 +325,7 @@ class Stack:
             self._pump(c)
 
     def _ticker(self):
-        while not self.stopped:
+        while not self.down:
             time.sleep(TICK)
             with self.lock:
                 self._tick()
@@ -377,7 +374,6 @@ class Stack:
             for c in list(self.conns.values()):
                 self._fail(c, why)
             self.down = why
-            self.stopped = True
 
 
 class Reassembler:

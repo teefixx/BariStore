@@ -289,6 +289,11 @@ class Client:
                 resp.read()
                 if resp.status == 303 or (resp.status in (301, 302) and method == "POST"):
                     method, body = "GET", None
+                to = urllib.parse.urlsplit(location)
+                if (to.scheme.lower(), to.netloc.lower()) != (u.scheme.lower(), u.netloc.lower()):
+                    # Another site, or the same one without TLS, is not given what was meant for this one.
+                    headers.pairs = [(k, v) for k, v in headers.pairs
+                                     if k.lower() not in ("authorization", "cookie", "proxy-authorization")]
                 url = location
                 continue
             return resp
@@ -416,6 +421,7 @@ def websocket(url, timeout=30.0):
     u = urllib.parse.urlsplit(url)
     secure = u.scheme == "wss"
     port = u.port or (443 if secure else 80)
+    raw = sock = None
     try:
         proxy = _proxy_for("https" if secure else "http", u.hostname)
         if proxy:
@@ -443,9 +449,12 @@ def websocket(url, timeout=30.0):
             if not data:
                 raise HttpError("the server closed the WebSocket before answering")
             head += data
-    except HttpError:
-        raise
     except Exception as e:
+        for s in (sock, raw):       # no socket is left open by a connection that failed
+            if s is not None:
+                s.close()
+        if isinstance(e, HttpError):
+            raise
         raise HttpError(cause(e), isinstance(e, (socket.timeout, TimeoutError))) from e
     end = head.index(b"\r\n\r\n") + 4
     status = head.split(b"\r\n", 1)[0]

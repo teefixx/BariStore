@@ -4,6 +4,7 @@ Made once in the **Shortcuts** app with a-Shell's **Execute Command** and **Exec
 BariStore shows the same steps in Options › Shortcuts, with each command ready to copy.
 
 - [BariStore on the Home Screen](#baristore-on-the-home-screen): one tap opens the store.
+- [Add to the Home Screen with a profile](#add-to-the-home-screen-with-a-profile): the same, or JIT, with no Shortcut.
 - [Refresh all](#refresh-all): renews every app, in the background too.
 - [Refresh by itself](#refresh-by-itself): an automation runs Refresh all for you.
 - [Open an app with JIT](#open-an-app-with-jit): one tap starts an app with JIT.
@@ -26,16 +27,32 @@ Name it **BariStore**, then ⓘ › **Add to Home Screen**. While BariStore runs
 <img src="icon.png" width="60" alt="BariStore's icon"> Its icon: touch and hold it, **Save to Photos**, then choose it
 in **Add to Home Screen**.
 
+## Add to the Home Screen with a profile
+
+Options › Shortcuts › **BariStore on the Home Screen** or **Open an app with JIT** › **Add to Home Screen** (and the
+last screen of setup, for BariStore): BariStore makes a configuration profile with a Web Clip, whose address is
+the URL scheme of the app it runs in (`ashellplus://baristore` in a-Shell; for JIT a link,
+`ashellplus://baristore%20open%20jit%20APP`, or `lcjit` for an app in LiveContainer; `ashellmini` in a-Shell mini:
+both apps take `ashell`, and iOS may open the other one), and hands it to Safari. Then **Settings › Profile
+Downloaded › Install**: the icon appears on the Home Screen. The Web Clip is full screen, as LiveContainer's: a tap
+opens BariStore without Safari and without a question (a Web Clip in Safari asks to open a-Shell at every tap), and
+an empty card of it may stay in the App Switcher. BariStore starts JIT at once (no question: the tap is the ask). If the loopback VPN is not connected, BariStore waits for it: connect it (Clash Mi), come back,
+and the app opens; on mobile data it asks for Airplane Mode on and off as any JIT task does. Cancel ends the wait.
+Refresh all and Refresh by itself stay Shortcuts. To remove it, delete
+the icon, or the profile in Settings › General › VPN & Device Management. Adding the same icon again replaces it.
+Untested on device.
+
 ## Refresh all
 
-Free Apple ID apps last 7 days. This renews them all in one tap and keeps their data.
+Free Apple ID apps last 7 days from signing. This renews them all in one tap and keeps their data.
 
 1. **Connect the loopback VPN** (Set VPN: Connect, Clash Mi)
 2. **Execute Long Command** (a-Shell): `baristore refresh`
 3. **Show Notification**: the result of Execute Long Command.
 
-It answers in one line, in BariStore's language: "All apps are refreshed for 7 more days.", or why not ("Couldn't
-refresh the apps. Not on Wi-Fi. Join Wi-Fi and try again.").
+It answers in one line, in BariStore's language: "3 apps refreshed, valid for 6 days.", with "Not refreshed: X (why)."
+for an app it could not renew, or why not at all ("Couldn't refresh the apps. Not on Wi-Fi. Join Wi-Fi and try
+again."). Apps signed with a certificate need no refresh and are counted apart.
 
 - Refresh needs Wi-Fi with the loopback VPN connected, as installing does. Off Wi-Fi it says so at once.
 - It takes seconds: only the profiles are renewed. An app signed with another certificate is signed and installed

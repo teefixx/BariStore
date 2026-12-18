@@ -6,6 +6,7 @@ a new build."""
 import http.server
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -85,7 +86,12 @@ class Install(unittest.TestCase):
                 f.write("x")
         out = self.install()
         self.assertIn("baristore %s" % version_now(), out)
-        self.assertIn("Installed.", out)
+        self.assertIn("BariStore is installed.", out)
+        # The last words stand out (bold, the command in reverse video) in lines of 34 columns at most.
+        self.assertIn("\x1b[1;32m✓ BariStore is installed.\x1b[0m", out)
+        self.assertIn("\x1b[1mType \x1b[7m baristore \x1b[27m and press Return\x1b[0m", out)
+        last = out.split("Downloading BariStore...")[1].splitlines()[2:]
+        self.assertTrue(all(len(re.sub(r"\x1b\[[0-9;]*m", "", line)) <= 34 for line in last), last)
         command = os.path.join(self.docs, "bin", "baristore")
         self.assertTrue(os.access(command, os.X_OK))
         self.assertTrue(os.path.isfile(os.path.join(self.docs, ".baristore", "app", "baristore", "page", "index.html")))
@@ -106,7 +112,7 @@ class Install(unittest.TestCase):
         # Again: the newest build in place of the installed one.
         marker = os.path.join(self.docs, ".baristore", "app", "baristore", "old-file")
         open(marker, "w").close()
-        self.assertIn("Installed.", self.install())
+        self.assertIn("BariStore is installed.", self.install())
         self.assertFalse(os.path.exists(marker))
         # Data stays.
         self.assertTrue(os.path.isdir(os.path.join(self.docs, ".baristore")))
@@ -128,7 +134,7 @@ class Install(unittest.TestCase):
         self.install()
         out = self.install(BARISTORE_TARBALL="file://" + self.tar + ".missing")
         self.assertIn("The download failed", out)
-        self.assertNotIn("Installed.", out)
+        self.assertNotIn("BariStore is installed.", out)
         self.assertTrue(os.path.isfile(os.path.join(self.docs, ".baristore", "app", "baristore", "__init__.py")))
         with open(self.tar, "wb") as f:
             f.write(b"not a tarball")

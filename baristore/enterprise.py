@@ -8,16 +8,16 @@ it expires. Several can be kept beside an Apple ID (1.4.0, issue 41), each in
 ~/Documents/.baristore/enterprise/<its serial>/, readable by this app only;
 the install asks which signs when there is more than one way."""
 
-import datetime
 import os
 import time
 
-from . import crypto, der, icons, state
+from . import crypto, der, state
 from .log import line as log
 from .sign import bundle, codesign, p12
 
 DIR = "enterprise"
 FILES = ("cert.der", "key.der", "profile.mobileprovision")
+CERT = FILES[0]
 EXTENSIONS = "extensions"     # a certificate's extension profiles (feature 12), each <its App ID>.mobileprovision
 
 
@@ -25,19 +25,34 @@ class EnterpriseError(Exception):
     pass
 
 
-class Enterprise:
-    def __init__(self, cert_der, key, profile):
-        self.cert_der, self.key, self.profile = cert_der, key, profile
-        self.plist = bundle.profile_plist(profile)
-        teams = self.plist.get("TeamIdentifier")
-        self.team = teams[0] if isinstance(teams, list) and teams and isinstance(teams[0], str) else ""
-        self.team_name = self.plist.get("TeamName") if isinstance(self.plist.get("TeamName"), str) else self.team
-        self.expires = _unix(self.plist.get("ExpirationDate"))
+class Profile:
+    """A provisioning profile: made for a team, for an App ID (one, or a
+    wildcard; `no_app_id` when it names none) and for certificates. An
+    extension profile is one made for the certificate's team and certificate,
+    for an extension's App ID."""
+
+    def __init__(self, data, no_app_id=""):
+        self.data = data
+        self.plist = bundle.profile_plist(data)
         ents = self.plist.get("Entitlements")
         self.entitlements = dict(ents) if isinstance(ents, dict) else {}
+        teams = self.plist.get("TeamIdentifier")
+        self.team = teams[0] if isinstance(teams, list) and teams and isinstance(teams[0], str) else ""
         app_id = self.entitlements.get("application-identifier")
         prefix = self.team + "."
-        self.app_id = app_id[len(prefix):] if isinstance(app_id, str) and app_id.startswith(prefix) else "*"
+        self.app_id = app_id[len(prefix):] if isinstance(app_id, str) and app_id.startswith(prefix) else no_app_id
+        self.name = self.plist.get("Name") if isinstance(self.plist.get("Name"), str) else self.app_id
+        self.expires = der.unix(self.plist.get("ExpirationDate"))
+
+
+class Enterprise(Profile):
+    """The certificate, its key and its own profile (`TEAM.*` when it names
+    no one App ID); `name` is the certificate's."""
+
+    def __init__(self, cert_der, key, profile):
+        super().__init__(profile, "*")
+        self.cert_der, self.key = cert_der, key
+        self.team_name = self.plist.get("TeamName") if isinstance(self.plist.get("TeamName"), str) else self.team
         self.info = der.cert_info(cert_der)
         self.name = der.name_value(self.info.subject, "2.5.4.3") or "certificate"
         self.serial = self.info.serial.hex()
@@ -67,42 +82,18 @@ class Enterprise:
                 "extensions": [{"app_id": p.app_id, "name": p.name, "expires": p.expires} for p in self.extensions]}
 
 
-class Profile:
-    """An extension profile: one made for the certificate's team and
-    certificate, for an extension's App ID (one, or a wildcard)."""
-
-    def __init__(self, data):
-        self.data = data
-        self.plist = bundle.profile_plist(data)
-        ents = self.plist.get("Entitlements")
-        self.entitlements = dict(ents) if isinstance(ents, dict) else {}
-        teams = self.plist.get("TeamIdentifier")
-        self.team = teams[0] if isinstance(teams, list) and teams and isinstance(teams[0], str) else ""
-        app_id = self.entitlements.get("application-identifier")
-        self.app_id = app_id[len(self.team) + 1:] if isinstance(app_id, str) and app_id.startswith(self.team + ".") else ""
-        self.name = self.plist.get("Name") if isinstance(self.plist.get("Name"), str) else self.app_id
-        self.expires = _unix(self.plist.get("ExpirationDate"))
-
-
 def _specific(p):
     """Its App ID's own first, then the wildcards, the longest first."""
     return (p.app_id.endswith("*"), -len(p.app_id))
 
 
-def _unix(v):
-    if isinstance(v, datetime.datetime):
-        return int(v.replace(tzinfo=v.tzinfo or datetime.timezone.utc).timestamp())
-    return 0
-
-
 def _read(folder):
-    with open(os.path.join(folder, "cert.der"), "rb") as f:
-        cert = f.read()
-    with open(os.path.join(folder, "key.der"), "rb") as f:
-        key = crypto.rsa_from_der(f.read())
-    with open(os.path.join(folder, "profile.mobileprovision"), "rb") as f:
-        profile = f.read()
-    ent = Enterprise(cert, key, profile)
+    kept = []
+    for name in FILES:
+        with open(os.path.join(folder, name), "rb") as f:
+            kept.append(f.read())
+    cert, key, profile = kept
+    ent = Enterprise(cert, crypto.rsa_from_der(key), profile)
     try:
         names = sorted(os.listdir(os.path.join(folder, EXTENSIONS)))
     except OSError:
@@ -121,7 +112,7 @@ def _moved_in():
     """1.3.x kept its one certificate in enterprise/ itself: it goes into a
     folder of its own, as every certificate is kept now."""
     root = state.path(DIR)
-    if not os.path.isfile(os.path.join(root, "cert.der")):
+    if not os.path.isfile(os.path.join(root, CERT)):
         return
     try:
         ent = _read(root)
@@ -144,7 +135,7 @@ def load_all():
     for name in names:
         folder = os.path.join(root, name)
         try:
-            found.append((os.stat(os.path.join(folder, "cert.der")).st_mtime, name, _read(folder)))
+            found.append((os.stat(os.path.join(folder, CERT)).st_mtime, name, _read(folder)))
         except (OSError, ValueError, bundle.BundleError):
             continue
     return [e for _, _, e in sorted(found, key=lambda x: x[:2])]
@@ -203,9 +194,8 @@ def save(p12_data, password, profile, udid):
     _moved_in()
     folder = os.path.join(state.path(DIR), ent.serial)
     os.makedirs(folder, exist_ok=True)
-    state.write_private(os.path.join(folder, "cert.der"), cert)
-    state.write_private(os.path.join(folder, "key.der"), crypto.rsa_to_der(key))
-    state.write_private(os.path.join(folder, "profile.mobileprovision"), profile)
+    for name, data in zip(FILES, (cert, crypto.rsa_to_der(key), profile)):
+        state.write_private(os.path.join(folder, name), data)
     log("enterprise: %s (team %s, App ID %s) added" % (ent.name, ent.team, ent.app_id))
     return ent
 
@@ -261,30 +251,7 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
     (`opts.keep_id`, issue 57) a new app takes its own identifier, where the
     profile allows it."""
     from . import install
-    status("Reading the app")
-    shown = [-1]
-
-    def reading(done, total):
-        pct = done * 100 // max(total, 1)
-        if pct != shown[0]:
-            shown[0] = pct
-            progress("Reading the app", pct)
-
-    ipa = bundle.Ipa(ipa_path, reading)
-    if opts.remove_extensions:
-        log("install: removed %d extension files" % ipa.drop_extensions())
-    if opts.copy:
-        bundle.livecontainer_copy(ipa, opts.copy, ent.team)
-    main = ipa.main_app()
-    if opts.icon:
-        picture = icons.custom_icon(opts.icon)
-        if picture is None:
-            raise install.InstallError("The icon you chose is gone: choose it again.")
-        try:
-            bundle.replace_icon(ipa, main, picture)
-        except ValueError as e:
-            log("install: the icon cannot be used: %s" % e)
-            raise install.InstallError("The icon you chose cannot be used: choose another.")
+    ipa, main = install.read_ipa(ipa_path, opts, ent.team, status, progress)
     apps = sorted((b for b in ipa.bundles() if b.kind != bundle.FRAMEWORK), key=lambda b: b.depth())
     prefix = "" if ent.one_app() else ent.app_id[:-1]
     kept = previous and (previous[1].get(main.dir) or previous[0])
@@ -309,7 +276,7 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
         else:
             entitlements = dict(ent.entitlements)
             entitlements["application-identifier"] = "%s.%s" % (ent.team, ent.app_id if ent.one_app() else ids[b.dir])
-            profile = ent.profile
+            profile = ent.data
         entitlements["com.apple.developer.team-identifier"] = ent.team
         plan_bundles[b.dir] = bundle.Signing(ids[b.dir], profile, entitlements)
     try:

@@ -86,7 +86,7 @@ function loadCatalog() {
 /** The bridge hides a-Shell's navigator bar again when SwiftUI showed it (the page's size changed with it). */
 let bridgeTimer = 0;
 function bridgeAgain() {
-  if (!S?.bridge?.on) return;
+  if (!S?.bridge?.on || S.bridge.own) return;
   clearTimeout(bridgeTimer);
   bridgeTimer = setTimeout(() => act("bridge_bar"), 250);
 }
@@ -142,11 +142,11 @@ function readLast() {
     try { navigator.sendBeacon(T + "/api/hidden" + (exitOpen && !closed ? "?quit" : left ? "?left" : "")); } catch (e) {}
   };
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { keepLast(); hidden(); return; }
+    if (document.hidden) { saveNav(); keepLast(); hidden(); return; }
     poll();
     act("front");
   });
-  addEventListener("pagehide", () => { keepLast(); hidden(true); });
+  addEventListener("pagehide", () => { saveNav(); keepLast(); hidden(true); });
   // Setup's first step moves on by itself once the loopback VPN answers.
   setInterval(() => {
     if (S && needsSetup() && !S.setup.paired && S.setup.vpn !== true && !S.task) check();

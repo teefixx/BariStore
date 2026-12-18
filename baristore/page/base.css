@@ -26,7 +26,7 @@
 :root[data-theme="dark"][data-oled] { --bg: #000; --card: #121215; --chip: #1E1E22; --line: #26262B; --bar: #18181C; --hud: #1A1A1E; --side: #08080A; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; touch-action: manipulation; background: var(--bg); }
+html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
 html, body { margin: 0; background: var(--bg); color: var(--text);
   font: 16px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
@@ -59,7 +59,8 @@ body.exiting #app { visibility: hidden; }
 body.exiting.sliding #app.moving { visibility: visible; }
 body.closed #closing { z-index: 3; }
 body.closed #app, body.closed #exit { visibility: hidden; }
-#views { position: absolute; inset: 0; overflow: hidden; }
+/* In BariStore's own view (iPhone) the page spans the screen: on its side the sides of the Dynamic Island are kept out of. */
+#views { position: absolute; inset: 0; left: env(safe-area-inset-left); right: env(safe-area-inset-right); overflow: hidden; }
 .pg { position: absolute; inset: 0; isolation: isolate; background: var(--bg); }
 .pg[hidden] { display: none; }
 /* A page shown is a layer before it moves, not made one (and painted whole) in the first frame of a slide: Featured, with
@@ -68,7 +69,7 @@ body.closed #app, body.closed #exit { visibility: hidden; }
 .pg > .sc { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;
   overscroll-behavior-y: contain; }
 body.locked .pg > .sc { overflow: hidden; }
-.pg > .sc > .pc { max-width: 1000px; margin: 0 auto; padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+.pg > .sc > .pc { max-width: 1000px; margin: 0 auto; padding-bottom: calc(max(12px, calc(env(safe-area-inset-bottom) - 20px)) + 88px); }
 .pg.deep > .sc > .pc { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
 /* Setup's pages are as wide as its steps (owner, 1.4.0-alpha.2: on an iPad some were wider): a step's 560 px
    less its 22 px sides is a page's 548 less its 16 px ones. */
@@ -129,7 +130,7 @@ h1.ptitle { padding: 2px 20px 6px; }
 .nav { position: relative; display: flex; align-items: center; gap: 6px; padding: calc(4px + env(safe-area-inset-top)) 8px 4px;
   background: var(--bg); transition: box-shadow .2s; }
 .nav.lined { box-shadow: 0 .5px 0 var(--line); }
-.back { display: flex; align-items: center; color: var(--acc); font-size: 17px; padding: 6px 8px 6px 0; max-width: 40%; min-width: 0; }
+.back { display: flex; align-items: center; color: var(--acc); font-size: 17px; padding: 6px 0; padding-inline-end: 8px; max-width: 40%; min-width: 0; }
 .back svg.i { width: 28px; height: 28px; stroke-width: 2.2; }
 .back span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nav .mid { position: absolute; left: 0; right: 0; bottom: 4px; height: 42px; margin: 0 auto; width: 50%; display: flex; align-items: center;
@@ -211,7 +212,6 @@ h2.sec .all { margin-inline-start: auto; font-size: 16px; font-weight: 500; colo
 .sq { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: #fff; flex: none; }
 .sq svg.i { width: 18px; height: 18px; stroke-width: 2.1; }
 .tag { font-size: 12px; color: var(--muted); font-weight: 400; margin: 0 6px; }
-.chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { background: var(--chip); border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 /* Its words centred by their capitals, not by the font's line (owner, 1.4.0: "x.x.x installed" sat off centre). */
 @supports (text-box: trim-both cap alphabetic) { .chip { text-box: trim-both cap alphabetic; padding-block: 6px; } }
@@ -272,7 +272,7 @@ select.pick { appearance: none; -webkit-appearance: none; font-size: 15px; color
 .choice.on .radio { box-shadow: inset 0 0 0 7px var(--acc); animation: dot .45s var(--bounce); }
 @keyframes dot { 0% { transform: scale(.7); } 60% { transform: scale(1.12); } }
 .check { color: var(--acc); width: 20px; height: 20px; stroke-width: 2.6; }
-.cmd { display: flex; align-items: center; gap: 8px; background: var(--chip); border-radius: 12px; padding: 8px 8px 8px 12px; margin: 6px 0; }
+.cmd { display: flex; align-items: center; gap: 8px; background: var(--chip); border-radius: 12px; padding: 8px 12px; padding-inline-end: 8px; margin: 6px 0; }
 .cmd code { flex: 1; min-width: 0; font: 13px/1.3 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
 .secret { font: 600 22px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .06em; text-align: center; padding: 12px;
   background: var(--chip); border-radius: 12px; margin: 10px 0 0; user-select: all; -webkit-user-select: all; }

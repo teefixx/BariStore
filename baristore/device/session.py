@@ -210,7 +210,7 @@ def route(airplane=False, force=False):
     if override_endpoint():
         return None
     if not force and netinfo.wifi_joined() is False and not (airplane and netinfo.cellular_up() is False):
-        _once("wifi", "device: not on Wi-Fi (no en interface has an IPv4 address)%s" % (", and mobile data is on" if airplane else ""))
+        _once("wifi", "device: not on Wi-Fi")
         return NO_WIFI_JIT if airplane else NO_WIFI
     # Asked again for VPN_WAIT seconds: back in the foreground the first try
     # can go nowhere while the VPN comes back (the owner's log, 1.1.0), and a
@@ -218,7 +218,7 @@ def route(airplane=False, force=False):
     end = time.monotonic() + VPN_WAIT
     while not looped(0.6):
         if time.monotonic() >= end:
-            _once("vpn", "device: nothing came back from %s in %d s" % (LOOPBACK, VPN_WAIT))
+            _once("vpn", "device: the loopback VPN did not answer in %d s" % VPN_WAIT)
             return NO_VPN
         time.sleep(0.3)
     _said.clear()
@@ -311,8 +311,7 @@ def advertised_ports(wait=1.0):
         s.bind(("0.0.0.0", 0))
 
         def ask(name, kind):
-            s.sendto(mdns.header(0, flags=0, questions=1) + mdns.name(name) + struct.pack(">HH", kind, 1),
-                     (wifi["addr"], mdns.PORT))
+            s.sendto(mdns.question(name, kind), (wifi["addr"], mdns.PORT))
 
         ask(SERVICE, mdns.PTR)
         end, asked = time.monotonic() + wait, False
@@ -570,10 +569,10 @@ class Tunnel:
         try:
             self.sock = socket.create_connection((host, port), timeout=15)
             self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            self.sock.settimeout(None)
+            self.sock.settimeout(30)        # the TLS handshake and the CDTunnel answer have a limit too
             reader, writer = tls_psk.connect(self.sock, self.control.psk)
         except (OSError, tls_psk.TlsError) as e:
-            self.control.close()
+            self.close()
             raise OpenError("tunnel port %d: %s" % (port, e))
         log("device: TLS-PSK tunnel up on port %d" % port)
         try:
@@ -584,12 +583,13 @@ class Tunnel:
                 got += reader.read()
                 if len(got) >= 10:
                     if got[:8] != b"CDTunnel":
-                        raise OpenError("CDTunnel answer without its magic")
+                        raise ValueError("answer without its magic")
                     n = int.from_bytes(got[8:10], "big")
                     if len(got) >= 10 + n:
                         info, rest = json.loads(got[10:10 + n]), got[10 + n:]
                         break
-        except (tls_psk.TlsError, ValueError) as e:
+            self.sock.settimeout(None)
+        except (tls_psk.TlsError, ValueError, OSError) as e:
             self.close()
             raise OpenError("CDTunnel: %s" % e)
 
@@ -659,12 +659,14 @@ class Tunnel:
 
     def close(self):
         self.closed = True
-        for c in (getattr(self, "sock", None), getattr(self, "control", None)):
-            if c is not None:
-                try:
-                    c.close()
-                except OSError:
-                    pass
+        sock = getattr(self, "sock", None)
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)     # wakes the thread that reads it
+            except OSError:
+                pass
+            sock.close()
+        self.control.close()
 
 
 class Session:

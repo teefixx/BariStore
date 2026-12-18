@@ -75,12 +75,13 @@ VIEWS.lcapps = (p) => {
     <div class="card apps" style="margin-top:${error ? 12 : 0}px">${p.loading ? reading : ""}${rows || (p.loading ? "" : `<div class="empty">${t("No apps in LiveContainer yet.")}</div>`)}</div>
     ${foot(t("Apps it shares with LiveContainer2 and 3, and its hidden or locked apps, do not show here."))}`);
 };
+/** A row of an app's details: what it is, then its value. */
+const line = (k, v) => `<div class="li"><div class="grow muted">${k}</div><div class="small" style="max-width:62%;word-break:break-all;text-align:end">${v}</div></div>`;
 /** An app in LiveContainer: its head as an app's page in Featured has it (owner, 1.4.3: its buttons were not under
  *  its name, nor centred): the icon beside its name and version, Open with JIT wide under them, Open small. */
 VIEWS.lcapp = (p) => {
   const a = lcAppOf(p.id);
   if (!a) return navBar() + `<div class="empty" style="padding-top:20vh">${t("LiveContainer no longer has this app.")}</div>`;
-  const line = (k, v) => `<div class="li"><div class="grow muted">${k}</div><div class="small" style="max-width:62%;word-break:break-all;text-align:end">${v}</div></div>`;
   const command = "baristore openjit lc " + a.bundle_id;
   const auto = a.lc_script ? t("LiveContainer's") : JIT_NAMES.universal;
   const lcApp = catalogApp("com.kdt.livecontainer");
@@ -136,7 +137,7 @@ function openMenu(row) {
 }
 function closeMenu() { menu = null; renderOverlay(); }
 function menuItems(i) {
-  const lc = i.kind === "livecontainer" || i.kind === "livecontainer+sidestore";
+  const lc = isLcKind(i.kind);
   return [["jit", "JIT", "bolt"], ["refresh", t("Refresh"), "refresh"], ["icon", t("Change icon"), "image"],
     ...(lc ? [["cert", t("Give it the certificate"), "cert"]] : []),
     ...(PAIRING_KINDS.includes(i.kind) ? [["pairing", t("Give it the pairing file again"), "link"]] : []),
@@ -174,13 +175,12 @@ VIEWS.installed = (p) => {
   const i = installedOf(p.id);
   if (!i) return navBar() + `<div class="empty" style="padding-top:20vh">${t("This app is no longer installed.")}</div>`;
   const id = i.bundle_id, left = appLeft(i);
-  const lc = i.kind === "livecontainer" || i.kind === "livecontainer+sidestore";
+  const lc = isLcKind(i.kind);
   // increased_memory: in the app as signed; options: what its next signing asks Apple for. Not in its signature
   // with its IPA here: Turn on signs it again now (asked before, Apple may not have added it, or that signing
   // failed). An enterprise profile has it or not: signing again changes nothing.
   const memory = i.increased_memory ? t("On") : i.options.increased_memory && !i.ipa ? t("Asked for: comes with its next signing") : t("Off");
   const memoryButton = !i.increased_memory && !i.signer && (i.ipa || !i.options.increased_memory);
-  const line = (k, v) => `<div class="li"><div class="grow muted">${k}</div><div class="small" style="max-width:62%;word-break:break-all;text-align:end">${v}</div></div>`;
   const ids = Object.values(i.ids || {});
   // Its source's tracks (stable, nightly, alpha…), when it has more than one.
   const offered = (appOf(i.store_key)?.versions || []).filter((v) => v.source_url === i.origin);
@@ -303,6 +303,7 @@ VIEWS.appids = (p) => {
 let appIdsError = "", appIdsLoading = false;
 /** The App IDs (My Apps, install pages): asked for when shown and not known yet. */
 async function loadAppIds(asked) {
+  if (S.app_ids) appIdsError = "";
   if (appIdsLoading || appIdsError || (tab !== "apps" && !asked) || needsSetup() || !S.setup.signed_in || S.app_ids) return;
   appIdsLoading = true;
   const r = await act("app_ids");

@@ -41,8 +41,6 @@ let scope = null;
 const $ = (s) => scope?.querySelector(s) || document.querySelector(s);
 /** Reduce Motion: what moves by script (the Shortcuts' cards, a scroll) moves at once. */
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-/** An iPad's width (or a wide a-Shell window): a sidebar instead of the tab bar. */
-const wide = matchMedia("(min-width: 900px)");
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 /** A version, escaped, read left to right also in Arabic ("1.5.0-alpha.1" would show "alpha.1-1.5.0" there). */
 const ver = (v) => `<bdi dir="ltr">${esc(v)}</bdi>`;
@@ -77,6 +75,12 @@ async function act(action, extra = {}, after = true) {
     return { ok: false, message: notAnswering() };
   }
 }
+/** An action whose refusal (BariStore busy, not answering) is shown at the top; the answer comes back. */
+async function actShown(action, extra, after) {
+  const r = await act(action, extra, after);
+  if (!r.ok) toast(r.message, true);
+  return r;
+}
 /** A word at the top: `bad` for what went wrong. */
 function toast(msg, bad) {
   document.querySelectorAll(".toast").forEach((el) => el.remove());
@@ -100,13 +104,11 @@ const P = {
   star: '<path d="M12 3.85l2.6 5.6 6.1.6-4.6 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6-4.6-4.1 6.1-.6z"/>',
   news: '<rect x="3" y="4" width="14" height="16" rx="2.5"/><path d="M17 8h2a2 2 0 0 1 2 2v7.5a2.5 2.5 0 0 1-2.5 2.5H7"/><path d="M7 8.5h6M7 12h6M7 15.5h4"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
-  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   refresh: '<path d="M20 11.78A8 8 0 1 1 17.6 6.28"/><path d="M20 4.28v5h-5"/>',
   right: '<path d="M9 6l6 6-6 6"/>', left: '<path d="M15 5l-7 7 7 7"/>', down: '<path d="M6 9l6 6 6-6"/>',
   bolt: '<path d="M13 2.5L4.5 14H11l-1 7.5L19.5 10H13z"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
-  key: '<circle cx="8" cy="16" r="4"/><path d="M11 13l9-9M17 7l3 3"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
@@ -130,7 +132,6 @@ const P = {
   chat: '<path d="M4 4.5h16v11H9l-5 4z"/>',
   heart: '<path d="M12 18.98s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 8.98c0 5.6-7 10-7 10z"/>',
   cup: '<path d="M4.75 9.75h11v4.5a5.5 5.5 0 0 1-5.5 5.5h0A5.5 5.5 0 0 1 4.75 14.25z"/><path d="M15.75 11.25h1.2a2.3 2.3 0 0 1 0 4.6H15.35M8.25 4.25v2.5M12.25 4.25v2.5"/>',
-  dots: '<circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/>',
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="3"/><path d="M11 18.5h2"/>',
   idc: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 13h3"/>',
   cpu: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
@@ -141,12 +142,10 @@ const P = {
   shield: '<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/>',
   warn: '<path d="M12 3.75l9.5 16.5h-19z"/><path d="M12 10.25v4.5M12 17.75h.01"/>',
   server: '<rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/>',
-  lock: '<rect x="5" y="10.25" width="14" height="10" rx="2.5"/><path d="M8 10.25V7.75a4 4 0 0 1 8 0v2.5"/>',
   person: '<circle cx="12" cy="7.5" r="4"/><path d="M4 20.5a8 8 0 0 1 16 0"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   grip: '<path d="M5 8h14M5 12h14M5 16h14"/>',
   import: '<path d="M12 3v12M8 11l4 4 4-4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
-  tag: '<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9z"/><circle cx="8" cy="8" r="1.3"/>',
 };
 const ic = (n, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || ""}</svg>`;
 const chev = () => ic("right", "chev");
@@ -156,8 +155,8 @@ const COLOURS = { blue: "#0A84FF", green: "#30B158", orange: "#FF9500", red: "#F
   pink: "#FF2D55", teal: "#30A8C2", yellow: "#F2B300", grey: "#8E8E93", brand: "#15337F", mint: "#00C7BE", brown: "#A2845E" };
 
 // ---------------------------------------------------------------- helpers
-function applyTheme(theme) {
-  theme = theme || S?.settings?.theme || "system";
+function applyTheme() {
+  const theme = S?.settings?.theme || "system";
   const r = document.documentElement;
   if (theme === "system") r.removeAttribute("data-theme");
   else r.setAttribute("data-theme", theme);
@@ -458,8 +457,8 @@ function toggleRow(id, label, note, on, disabled, icon = "") {
       onchange="toggled(this.dataset.id, this.checked)"><span></span></label></div>`;
 }
 /** A row that opens a page. */
-function navRow(onclick, icon, label, value = "", extra = "") {
-  return `<button class="li tap" onclick="${onclick}" ${extra}>${icon}<span class="grow t ell">${label}</span>${value !== "" ? `<span class="val ell">${value}</span>` : ""}${chev()}</button>`;
+function navRow(onclick, icon, label, value = "") {
+  return `<button class="li tap" onclick="${onclick}">${icon}<span class="grow t ell">${label}</span>${value !== "" ? `<span class="val ell">${value}</span>` : ""}${chev()}</button>`;
 }
 /** A setting tapped and not saved yet: the state a poll brings meanwhile keeps it, so its switch does not slide
  *  back and forth. */

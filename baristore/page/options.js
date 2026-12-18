@@ -3,9 +3,8 @@
 function confirmEnterpriseStop(serial) {
   ask({ title: "Remove the certificate?", message: "BariStore forgets it. Apps it signed stay until its profile expires.",
     ok: "Remove", danger: true, run: async () => {
-      await act("enterprise_stop", { serial });
+      await actShown("enterprise_stop", { serial });
       if (cur().kind === "certificate") goBack();
-      poll();
     } });
 }
 function confirmSignOut() {
@@ -96,14 +95,13 @@ function addExtensionProfile() {
   pickFile(".mobileprovision", async (name, data) => {
     const r = await act("extension_profile", { serial, profile: data });
     if (!r.ok) { toast(r.message, true); return; }
-    poll();
     toast(t("Profile for {0} added.", r.message));
   });
 }
 function removeExtensionProfile(appId) {
   const serial = cur().serial;
   ask({ title: t("Remove the profile for {0}?", appId), message: "Its extension is signed with the certificate's own profile from the next install.",
-    ok: "Remove", danger: true, run: () => act("extension_profile", { serial, remove: appId }).then(poll) });
+    ok: "Remove", danger: true, run: () => actShown("extension_profile", { serial, remove: appId }) });
 }
 VIEWS.pairing = () => {
   const st = S.setup;
@@ -130,7 +128,6 @@ VIEWS.install = () => {
 };
 function setTheme(theme) {
   saveSettings({ theme });
-  applyTheme(theme);
   render();
 }
 VIEWS.appearance = () => {
@@ -168,12 +165,12 @@ VIEWS.scripts = () => {
 function importScript() {
   pickFile(".js,text/javascript,application/javascript", (name, text) => {
     try { new Function(text); } catch (e) { toast(t("That is not a script: {0}", e.message), true); return; }
-    act("script_add", { name, text }).then((r) => { if (r.ok) { toast(t("Script added")); poll(); } else toast(r.message, true); });
+    act("script_add", { name, text }).then((r) => { if (r.ok) toast(t("Script added")); else toast(r.message, true); });
   }, true);
 }
 function removeScript(id, name) {
   ask({ title: t("Delete {0}?", name), message: "Apps that use it go back to Automatic.", ok: "Delete", danger: true,
-    run: () => act("script_remove", { id }).then(() => poll()) });
+    run: () => actShown("script_remove", { id }) });
 }
 
 // ---------------------------------------------------------------- shortcuts
@@ -192,34 +189,48 @@ VIEWS.shortcuts = (p) => {
   // In the background as long as it takes (iOS 27; BariStore reports its progress): Execute Command there gives up
   // after 10 s (owner, 1.4.1: "The operation took too long").
   const runLong = (command) => step(`<b>Execute Long Command</b> <span style="white-space:nowrap">(${APP})</span>`, cmd(command));
-  const card = (k, title, about, steps, after = "", more = "") => `<div class="shortcut" data-sc="${k}"><h3>${title}</h3>
-    <p class="muted small">${about}</p><ol class="actions">${steps}</ol>${after ? `<p class="muted small">${after}</p>` : ""}${more}</div>`;
+  // A profile adds the icon with no Shortcut (home.py): its button and note are the card; the Shortcut's steps wait
+  // under a disclosure (closed at first, kept in the page's state).
+  const profile = (app) => `<button class="btn addhome" data-app="${esc(app)}" onclick="addHome(this.dataset.app)">${ic("plus")}<span>${t("Add to Home Screen")}</span></button>
+    <p class="muted small">${t("Then Settings › Profile Downloaded › Install.")}</p>`;
+  const card = (k, title, about, steps, after = "", more = "", lead = "") => {
+    const open = !lead || !!p.shown?.[k];
+    return `<div class="shortcut" data-sc="${k}"><h3>${title}</h3><p class="muted small">${about}</p>${lead}${!lead ? "" :
+      `<button class="disc" aria-expanded="${open}" data-sc="${k}" onclick="scDisclose(this.dataset.sc)"><span class="grow">${open ? t("Hide the Shortcut") : t("Show the Shortcut")}</span>${ic("right", "chev turn" + (open ? " on" : ""))}</button>`}
+      ${!open ? "" : `<ol class="actions">${steps}</ol>${after ? `<p class="muted small">${after}</p>` : ""}${more}`}</div>`;
+  };
   // BariStore's apps, then LiveContainer's ("lc " before their identifier: `baristore openjit lc APP`).
   const apps = (S.installed || []).slice().sort((a, b) => a.name.localeCompare(b.name)).map((a) => ({ id: a.bundle_id, name: a.name }));
   const inLc = lcApps().map((a) => ({ id: "lc " + a.bundle_id, name: a.name }));
   const pick = [...apps, ...inLc].find((a) => a.id === p.app) || apps[0] || inLc[0];
   const opts = (list) => list.map((a) => `<option value="${esc(a.id)}"${a === pick ? " selected" : ""}>${esc(a.name)}</option>`).join("");
-  const jit = pick ? `<li class="plain"><select class="pick" onchange="cur().app=this.value;render()" aria-label="${t("App")}">${opts(apps)}
-      ${inLc.length ? `<optgroup label="${t("In LiveContainer")}">${opts(inLc)}</optgroup>` : ""}</select></li>
-      ${vpn()}${run("baristore openjit " + pick.id, "Yes")}`
+  const jit = pick ? `${vpn()}${run("baristore openjit " + pick.id, "Yes")}`
     : `<li class="plain"><div class="muted small">${t("Install an app first.")}</div></li>`;
-  return pageHtml(t("Shortcuts"), `<p class="foot" style="padding-top:0">${t("Made once in the Shortcuts app, with {0}'s Execute Command and Execute Long Command.", APP)}</p>
-    <div class="sctabs" role="tablist" aria-label="${t("Shortcuts")}">${SHORTCUTS.map(([k, label]) =>
+  const picker = pick ? `<select class="pick" onchange="cur().app=this.value;render()" aria-label="${t("App")}">${opts(apps)}
+    ${inLc.length ? `<optgroup label="${t("In LiveContainer")}">${opts(inLc)}</optgroup>` : ""}</select>${profile(pick.id)}` : "";
+  return pageHtml(t("Shortcuts"), `<div class="sctabs" role="tablist" aria-label="${t("Shortcuts")}">${SHORTCUTS.map(([k, label]) =>
       `<button role="tab" data-sc="${k}" aria-selected="${(p.card || "home") === k}" onclick="scShow(this.dataset.sc, true)">${t(label)}</button>`).join("")}</div>
     <div class="sccards" onscroll="scScrolled(this)">
     ${card("home", t("BariStore on the Home Screen"), t("Opens the store; while it runs, the running one."),
       `${vpn(t("Optional: then it needs no tap. Set VPN: Connect, Clash Mi."))}${run("baristore", "Yes")}`,
       t("Name it BariStore, then ⓘ › Add to Home Screen."),
-      `<div class="scicon"><img src="icon.png" alt="BariStore" width="60" height="60"><span class="muted small">${t("Its icon: touch and hold it, Save to Photos, then choose it in Add to Home Screen.")}</span></div>`)}
+      `<div class="scicon"><img src="icon.png" alt="BariStore" width="60" height="60"><span class="muted small">${t("Its icon: touch and hold it, Save to Photos, then choose it in Add to Home Screen.")}</span></div>`,
+      profile(""))}
     ${card("refresh", t("Refresh all"), t("Renews every app for 7 more days, in the background."),
       `${vpn()}${runLong("baristore refresh")}${step(t("Show Notification"), t("With the result of Execute Long Command: BariStore's answer."))}`,
       t("A question only you can answer waits for BariStore's page."))}
     ${card("auto", t("Refresh by itself"), t("Runs Refresh all every day. Make Refresh all first."),
       `${step(t("Automation › New Automation"), t("Time of Day, Daily (or When Charger Is Connected), Run Immediately."))}
       ${step(t("Run Shortcut: Refresh all"))}`, t("Needs Wi-Fi with the loopback VPN; off Wi-Fi, the notification says so."))}
-    ${card("jit", t("Open an app with JIT"), t("Starts the app with JIT at once."), jit, pick ? t("Name it after the app, then ⓘ › Add to Home Screen.") : "")}
+    ${card("jit", t("Open an app with JIT"), t("Starts the app with JIT at once."), jit, pick ? t("Name it after the app, then ⓘ › Add to Home Screen.") : "", "", picker)}
     </div><div class="btns"><button class="btn sec" onclick="openShortcuts()">${t("Open Shortcuts")}</button></div>`);
 };
+/** A card's Shortcut steps, under their disclosure. */
+function scDisclose(k) {
+  const p = cur();
+  p.shown = { ...p.shown, [k]: !p.shown?.[k] };
+  render();
+}
 /** The Shortcuts page's card: a button scrolls to it; a swipe moves the button along. */
 let scPinnedUntil = 0;
 function scSelect(name) {
@@ -251,6 +262,11 @@ function scScrolled(cards) {
     const end = cards.scrollLeft + cards.clientWidth >= cards.scrollWidth - 2;
     scSelect((end ? all[all.length - 1] : near).dataset.sc);
   });
+}
+/** Add to Home Screen (`app`: "" BariStore, "<bundle id>", "lc <bundle id>"): a profile for Safari to install, no Shortcut. */
+function addHome(app) {
+  haptic();
+  act("add_home", { app }).then((r) => { if (!r.ok) toast(r.message, true); });
 }
 async function copyText(text) {
   const r = await act("copy", { text });
@@ -290,12 +306,12 @@ function pickP12() {
       html: `<p class="ell b">${esc(name)}</p><p class="muted">${t("The password BariStore showed when it exported the file.")}</p>
         <input class="field" id="p12pass" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${t("Password")}">`,
       check: () => { password = ($("#p12pass")?.value || "").trim(); if (!password) toast("Enter the file's password.", true); return !!password; },
-      run: () => act("import_certificate", { base64, password }) });
+      run: () => actShown("import_certificate", { base64, password }) });
   });
 }
 function revokeCert(serial, name) {
   ask({ title: t("Revoke {0}?", name), message: t("Apps signed with it stop opening until they are installed again."), ok: t("Revoke"), danger: true,
-    run: async () => { await act("revoke_certificate", { serial }); } });
+    run: () => actShown("revoke_certificate", { serial }) });
 }
 
 // ---------------------------------------------------------------- help

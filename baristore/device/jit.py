@@ -24,6 +24,7 @@ import plistlib
 import re
 import threading
 import time
+import unicodedata
 import uuid
 
 from .. import ashell, awake, http, state
@@ -502,7 +503,6 @@ FOREVER = 24 * 3600
 
 def _plain(name):
     """A name compared without case and accents ("MeloCafé" is "melocafe")."""
-    import unicodedata
     return "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c)).casefold().strip()
 
 

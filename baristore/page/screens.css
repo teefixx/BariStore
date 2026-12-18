@@ -77,7 +77,6 @@
 .adv > .li { min-height: 62px; }
 .adv .open { padding: 0 14px 16px; }
 .adv .open .lab { padding: 14px 2px 6px; }
-.adv .open .seg { margin: 0; }
 .adv .open .card { margin: 0; background: var(--bg); }
 .adv .open .choice { background: var(--bg); }
 .adv .open .choice.on { background: var(--soft); }
@@ -97,7 +96,6 @@
 .nrow .th { width: 72px; height: 72px; border-radius: 16px; overflow: hidden; flex: none; display: grid; place-items: center; color: #fff; position: relative; }
 .nrow .th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .nrow .th svg.i { width: 30px; height: 30px; }
-.nrow .th.icon { border-radius: 16px; }
 .nrow h4 { font-size: 16px; font-weight: 680; margin: 2px 0 3px; letter-spacing: -.01em; }
 .nrow p { font-size: 13.5px; }
 /* A story's own page. */
@@ -137,7 +135,7 @@
 .sctabs { gap: 8px; margin-top: 10px; }
 .sctabs button { flex: none; font-weight: 600; font-size: 15px; padding: 8px 14px; border-radius: 999px; background: var(--chip); }
 .sctabs button[aria-selected="true"] { background: var(--acc); color: var(--bg); }
-.sccards { align-items: stretch; gap: 12px; scroll-snap-type: x mandatory; scroll-padding: 0 16px; margin-top: 12px; padding-bottom: 6px; }
+.sccards { align-items: flex-start; gap: 12px; scroll-snap-type: x mandatory; scroll-padding: 0 16px; margin-top: 12px; padding-bottom: 6px; }
 .shortcut { flex: none; width: min(420px, calc(100% - 24px)); scroll-snap-align: start; background: var(--card); border-radius: 22px; padding: 16px; }
 .shortcut h3 { margin: 0 0 4px; font-size: 17px; }
 .shortcut p { margin: 0; }
@@ -146,7 +144,11 @@
 .actions li::before { content: counter(a); position: absolute; inset-inline-start: 12px; top: 9px; font-weight: 700; color: var(--acc); }
 .actions li.plain { counter-increment: none; background: none; padding: 0; }
 .actions li.plain::before { content: none; }
-.actions li.plain select.pick { max-width: 100%; }
+.shortcut select.pick { max-width: 100%; margin-top: 12px; }
+.shortcut .addhome { margin-top: 14px; }
+.shortcut .addhome + p { margin-top: 8px; }
+.shortcut .disc { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 8px; padding: 10px 0 2px; font-size: 15px; font-weight: 600; color: var(--acc); text-align: start; }
+.shortcut .disc .chev { color: var(--acc); }
 .actions li.row { display: flex; align-items: center; gap: 10px; min-height: 30px; }
 .actions li.row::before { top: 50%; transform: translateY(-50%); }
 .actions .cmd { background: var(--card); }
@@ -174,8 +176,12 @@
 .steps i.on { width: 24px; background: var(--acc); }
 .setup h1 { font-size: 30px; font-weight: 780; letter-spacing: -.025em; line-height: 1.15; margin: 20px 0 0; }
 .setup .lead { color: var(--muted); font-size: 16px; margin: 6px 0 0; }
-.setup .card, .setup .notice, .setup .seg { margin-left: 0; margin-right: 0; }
-.setup .lab { padding-left: 16px; padding-right: 16px; }
+.setup .card, .setup .notice { margin-left: 0; margin-right: 0; }
+.setup .mid { flex: 1; padding: 14px 0; display: flex; align-items: center; justify-content: center; }
+.homebox { display: flex; align-items: flex-start; gap: 14px; width: 100%; padding: 16px; border-radius: 20px; background: var(--card); }
+.homebox img { border-radius: 10px; flex: none; }
+.homebox h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.homebox .btn { min-height: 40px; padding: 8px 14px; margin: 12px 0 8px; font-size: 15px; }
 .setup .end { margin-top: auto; padding-top: 22px; display: flex; flex-direction: column; gap: 10px; }
 /* The language, as a button (owner, 1.4.0-alpha.2: the menu sat on the start side with a focus ring): the menu itself
    is over it, unseen, and opens the device's own picker. */
@@ -185,10 +191,8 @@
 .langpick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .langpick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; border: 0; }
 select:focus, select:focus-visible { outline: none; }
-.setup .field { margin-top: 10px; }
-.setup .card .field { margin-top: 0; }
 .status { display: flex; align-items: center; gap: 12px; }
-.donemark { width: 84px; height: 84px; border-radius: 50%; margin: 12vh auto 0; display: grid; place-items: center; color: #fff; background: var(--good);
+.donemark { width: 84px; height: 84px; border-radius: 50%; margin: 6vh auto 0; display: grid; place-items: center; color: #fff; background: var(--good);
   animation: pop .5s var(--bounce) both; }
 .donemark svg.i { width: 44px; height: 44px; stroke-width: 2.6; }
 .status .sq { border-radius: 50%; }
@@ -216,11 +220,9 @@ select:focus, select:focus-visible { outline: none; }
 .codebox { margin-top: 14px; border-radius: 24px; padding: 14px; text-align: center; background: var(--soft); }
 .codebox .eyebrow { color: var(--acc); }
 .codebox .code { font: 700 44px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .14em; color: var(--acc); margin-top: 4px; direction: ltr; }
-ol.how { margin: 12px 0 0; padding-inline-start: 20px; font-size: 14px; color: var(--muted); }
-ol.how li { margin: 5px 0; }
 
 /* ---------------------------------------------------------------- the tab bar, floating; an iPad's sidebar */
-#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: calc(12px + env(safe-area-inset-bottom));
+#tabs { position: fixed; z-index: 20; left: 0; right: 0; margin: 0 auto; bottom: max(12px, calc(env(safe-area-inset-bottom) - 20px));
   width: min(360px, calc(100% - 28px)); height: 62px; padding: 5px; border-radius: 999px; display: flex; background: var(--bar);
   box-shadow: var(--float); touch-action: none; user-select: none; -webkit-user-select: none; }
 #tabs[hidden] { display: none; }
@@ -244,12 +246,14 @@ body.typing #tabs { visibility: hidden; }
 #side { display: none; }
 @media (min-width: 900px) {
   #tabs { display: none; }
-  #views { inset-inline-start: 290px; }
-  body.bare #views { inset-inline-start: 0; }
+  #views { inset-inline-start: calc(290px + env(safe-area-inset-left)); }
+  [dir="rtl"] #views { inset-inline-start: calc(290px + env(safe-area-inset-right)); }
+  body.bare #views { left: env(safe-area-inset-left); right: env(safe-area-inset-right); }
   .pg > .sc > .pc, .pg.deep > .sc > .pc { padding-bottom: 40px; }
-  #side { display: flex; position: fixed; top: 0; bottom: 0; inset-inline-start: 0; z-index: 20; width: 290px; flex-direction: column; gap: 4px;
-    padding: calc(20px + env(safe-area-inset-top)) 14px 18px; background: var(--side); box-shadow: inset -.5px 0 0 var(--line); }
-  [dir="rtl"] #side { box-shadow: inset .5px 0 0 var(--line); }
+  #side { display: flex; position: fixed; top: 0; bottom: 0; inset-inline-start: 0; z-index: 20; width: calc(290px + env(safe-area-inset-left)); flex-direction: column; gap: 4px;
+    padding: calc(20px + env(safe-area-inset-top)) 14px 18px calc(14px + env(safe-area-inset-left)); background: var(--side); box-shadow: inset -.5px 0 0 var(--line); }
+  [dir="rtl"] #side { width: calc(290px + env(safe-area-inset-right)); padding: calc(20px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 18px 14px;
+    box-shadow: inset .5px 0 0 var(--line); }
   #side[hidden] { display: none; }
   #side .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; font-weight: 760; font-size: 20px; }
   #side .brand img { width: 36px; height: 36px; border-radius: 10px; }
@@ -268,9 +272,12 @@ body.typing #tabs { visibility: hidden; }
 }
 
 /* ---------------------------------------------------------------- what floats over the page */
-.ov { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; }
-.ov::before { content: ""; position: absolute; inset: 0; background: var(--dim); animation: fade .25s ease-out both; }
-.ov > * { position: relative; }
+/* The view ends at the keyboard's top, so an alert is centred in the space above it, as iOS's is. One taller than that
+   (a device on its side, the keyboard up) scrolls inside the overlay from its top, never cut: `margin: auto` centres
+   what fits and, unlike `place-items`, never pushes the rest above the top. The dim stays put as it scrolls. */
+.ov { position: fixed; inset: 0; z-index: 40; display: flex; overflow-y: auto; overscroll-behavior: contain; padding: 24px; }
+.ov::before { content: ""; position: fixed; inset: 0; background: var(--dim); animation: fade .25s ease-out both; }
+.ov > * { position: relative; flex: none; margin: auto; }
 .ov.out { pointer-events: none; }
 .ov.out::before { animation: fadeout .2s ease-in forwards; }
 .ov.out > * { animation: popout .2s ease-in forwards; }
@@ -279,7 +286,7 @@ body.typing #tabs { visibility: hidden; }
 @keyframes pop { from { opacity: 0; transform: scale(1.1); } }
 @keyframes popout { to { opacity: 0; transform: scale(.94); } }
 /* An alert, iOS's: a title, a message, buttons side by side or one under another. */
-.alert { width: min(300px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; border-radius: 22px; background: var(--hud);
+.alert { width: min(300px, 100%); display: flex; flex-direction: column; border-radius: 22px; background: var(--hud);
   overflow: hidden; animation: pop .32s var(--spring) both; }
 .alert.wide { width: min(360px, 100%); }
 /* A link's addresses, whole and broken anywhere: a long one never widens the alert (E8). */
@@ -317,7 +324,6 @@ body.typing #tabs { visibility: hidden; }
 .signer .facts2 { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
 .signer .facts2 span { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--chip); color: var(--text); white-space: nowrap; }
 .signer .facts2 span.low { color: var(--bad); }
-.alert .code { font: 700 30px/1.2 ui-monospace, "SF Mono", Menlo, monospace; text-align: center; letter-spacing: .3em; }
 /* The task: a square in the middle, the app's icon in its ring. */
 .hud { width: 232px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 22px 16px 16px;
   border-radius: 30px; background: var(--hud); text-align: center; animation: pop .35s var(--spring) both; overflow-y: auto; }
@@ -334,7 +340,7 @@ body.typing #tabs { visibility: hidden; }
 .hud > .glyph { margin: 6px 0 12px; color: var(--muted); }
 .hud > .glyph svg.i { width: 44px; height: 44px; }
 /* BariStore not answering is over everything: a task's square under it showed through (owner, 1.4.0-alpha.2). */
-body.down #ovl, body.down #actbox { visibility: hidden; }
+body.down #ovl { visibility: hidden; }
 .hud .state { width: 66px; height: 66px; border-radius: 50%; display: grid; place-items: center; color: #fff; margin: 4px 0 12px; animation: pop .4s var(--bounce); }
 .hud .state svg.i { width: 34px; height: 34px; stroke-width: 2.6; }
 .hud b { font-size: 17px; font-weight: 700; }
@@ -378,14 +384,15 @@ body.down #ovl, body.down #actbox { visibility: hidden; }
   scrollbar-width: none; overscroll-behavior: contain; }
 .viewer .strip::-webkit-scrollbar { display: none; }
 .viewer .strip > div { flex: none; width: 100vw; height: 100%; display: flex; align-items: center; justify-content: center; scroll-snap-align: center;
-  scroll-snap-stop: always; position: relative; padding: calc(56px + env(safe-area-inset-top)) 12px calc(24px + env(safe-area-inset-bottom)); }
+  scroll-snap-stop: always; position: relative; padding: calc(56px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
 .viewer img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; border-radius: 18px; }
-.viewer .x { position: absolute; z-index: 1; top: calc(10px + env(safe-area-inset-top)); inset-inline-end: 14px; width: 36px; height: 36px; border-radius: 50%;
+.viewer .x { position: absolute; z-index: 1; top: calc(10px + env(safe-area-inset-top)); inset-inline-end: calc(14px + max(env(safe-area-inset-left), env(safe-area-inset-right))); width: 36px; height: 36px; border-radius: 50%;
   background: rgba(255,255,255,.18); color: #fff; display: grid; place-items: center; }
 .viewer .x svg.i { width: 18px; height: 18px; stroke-width: 2.4; }
+.out > .viewer { pointer-events: none; animation: fadeout .2s ease-in forwards; }
 /* A word from BariStore, at the top. */
 .toast { position: fixed; z-index: 60; top: calc(10px + env(safe-area-inset-top)); left: 0; right: 0; margin: 0 auto; width: max-content;
-  max-width: calc(100% - 32px); display: flex; align-items: center; gap: 10px; padding: 9px 18px 9px 10px; border-radius: 22px; background: var(--hud);
+  max-width: calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)); display: flex; align-items: center; gap: 10px; padding: 9px 10px; padding-inline-end: 18px; border-radius: 22px; background: var(--hud);
   box-shadow: var(--float); font-weight: 600; font-size: 15px; animation: drop .45s var(--spring) both; }
 .toast .ok { width: 26px; height: 26px; border-radius: 50%; background: var(--good); color: #fff; display: grid; place-items: center; flex: none; }
 .toast .ok.bad { background: var(--bad); }
@@ -410,5 +417,5 @@ body.down #ovl, body.down #actbox { visibility: hidden; }
 .li.tap.press, .lock.press, .nrow.press, .acct.press, .choice.press, #side .it.press { transform: scale(.98); opacity: .65; transition-duration: .12s; }
 .menu button.press, .alert .acts button.press { background: var(--chip); transition-duration: .08s; }
 .back.press, .textbtn.press, .lclink.press, .desc .morebtn.press { opacity: .5; transition-duration: .1s; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important;
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
   transition-duration: .01ms !important; } }

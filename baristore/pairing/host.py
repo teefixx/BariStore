@@ -13,6 +13,7 @@ import json
 import os
 
 from .. import crypto, srp
+from ..device.rppairing import read_exact
 from . import opack, tlv8
 from .identity import MODEL, WIRE_VERSION, Peer
 
@@ -37,16 +38,6 @@ class VerifyAsked(PairError):
     pass
 
 
-def _read_exact(sock, n):
-    buf = bytearray()
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
-        if not chunk:
-            raise PairError("the device closed the connection")
-        buf += chunk
-    return bytes(buf)
-
-
 class PairableHost:
     def __init__(self, sock, identity, name, log=lambda line: None):
         self.sock = sock
@@ -67,10 +58,10 @@ class PairableHost:
         self.sock.sendall(b"RPPairing" + len(body).to_bytes(2, "big") + body)
 
     def recv(self):
-        magic = _read_exact(self.sock, 9)
+        magic = read_exact(self.sock, 9)
         if magic != b"RPPairing":
             raise Protocol("not an RPPairing frame (first bytes %s)" % magic.hex())
-        body = _read_exact(self.sock, int.from_bytes(_read_exact(self.sock, 2), "big"))
+        body = read_exact(self.sock, int.from_bytes(read_exact(self.sock, 2), "big"))
         try:
             envelope = json.loads(body)
             return envelope["message"]["plain"]["_0"]

@@ -36,7 +36,6 @@ KDF = "pbkdf2-sha256"
 # would only hold the store up.
 ITERATIONS = (100000, 5000000)
 MOST = 32 << 20
-NAME = "BariStore-Switch.json"
 
 WRONG = "Wrong password, or the file is damaged. Type the password exactly as you chose it."
 NOT_ONE = "This is not a BariStore switch file. In BariStore on Open Minis or rootshell, Options › Switch to a-Shell makes it."
@@ -157,8 +156,9 @@ def _plist(data):
 
 def forget_current():
     """This store's own files that the switch replaces (the reset list):
-    whatever setup did here before is gone, the downloads stay."""
-    from . import icons
+    whatever setup did here before is gone (the certificates too), the downloads stay."""
+    from . import enterprise, icons
+    enterprise.forget()
     for name in EXACT:
         try:
             os.remove(state.path(name))
@@ -174,19 +174,19 @@ def forget_current():
 
 
 def put_in_place(files):
-    """Writes the files (after `forget_current`). installed.json's IPA
-    paths are made this store's: the IPAs themselves stayed behind, so an
-    app signed again downloads its IPA (or asks for it, when it was added
-    from a file). Setup is done when the pairing and the Apple ID came."""
+    """What this store keeps replaced by the files: everything that can fail (installed.json, settings.json) is
+    read first, so a file that cannot be read leaves the store as it was; then `forget_current` and the writes.
+    installed.json's IPA paths are made this store's: the IPAs themselves stayed behind, so an app signed again
+    downloads its IPA (or asks for it, when it was added from a file). Setup is done when the pairing and the
+    Apple ID came."""
+    ready = {n: _here(d) if n == "installed.json" else d for n, d in files.items() if n != "settings.json"}
+    settings = json.loads(files["settings.json"].decode("utf-8")) if "settings.json" in files else None
     os.makedirs(state.home(), exist_ok=True)
-    for name, data in files.items():
-        if name == "installed.json":
-            data = _here(data)
-        if name == "settings.json":
-            continue
+    forget_current()
+    for name, data in ready.items():
         state.write_private(state.path(name), data)
-    if "settings.json" in files:
-        state.save_settings(json.loads(files["settings.json"].decode("utf-8")))
+    if settings is not None:
+        state.save_settings(settings)
     if "pairing.plist" in files and "account.plist" in files:
         state.save_settings({"setup_done": True})
 

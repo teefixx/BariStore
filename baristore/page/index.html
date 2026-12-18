@@ -17,11 +17,11 @@ html[data-theme="dark"] { background: #0C0C10; }
 html[data-theme="dark"][data-oled] { background: #000; }
 </style>
 <script>
-// The theme the page last had (core.js, applyTheme), before anything is drawn.
+// The theme the page last had (core.js, applyTheme), before anything is drawn; black, the default, at the first run.
 try {
   const look = JSON.parse(localStorage.getItem("look") || "null"), root = document.documentElement;
   if (look && look.theme !== "system") root.setAttribute("data-theme", look.theme);
-  if (look && look.oled) root.setAttribute("data-oled", "");
+  if (!look || look.oled) root.setAttribute("data-oled", "");
 } catch (e) {}
 </script>
 <link rel="stylesheet" href="page/base.css">

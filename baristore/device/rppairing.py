@@ -16,9 +16,6 @@ WIRE_VERSION = 19
 class NotPaired(Exception):
     """The device no longer knows this host: pair again."""
 
-    def __str__(self):
-        return "This device no longer accepts BariStore's pairing. Pair it again in Options › Pairing."
-
 
 class VerifyError(Exception):
     pass
@@ -46,11 +43,12 @@ def answers_handshake(reply):
 
 
 def read_exact(sock, n):
+    """`n` bytes from `sock`; ConnectionError when the other side closes first."""
     buf = bytearray()
     while len(buf) < n:
         chunk = sock.recv(n - len(buf))
         if not chunk:
-            raise VerifyError("the device closed the connection")
+            raise ConnectionError("the device closed the connection")
         buf += chunk
     return bytes(buf)
 
@@ -70,7 +68,6 @@ class Control:
         self.encrypted_sequence = 0
         self.client = self.server = None
         self.psk = b""
-        self.peer_info = None
 
     def close(self):
         try:
@@ -128,8 +125,7 @@ class Control:
         c = cls(sock)
         try:
             c._send_plain(handshake())
-            reply = c._recv()
-            c.peer_info = _at(reply, "message", "plain", "_0", "response", "_1", "handshake", "_0", "peerDeviceInfo")
+            c._recv()
             c._verify(record)
         except BaseException:
             c.close()
@@ -179,7 +175,10 @@ class Control:
         except ValueError:
             raise VerifyError("cannot decrypt the device's reply")
         self.encrypted_sequence += 1
-        value = json.loads(opened)
+        try:
+            value = json.loads(opened)
+        except ValueError as e:
+            raise VerifyError("the device's reply is not JSON") from e
         answer = _at(value, "response", "_1")
         if answer is None:
             raise VerifyError("the device refused the request: %s" % json.dumps(value)[:300])

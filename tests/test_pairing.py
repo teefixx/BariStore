@@ -136,7 +136,7 @@ class Pairing(unittest.TestCase):
         self.responder = Responder()
         self.responder.start()
         self.states = []
-        self.a = announcer.Announcer(self.dir, "BariStore", ("uni-wifi", "bc-subnet", "uni6"), net_info=LOOP,
+        self.a = announcer.Announcer(self.dir, "BariStore", net_info=LOOP,
                                      on_state=lambda s, t: self.states.append((s, t)))
 
     def tearDown(self):
@@ -194,6 +194,25 @@ class Pairing(unittest.TestCase):
             time.sleep(0.05)
         self.assertIn(0, self.responder.ttls("BariStore"))
         self.assertFalse(os.path.exists(os.path.join(self.dir, "live.json")))
+
+    def test_a_live_file_that_cannot_be_read_is_dropped(self):
+        live = os.path.join(self.dir, "live.json")
+        for text in ('{"service": 1}', "[]", '{"service": "s", "instance": "i", "host": "h", "addresses": ["x"], '
+                     '"port": 1, "txt": [["name", "BariStore"]]}'):
+            with open(live, "w") as f:
+                f.write(text)
+            self.a.sweep()
+            self.assertFalse(os.path.exists(live), text)
+
+    def test_no_port_to_listen_on(self):
+        real = announcer.listen
+        announcer.listen = lambda: (_ for _ in ()).throw(OSError("cannot listen: EADDRINUSE"))
+        try:
+            self.assertFalse(self.a.start())
+        finally:
+            announcer.listen = real
+        self.assertEqual(self.a.state, "failed")
+        self.assertTrue(all(w.sock is None for w in self.a.ways))
 
     def test_no_wifi(self):
         a = announcer.Announcer(self.dir, net_info={"wifi": None})
@@ -362,13 +381,12 @@ class StoreTask(unittest.TestCase):
 class Ways(unittest.TestCase):
     def test_destinations(self):
         info = {"wifi": {"iface": "en0", "addr": "192.168.1.127", "broadcast": "192.168.1.255", "ifindex": 16},
-                "v6": "fe80::1", "inet6s": [("en0", "fe80::1%en0"), ("en0", "2a02::99b"), ("pdp_ip0", "2a00::1")]}
+                "v6": "fe80::1"}
         net = ways.Net(info)
         d = {w: ways.Way(net, w).destinations() for w in ways.WAYS}
         self.assertEqual(d["uni-wifi"], [("192.168.1.127", 5353)])
         self.assertEqual(d["bc-subnet"], [("192.168.1.255", 5353)])
         self.assertEqual(d["uni6"], [("fe80::1", 5353, 0, 16)])
-        self.assertEqual(d["uni6-global"], [("2a02::99b", 5353, 0, 0)])
 
 
 # ifconfig as a user's iPhone14,5 gave it (1.3.3: "Not on Wi-Fi"): Wi-Fi on en2, nothing on en0, Personal Hotspot's
@@ -441,7 +459,7 @@ class WifiInterface(unittest.TestCase):
                            "\tinet6 2a02:810d:4b3f:a1:1c2d:3e4f:5a6b:7c8d prefixlen 64 autoconf secured\n")
         netinfo.run_ifconfig = lambda: (text, "subprocess")
         self.assertEqual(netinfo.summary(), [
-            ("interfaces", "en2 192.168.1.7, fe80::1c2d:3e4f:5a6b:7c8d, 2a02:810d:…; pdp_ip0 10.120.4.9 -> 10.120.4.9; "
+            ("interfaces", "en2 192.168.1.7, fe80::…, 2a02:810d:…; pdp_ip0 10.120.4.9 -> 10.120.4.9; "
                            "bridge100 172.20.10.1; utun4 10.7.1.1 -> 10.7.0.1"),
             ("tunnels", "utun4 up")])
         self.assertEqual(netinfo.shown("8.8.4.4"), "8.8.…")

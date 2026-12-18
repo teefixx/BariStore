@@ -130,7 +130,7 @@ section { padding: 72px 0 0; }
 .facts p { color: var(--muted); font-size: 15px; }
 
 /* What's new: cards, each with its screen rising from the bottom */
-.news { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; }
+.news { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 28px; }
 .new { display: flex; flex-direction: column; }
 .new .top { display: flex; gap: 12px; align-items: flex-start; padding: 20px 20px 0; }
 .new .top p { color: var(--muted); font-size: 15px; margin-top: 4px; }
@@ -256,6 +256,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
 .new { background:var(--soft); }
 .new:nth-child(2) { background:color-mix(in srgb,#f49050 21%,var(--bg)); }
 .new:nth-child(3) { background:color-mix(in srgb,#55bb88 18%,var(--bg)); }
+.new:nth-child(4) { background:color-mix(in srgb,#0a84ff 14%,var(--bg)); }
 .lang:focus-within, :focus-visible { outline:3px solid #e87525; outline-offset:3px; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -347,11 +348,11 @@ section > :not(.head) { grid-column:2; min-width:0; }
     <div class="phone-col">
       <div class="phone" id="phone">
         <div class="screen">
-          <img draggable="false" src="screens/featured.jpg" alt="Featured: apps and sources to install" data-ta="alt">
-          <img draggable="false" class="on" src="screens/app.jpg" alt="An app: its versions and options" data-ta="alt">
-          <img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt">
-          <img draggable="false" src="screens/my-apps.jpg" alt="My Apps: installed apps and the days they have left" loading="lazy" data-ta="alt">
-          <img draggable="false" src="screens/news.jpg" alt="News: what your sources post" loading="lazy" data-ta="alt">
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/featured.jpg"><img draggable="false" src="screens/featured.jpg" alt="Featured: apps and sources to install" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/app.jpg"><img draggable="false" class="on" src="screens/app.jpg" alt="An app: its versions and options" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/lc-apps.jpg"><img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/my-apps.jpg"><img draggable="false" src="screens/my-apps.jpg" alt="My Apps: installed apps and the days they have left" loading="lazy" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/news.jpg"><img draggable="false" src="screens/news.jpg" alt="News: what your sources post" loading="lazy" data-ta="alt"></picture>
         </div>
       </div>
       <div class="seg" role="tablist" aria-label="Screens" data-ta="aria-label">
@@ -413,21 +414,29 @@ section > :not(.head) { grid-column:2; min-width:0; }
 
   <section id="new">
     <div class="head">
-      <h2><span data-t>What's new</span><span class="badge">1.4</span></h2>
+      <h2><span data-t>What's new</span><span class="badge">1.5</span></h2>
       <p data-t>Drawn anew, as iOS draws its apps.</p>
     </div>
     <div class="news">
       <div class="card new">
-        <div class="top"><span class="sq" style="background:#0A84FF"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M12 8v6M9 11l3 3 3-3"/></svg></span><div><h3 data-t>In LiveContainer</h3><p data-t>Its apps and their updates. One tap, or a Shortcut, opens one with JIT.</p></div></div>
-        <div class="peek"><div><img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt"></div></div>
+        <div class="top"><span class="sq" style="background:#34C759"><svg viewBox="0 0 24 24"><path d="M5 19v-3M10 19v-6M15 19v-9M20 19V6"/></svg></span><div><h3 data-t>Works on mobile data</h3><p data-t>No Wi-Fi? Apple and downloads go on mobile data, and the device's step asks for Airplane Mode.</p></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/cellular.jpg"><img draggable="false" src="screens/cellular.jpg" alt="No Wi-Fi: BariStore asks to continue on mobile data" loading="lazy" data-ta="alt"></picture></div></div>
       </div>
       <div class="card new">
-        <div class="top"><span class="sq" style="background:#FF3B30"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg></span><div><h3 data-t>JIT scripts</h3><p data-t>Each app gets the script it needs. Import your own .js, as in StikDebug.</p></div></div>
-        <div class="peek"><div><img draggable="false" src="screens/scripts.jpg" alt="Options › JIT scripts" loading="lazy" data-ta="alt"></div></div>
+        <div class="top"><span class="sq" style="background:#FF9500"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12.5 7.5 9 13h3l-.5 3.5L15 11h-3z"/></svg></span><div><h3 data-t>On the Home Screen</h3><p data-t>BariStore and apps with JIT get their own icon, made by a profile. The JIT ones carry a bolt.</p></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/homescreen.jpg"><img draggable="false" src="screens/homescreen.jpg" alt="Options › Shortcuts: Add to Home Screen" loading="lazy" data-ta="alt"></picture></div></div>
       </div>
       <div class="card new">
-        <div class="top"><span class="sq" style="background:#15337F"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg></span><div><h3 data-t>Apple ID or certificate</h3><p data-t>Install asks which to sign with: your Apple ID or a certificate.</p></div></div>
-        <div class="peek"><div><img draggable="false" src="screens/signer.jpg" alt="Install asks which to sign with" loading="lazy" data-ta="alt"></div></div>
+        <div class="top"><span class="sq" style="background:#FF3B30"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></span><div><h3 data-t>Swipe back from anywhere</h3><p data-t>Every swipe goes back one page. At a tab's home, a screen asks before quitting.</p></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/exit.jpg"><img draggable="false" src="screens/exit.jpg" alt="Are you sure you want to quit BariStore?" loading="lazy" data-ta="alt"></picture></div></div>
+      </div>
+      <div class="card new">
+        <div class="top"><span class="sq" style="background:#0A84FF"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><div><h3 data-t>Open from a link</h3><p data-t>Sources, apps, IPAs and certificates open in BariStore from a link.</p></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/link.jpg"><img draggable="false" src="screens/link.jpg" alt="A link asks: Add source?" loading="lazy" data-ta="alt"></picture></div></div>
+      </div>
+      <div class="card new">
+        <div class="top"><span class="sq" style="background:#8E8E93"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/></svg></span><div><h3 data-t>Cancel any task</h3><p data-t>Every task has a Cancel button.</p></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/cancel.jpg"><img draggable="false" src="screens/cancel.jpg" alt="A running task, with Cancel" loading="lazy" data-ta="alt"></picture></div></div>
       </div>
     </div>
   </section>
@@ -440,9 +449,13 @@ section > :not(.head) { grid-column:2; min-width:0; }
     <div class="groups">
       <div class="card">
         <details class="feat"><summary><span class="sq" style="background:#5856D6"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span><h3 data-t>Sources and updates</h3></summary>
-          <p data-t>Read source news, update all apps or choose a beta. In 1.5 alpha, import sources in Options and add an IPA from Files or an HTTPS link.</p></details>
+          <p data-t>Read source news, update all apps or choose a beta. Import sources in Options and add an IPA from Files or an HTTPS link.</p></details>
         <details class="feat"><summary><span class="sq" style="background:#0A84FF"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M12 8v6M9 11l3 3 3-3"/></svg></span><h3 data-t>Straight into LiveContainer</h3></summary>
-          <p data-t>Send an app or an IPA into it; LiveContainer2 and 3 run more apps at once.</p></details>
+          <p data-t>Send an app or an IPA into it; LiveContainer2 and 3 run more apps at once. My Apps › In LiveContainer shows its apps and their updates and opens one with JIT.</p></details>
+        <details class="feat"><summary><span class="sq" style="background:#FF3B30"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg></span><h3 data-t>JIT scripts</h3></summary>
+          <p data-t>Each app gets the script it needs. Import your own .js, as in StikDebug.</p></details>
+        <details class="feat"><summary><span class="sq" style="background:#15337F"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg></span><h3 data-t>Apple ID or certificate</h3></summary>
+          <p data-t>Install asks which to sign with: your Apple ID or a certificate.</p></details>
         <details class="feat"><summary><span class="sq" style="background:#FF2D55"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9.5" cy="9.5" r="1.5"/><path d="m20 15-4-4-8 8"/></svg></span><h3 data-t>Your icons, your App IDs</h3></summary>
           <p data-t>Any picture as an app's icon, your own App IDs, one App ID for an app and its extensions, Increased Memory Limit.</p></details>
         <details class="feat"><summary><span class="sq" style="background:#8E8E93"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="11" height="15" rx="2.5"/><rect x="15.5" y="3" width="6" height="11" rx="1.8"/><path d="M7 18h2"/></svg></span><h3 data-t>iPhone and iPad, one Apple ID</h3></summary>
@@ -462,7 +475,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
   <section id="shortcuts">
     <div class="head">
       <h2 data-t>One tap from the Home Screen</h2>
-      <p data-t>Made once in the Shortcuts app, with a-Shell's Execute Command and Execute Long Command.</p>
+      <p data-t>Home Screen icons come from a profile BariStore makes; Refresh all is a Shortcut.</p>
     </div>
     <div class="sctabs" role="tablist" aria-label="Shortcuts" data-ta="aria-label">
       <button type="button" role="tab" aria-selected="true" aria-controls="sc-home" data-sc="home" data-t>Home Screen</button>
@@ -474,6 +487,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
       <div class="shortcut" id="sc-home" data-sc="home">
         <h3 data-t>BariStore on the Home Screen</h3>
         <p data-t>Opens the store.</p>
+        <p data-t>In BariStore, Options › Shortcuts › Add to Home Screen does it with a profile, no Shortcut.</p>
         <ol class="actions">
         <li class="opt" data-t>Connect the loopback VPN: Set VPN, Connect, Clash Mi <span class="muted">(optional)</span></li>
         <li data-t>Execute Command: <code>baristore</code>, Open the app: Yes</li>
@@ -507,6 +521,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
       <div class="shortcut" id="sc-jit" data-sc="jit">
         <h3 data-t>Open an app with JIT</h3>
         <p data-t>Starts an app with JIT. Options › Shortcuts in BariStore gives the command for each app.</p>
+        <p data-t>In BariStore, Options › Shortcuts › Add to Home Screen does it with a profile, no Shortcut.</p>
         <ol class="actions">
         <li data-t>Connect the loopback VPN: Set VPN, Connect, Clash Mi</li>
         <li data-t>Execute Command: <code>baristore openjit</code> and the app's identifier, Open the app: Yes</li>
@@ -541,7 +556,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
           <details><summary data-t>Does it work with a paid developer account?</summary>
             <p data-t>Yes, and the free account's limits (7 days, 3 apps, 10 App IDs) no longer apply.</p></details>
           <details><summary data-t>Does it work on mobile data?</summary>
-            <p data-t>You can browse on mobile data. Pairing and Shortcuts need Wi-Fi. In 1.5 alpha, open BariStore and choose Use mobile data to try an install or refresh. Keep the loopback VPN connected.</p></details>
+            <p data-t>You can browse on mobile data. Pairing and Shortcuts need Wi-Fi. To install or refresh, open BariStore and choose Continue on mobile data. Keep the loopback VPN connected.</p></details>
           <details><summary data-t>a-Shell or a-Shell mini?</summary>
             <p data-t>Either; BariStore works the same in both. a-Shell mini is smaller.</p></details>
           <details><summary data-t>I use BariStore in Open Minis or rootshell.</summary>

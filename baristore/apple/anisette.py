@@ -90,17 +90,17 @@ def android_adi(info):
     return any(c.startswith(s) for s in STOCK_CLIENTS) or "<Android;" in c
 
 
-def mac_version(client):
-    """The macOS version a client info names, as (major, minor), or None."""
+def names_mac(client):
+    """Whether a client info names a macOS version."""
     for marker in ("<macOS;", "<Mac OS X;"):
         if marker in client:
-            rest = client.split(marker, 1)[1]
-            text = rest.replace(">", ";").split(";")[0].strip().split(".")
+            major = client.split(marker, 1)[1].replace(">", ";").split(";")[0].strip().split(".")[0]
             try:
-                return int(text[0]), int(text[1]) if len(text) > 1 and text[1].isdigit() else 0
+                int(major)
             except ValueError:
-                return None
-    return None
+                return False
+            return True
+    return False
 
 
 # Which client GrandSlam is told it is talking to: a current Mac (as
@@ -113,7 +113,7 @@ CLAIMS = (CURRENT_MAC, ADVERTISED)
 
 def fits(adv, claim):
     """Only a server naming a Mac can claim another."""
-    return claim != CURRENT_MAC or mac_version(adv["client_info"]) is not None
+    return claim != CURRENT_MAC or names_mac(adv["client_info"])
 
 
 def claim_info(claim, advertised):
@@ -190,7 +190,7 @@ class Anisette:
                 self.keychain_id, self.adi_pb = bytes(d["keychain_identifier"]), bytes(d["adi_pb"])
             if d.get("via") in fallbacks(server):
                 self.via = d["via"]
-        except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException):
+        except (OSError, ValueError, KeyError, TypeError):
             pass
 
     @classmethod

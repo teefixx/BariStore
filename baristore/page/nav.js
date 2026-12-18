@@ -256,7 +256,7 @@ function endSlide() {
   tabs.style.opacity = tabs.style.transform = "";
   if (d.kind === "close" || d.kind === "exit") for (const h of document.querySelectorAll("#exit .half")) h.style.transform = "";
   document.body.classList.remove("sliding", "tabslide");
-  d.then(d.to !== 0, d);
+  d.then(d.to !== 0);
   if (d.kind === "push" || d.kind === "back") syncLayers();
   pumpPics();
   if (lateRender && !slide) { lateRender = false; render(); }
@@ -289,8 +289,9 @@ document.addEventListener("touchstart", (e) => {
   const t = e.touches[0], from = sign() > 0 ? t.clientX : innerWidth - t.clientX;
   const edge = from < EDGE || innerWidth - from < EDGE;
   if (edge && !S.bridge?.edges) return;
-  // The exit screen's physical left edge is a-Shell's own pan to the terminal; its right edge is the page's.
-  if (exitOpen && t.clientX < EDGE) return;
+  // The exit screen's physical left edge is a-Shell's own pan to the terminal, except in BariStore's own view; its
+  // right edge is the page's.
+  if (exitOpen && t.clientX < EDGE && !S.bridge?.own) return;
   const el = e.target.nodeType === 1 ? e.target : e.target.parentElement;
   if (!edge && (el?.closest(OWN_SWIPE) || (typable(el) && el === document.activeElement))) return;
   touch = { x0: t.clientX, y0: t.clientY, back: from < EDGE, mode: "", caught: null, samples: [], start: 0, scroller: edge ? null : el?.closest(SCROLLERS) };
@@ -388,7 +389,8 @@ document.addEventListener("click", (e) => { if (swallow) { e.stopPropagation(); 
 /** Behind the store at a tab's home (owner after alpha.1): "Are you sure…?", with no buttons. It comes from a swipe
  *  at the back side's edge (the page's own with the bridge; WebKit's without it) or Options › Quit BariStore. Its
  *  left edge has a red half-circle, Quit, its arrow pointing in; the right one a green one, Go back. A swipe toward
- *  the back side, from the edge (a-Shell's own: the exit screen is the page's first entry) or anywhere, or a tap on
+ *  the back side, from the edge (a-Shell's own: the exit screen is the page's first entry; in BariStore's own view
+ *  the page's) or anywhere, or a tap on
  *  Quit: BariStore quits and a-Shell's terminal comes back. The other way, or Go back: the store. A task that runs is cancelled by it, and
  *  it says so. */
 let exitOpen = false, closed = false;
@@ -430,12 +432,10 @@ function slideToStore() {
  *  terminal comes back (`bridge.py`). Without it, the exit screen's entry: a-Shell's own swipe at the edge leaves
  *  it for the terminal. */
 async function quitStore() {
-  closed = true;
   const alone = !S?.bridge?.on;
   stopPip();
-  // Opened again later, BariStore starts at Featured.
-  try { for (const k of ["nav", "last", "boot"]) sessionStorage.removeItem(k); } catch (e) {}
-  try { await act("quit"); } catch (e) {}
+  dropKept();          // opened again later, BariStore starts at Featured
+  await act("quit");
   S = null;
   document.body.classList.add("bare", "closed");
   $("#ovl").innerHTML = "";
@@ -534,8 +534,8 @@ addEventListener("popstate", async (e) => {
 /** The pages open are kept for the session: a-Shell loads the page again as it comes back in front, and the user
  *  is where they were, scrolled as they were. Only what names a page is kept (an IPA added, a report written, a
  *  typed password are not). */
-const KEPT = { app: ["key", "v", "from"], category: ["cat"], search: ["q"], sources: ["q"], source: ["url"],
-  srcimport: ["text", "sent", "invalid", "already"], addipa: ["url"], local: ["ipa"], enterprises: [], enterprise: ["p12", "p12Name", "profile", "profileName"], certificate: ["serial"],
+const KEPT = { app: ["key", "v"], category: ["cat"], search: ["q"], sources: ["q"], source: ["url"],
+  srcimport: ["text", "sent", "invalid", "already"], addipa: ["url"], local: ["ipa"], enterprises: [], enterprise: [], certificate: ["serial"],
   updates: [], appids: [], news: [], story: ["id", "src"], newssources: [],
   installed: ["id"], account: [], pairing: [], install: [], appearance: [], language: [], shortcuts: [], help: [], storage: [],
   about: [], certs: [], anisette: [], log: [], home: [], lcapps: [], lcapp: ["id"], scripts: [], loopback: [], donate: [] };
@@ -545,8 +545,6 @@ function saveNav() {
     ...Object.fromEntries(["kind", ...KEPT[p.kind]].map((k) => [k, p[k]])), y: Math.round(p.y || p.restoreY || 0) }));
   try { sessionStorage.setItem("nav", JSON.stringify({ tab, exit: exitOpen, stacks: { [tab]: keep(stacks[tab]) } })); } catch (e) {}
 }
-addEventListener("pagehide", saveNav);
-document.addEventListener("visibilitychange", () => { if (document.hidden) saveNav(); });
 /** After a-Shell's reload: the tab, its pages and where each was scrolled; a page opened anew starts at Featured. */
 function restoreNav() {
   try {
@@ -618,7 +616,7 @@ const TITLES = {
   account: () => t("Apple ID"), pairing: () => t("Pairing"), install: () => t("Install options"), appearance: () => t("Appearance"),
   language: () => t("Language"), shortcuts: () => t("Shortcuts"), help: () => t("Help"), storage: () => t("Storage"), about: () => t("About"),
   newssources: () => t("News sources"), lcapps: () => t("In LiveContainer"), scripts: () => t("JIT scripts"), enterprises: () => t("Certificates"), certs: () => t("Certificates"), anisette: () => t("Anisette server"), log: () => t("Log"), reuse: () => t("Reuse an App ID"),
-  enterprise: () => t("Add a certificate"), certificate: (p) => S.setup.enterprise.find((c) => c.serial === p.serial)?.team_name || t("Certificates"), p12: () => t("Import a certificate"), switchin: () => t("Switching to {0}", APP),
+  enterprise: () => t("Add a certificate"), certificate: (p) => S.setup.enterprise.find((c) => c.serial === p.serial)?.team_name || t("Certificates"), switchin: () => t("Switching to {0}", APP),
   report: (p) => p.type === "bug" ? t("Report a problem") : t("Request or suggestion"),
   loopback: () => t("Loopback VPN"), donate: () => t("Support BariStore"),
 };
@@ -636,10 +634,10 @@ const TAB_ICONS = { featured: "star", apps: "grid" };
 const tabIcon = (k) => TAB_ICONS[k] ? ic(TAB_ICONS[k]) : '<img class="tabimg" src="logo.png" alt="" width="25" height="25">';
 const tabName = (k) => ({ featured: t("Featured"), apps: t("My Apps"), options: t("Options") })[k];
 let booted = false, chromeMade = false, selfChecked = false;
-/** Draws the page open (setup's, or the tab's top page), then the tab bar and what floats over it. A tab's home
- *  comes in rising a little as it fades in (`motion` "tab"); a page slides (above). */
 /** A row dragged or swiped (Sources) is not drawn again under the finger: once let go, the page is. */
 let heldRender = false, lateRender = false;
+/** Draws the page open (setup's, or the tab's top page), then the tab bar and what floats over it. A tab's home
+ *  comes in rising a little as it fades in (`motion` "tab"); a page slides (above). */
 function render() {
   if (!S || !booted || closed) return;
   // Not while a page slides (a finger moving it, or its animation): an app's page asked BariStore for its App IDs and
@@ -802,11 +800,49 @@ function switchTab(next, slid) {
 /** While a field has the keyboard, the floating tab bar is not drawn (it rode on top of the keyboard). Told from
  *  the field that has the focus as it is, at each change: a field taken out of the page with the focus says
  *  nothing (the tab bar stayed away after setup, E1, M3). */
+const ROOM = 24;
+let seenH = innerHeight, keyboardH = 0, roomed = null;
 const typable = (el) => !!el?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), textarea");
 function checkTyping() {
-  const a = document.activeElement;
-  document.body.classList.toggle("typing", typable(a) && a.isConnected);
+  const a = document.activeElement, typing = typable(a) && a.isConnected;
+  document.body.classList.toggle("typing", typing);
+  if (!typing) unroom();       // the room a field near the bottom was given (below), gone with its focus
 }
 document.addEventListener("focusin", checkTyping);
 document.addEventListener("focusout", () => setTimeout(checkTyping, 0));
 visualViewport?.addEventListener("resize", checkTyping);
+// The web view gets smaller over the keyboard: the field typed in stays in sight (the page's own boxes scroll, not the document).
+addEventListener("resize", () => requestAnimationFrame(() => {
+  const a = document.activeElement;
+  if (typable(a)) {
+    if (innerHeight < seenH) keyboardH = seenH - innerHeight;
+    a.scrollIntoView({ block: "nearest" });
+  } else seenH = innerHeight;
+}));
+/** A field near the bottom of a page (Install options' custom bundle ID, `#customid`): at focus the web view is still as
+ *  tall as before the keyboard, so the field lies where the keyboard will be and WebKit reveals it by panning the whole
+ *  document, a pan that stays once the view has shrunk. So before the keyboard comes, the field's page is scrolled the
+ *  least that puts the field's bottom ROOM px above the keyboard's top (the height seen last, else 45 % of the view), and
+ *  its content given the room it lacks while the field has the focus: WebKit has nothing to reveal. */
+function unroom() {
+  if (!roomed) return;
+  roomed.pc.style.paddingBottom = roomed.inline;
+  roomed = null;
+}
+document.addEventListener("focusin", (e) => {
+  unroom();         // a field before it, focus moved on with the keyboard up: its room is measured anew
+  const field = e.target;
+  const sc = typable(field) && !field.closest(".ov") ? field.closest(".pg > .sc") : null;
+  if (!sc) return;
+  const view = Math.max(seenH, innerHeight);
+  const lacks = field.getBoundingClientRect().bottom + ROOM - (innerHeight - (innerHeight < seenH ? 0 : keyboardH || view * .45));
+  if (lacks <= 0) return;
+  const pc = sc.firstElementChild;
+  if (!pc) return;
+  const to = sc.scrollTop + lacks, more = to + sc.clientHeight - (pc.offsetTop + pc.offsetHeight);
+  if (more > 0.5) {
+    roomed = { pc, inline: pc.style.paddingBottom };
+    pc.style.paddingBottom = `calc(${getComputedStyle(pc).paddingBottom} + ${Math.ceil(more)}px)`;
+  }
+  sc.scrollTop = to;
+});

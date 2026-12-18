@@ -26,7 +26,7 @@ import re
 import time
 import uuid
 
-from . import png, state
+from . import png, state, store
 from .log import line as log
 
 APPS = "/Documents/Applications"
@@ -259,6 +259,11 @@ def saved():
     return d
 
 
+def saved_apps():
+    """The apps last read, or []."""
+    return (saved() or {"apps": []})["apps"]
+
+
 def save(lc, apps):
     d = {"lc": lc, "apps": apps, "at": int(time.time())}
     state.write_private(state.path("lc-apps.json"), json.dumps(d))
@@ -274,15 +279,10 @@ def save(lc, apps):
 
 # --- updates -------------------------------------------------------------------------------
 
-def _numbers(version):
-    return [int(n) for n in re.findall(r"\d+", version or "")]
-
-
 def newer(a, b):
-    """Whether version `a` is newer than `b`, by their numbers ("1.10" after
-    "1.9"); never when either has none."""
-    x, y = _numbers(a), _numbers(b)
-    return bool(x and y) and x > y
+    """Whether version `a` is newer than `b`, as an update is (store.newer: "1.10" after "1.9", "1.0" is "1");
+    never when either has no numbers."""
+    return store.newer({"version": a}, b)
 
 
 def with_updates(d, catalog):

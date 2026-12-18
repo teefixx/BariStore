@@ -24,6 +24,7 @@ import http.server
 import json
 import os
 import plistlib
+import socket
 import subprocess
 import sys
 import threading
@@ -426,19 +427,21 @@ def anisette_server(mode="ok", client_info=MAC):
     return s, "http://127.0.0.1:%d" % s.server_address[1]
 
 
-def closed_port():
-    """An address nothing listens at: a server that does not answer."""
-    s = http.server.HTTPServer(("127.0.0.1", 0), AnisetteServer)
-    url = "http://127.0.0.1:%d" % s.server_address[1]
-    s.server_close()
-    return url
+def closed_port(test):
+    """An address nothing listens at: a server that does not answer. Its port
+    stays bound, not listening, until `test` ends: closed, it was handed to a
+    server started after it (GitHub's runner, 1.5.0's release)."""
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    test.addCleanup(s.close)
+    return "http://127.0.0.1:%d" % s.getsockname()[1]
 
 
 class AnisetteFallback(unittest.TestCase):
     def setUp(self):
         self.servers = []
         self.saved = (anisette.SERVERS, gsa.URL_BAG, gsa.SERVER_LIST)
-        self.down = closed_port()
+        self.down = closed_port(self)
         self.refusing, self.refusing_url = self.start("refuse")
         self.ok, self.ok_url = self.start()
         self.other, self.other_url = self.start(client_info="<iMac20,1> <Mac OS X;13.5;22G74>")
@@ -518,7 +521,7 @@ class AnisetteFallback(unittest.TestCase):
         self.assertIn(self.down, str(e.exception))
 
     def test_a_sign_in_without_apple_s_url_bag_says_so(self):
-        gsa.URL_BAG, gsa.SERVER_LIST = closed_port() + "/lookup", closed_port() + "/servers.json"
+        gsa.URL_BAG, gsa.SERVER_LIST = closed_port(self) + "/lookup", closed_port(self) + "/servers.json"
         anisette.SERVERS = [self.ok_url, self.other_url]
         with self.assertRaises(gsa.Other) as e:
             gsa.login("someone@example.com", "password", lambda p: None, lambda s: None, gsa.http_client())

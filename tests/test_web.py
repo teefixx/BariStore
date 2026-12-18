@@ -19,7 +19,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402
-from baristore import app as app_mod, state, web  # noqa: E402
+from baristore import app as app_mod, bridge as bridge_mod, state, web  # noqa: E402
 
 KEY = "a" * 32
 
@@ -121,6 +121,20 @@ class Web(unittest.TestCase):
         finally:
             share.close()
         self.assertEqual(self.request("GET", url[len("http://127.0.0.1:%d" % self.port):])[0].status, 404)
+
+    def test_a_share_has_its_content_type(self):
+        path = os.path.join(helpers.scratch("web"), "My App.mobileconfig")
+        with open(path, "wb") as f:
+            f.write(b"profile")
+        plain, typed = web.Share(path), web.Share(path, "application/x-apple-aspen-config")
+        try:
+            for share, kind in ((plain, "application/octet-stream"), (typed, "application/x-apple-aspen-config")):
+                self.assertTrue(share.url().endswith("/My%20App.mobileconfig"))
+                r, served = self.request("GET", share.url()[len("http://127.0.0.1:%d" % self.port):])
+                self.assertEqual((r.status, r.getheader("Content-Type"), served), (200, kind, b"profile"))
+        finally:
+            plain.close()
+            typed.close()
 
     def test_not_an_ipa(self):
         before = set(os.listdir(state.path("ipas"))) if os.path.isdir(state.path("ipas")) else set()
@@ -559,14 +573,22 @@ class Web(unittest.TestCase):
                 return True
 
             def state(self):
-                return {"on": True, "bar": True, "edges": True, "links": False}
+                return {"on": True, "edges": True}
 
-            def hide_bar(self):
+            def hide_nav(self):
                 self.calls.append(("bar",))
                 return True
 
             def window_shows(self, window, url):
                 return window == "w1" and url == web_url
+
+            own = None
+
+            def own_shows(self, window):
+                return bool(self.own) and window == self.own.window
+
+            def to_window(self, show, close):
+                self.calls.append(("to_window", show, close))
 
             def stop(self, to_terminal=False):
                 self.calls.append(("stop", to_terminal))
@@ -589,12 +611,24 @@ class Web(unittest.TestCase):
             self.request("GET", "/%s/" % KEY)
             self.assertEqual(b.calls, [("start", web_url)])
             _, data = self.request("GET", "/%s/api/state" % KEY)
-            self.assertEqual(json.loads(data)["bridge"], {"on": True, "bar": True, "edges": True, "links": False})
+            self.assertEqual(json.loads(data)["bridge"], {"on": True, "edges": True})
             self.assertTrue(self.action(action="front")["ok"])
             self.assertEqual(self.action(action="bridge_bar")["message"], "hidden")
             self.assertEqual(b.calls[1:], [("start", web_url), ("bar",)])
             self.assertEqual(self.action(action="window_shows", window="w1")["message"], "yes")
             self.assertEqual(self.action(action="window_shows", window="w2")["message"], "")
+            # BariStore's own view in window w3: that window needs nothing; another is closed for it, after 0.6 s,
+            # and a-Shell's browser is never opened.
+            b.own = bridge_mod.Own(None, None, "w3")
+            self.assertEqual(self.action(action="window_shows", window="w3")["message"], "own")
+            self.assertEqual(self.action(action="window_shows", window="")["message"], "own")
+            before = len(b.calls)
+            self.assertEqual(self.action(action="window_shows", window="w1")["message"], "other")
+            until = time.monotonic() + 5
+            while len(b.calls) == before and time.monotonic() < until:
+                time.sleep(0.01)
+            self.assertEqual(b.calls[before:], [("to_window", "w3", "w1")])
+            b.own = None
             # The page comes anew: a-Shell's entries before it go, and it is told whether the edges are its own.
             got = self.action(action="history")
             self.assertEqual((got["message"], got["bridge"]["edges"]), ("cleared", True))
@@ -628,6 +662,151 @@ class Web(unittest.TestCase):
         finally:
             self.web.bridge = saved
             self.quit.clear()
+
+    def test_the_theme_reaches_the_bridge(self):
+        # The theme changes what BariStore's own view shows, once the page has its answer; nothing else does.
+        done, calls = threading.Event(), []
+
+        class Bridge(bridge_mod.Bridge):
+            def look(self, theme):
+                calls.append(theme)
+                done.set()
+
+        saved = self.web.bridge
+        self.web.bridge = Bridge()
+        self.addCleanup(lambda: setattr(self.web, "bridge", saved))
+        self.addCleanup(state.save_settings, {"theme": "system"})
+        self.assertEqual(self.action(action="settings", settings={"oled": True})["message"], "saved")
+        self.assertEqual(self.action(action="settings", settings={"theme": "dark"})["message"], "saved")
+        self.assertTrue(done.wait(10))
+        self.assertEqual(calls, ["dark"])
+        self.assertNotIn("hide" + "_bar", state.settings())
+
+    def test_the_store_presents_its_own_view_whenever_it_can(self):
+        """main.serving: BariStore's own view at every start, an update from a build without one too; a-Shell's
+        browser only where it cannot be presented (the way 1.5.0 opened the page)."""
+        import queue
+        from baristore import ashell, main
+        said, shown, front = [], [], []
+
+        class Store:
+            def refresh_catalog(self):
+                pass
+
+            def _drop_session(self, wait):
+                pass
+
+        class Server:
+            def watch(self):
+                pass
+
+            def stop(self):
+                pass
+
+        class Bridge:
+            def __init__(self, own=None, presents=True):
+                self.own, self.presents, self.presented, self.loaded, self.asked = own, presents, [], [], []
+
+            def present(self, url, window, theme):
+                self.presented.append(url)
+                return self.presents
+
+            def load(self, url):
+                self.loaded.append(url)
+
+            def window_shows(self, window, url):
+                self.asked.append(url)
+                return False
+
+        saved = main.say, main.show_page, ashell.show_browser
+        main.say, main.show_page, ashell.show_browser = said.append, shown.append, lambda: front.append(1) or False
+        self.addCleanup(lambda: (setattr(main, "say", saved[0]), setattr(main, "show_page", saved[1]),
+                                 setattr(ashell, "show_browser", saved[2])))
+        old = main.Running(50001, KEY)
+        new = main.Running(50002, KEY)
+
+        def serve(bridge, running, restarted, last=None):
+            events = queue.Queue()
+            events.put("quit")
+            shown.clear()
+            front.clear()
+            main.serving(Store(), Server(), bridge, running, last, restarted, {"lines": queue.Queue()}, events)
+            return bridge
+
+        b = serve(Bridge(), new, False)                                 # a start
+        self.assertEqual((b.presented, shown), ([new.url()], []))
+        b = serve(Bridge(), new, True, new)                             # after an update, from a build with none
+        self.assertEqual((b.presented, shown), ([new.url()], []))
+        b = serve(Bridge(presents=False), new, True, new)               # cannot, and the page waits at this address
+        self.assertEqual((b.presented, shown, b.asked), ([new.url()], [], []))
+        b = serve(Bridge(presents=False), new, True, old)               # cannot, and the port moved
+        self.assertEqual(shown, [new.url()])
+        b = serve(Bridge(presents=False), new, False)                   # cannot, a start: a-Shell's browser
+        self.assertEqual((b.asked, shown), ([new.url()], [new.url()]))
+        b = serve(Bridge(own=object()), new, True, new)                 # an own view an update handed over
+        self.assertEqual((b.presented, b.loaded, shown), ([], [], []))
+        b = serve(Bridge(own=object()), new, True, old)
+        self.assertEqual((b.presented, b.loaded, shown), ([], [new.url()], []))
+
+    def test_a_second_run_in_another_window_while_the_own_view_is_open(self):
+        from baristore import main
+        said, shown = [], []
+        saved = main.say, main.show_page, bridge_mod.context
+        main.say, main.show_page = said.append, shown.append
+        self.addCleanup(lambda: (setattr(main, "say", saved[0]), setattr(main, "show_page", saved[1]),
+                                 setattr(bridge_mod, "context", saved[2])))
+        running = main.Running(self.port, KEY)
+        calls = []
+
+        class Bridge:
+            own = bridge_mod.Own(None, None, "w1")
+
+            def own_shows(self, window):
+                return window == "w1"
+
+            def to_window(self, show, close):
+                calls.append((show, close))
+
+        saved_bridge = self.web.bridge
+        self.web.bridge = Bridge()
+        self.addCleanup(lambda: setattr(self.web, "bridge", saved_bridge))
+        bridge_mod.context = lambda: "w1"
+        main.show_again(running)
+        self.assertEqual((said, shown), ([], []))                      # its own window: nothing to do
+        bridge_mod.context = lambda: "w2"
+        main.show_again(running)
+        self.assertEqual((said, shown), (["BariStore is open in its other window."], []))
+        until = time.monotonic() + 5
+        while not calls and time.monotonic() < until:
+            time.sleep(0.01)
+        self.assertEqual(calls, [("w1", "w2")])                        # that window in front, this one closed
+        bridge_mod.context = lambda: ""
+        main.show_again(running)
+        self.assertEqual((len(said), shown), (1, []))                  # never a-Shell's browser with an own view
+
+    def test_add_home_checks_the_app_itself(self):
+        # The page names the app; the store finds it, and never takes an address or an icon from the page.
+        from baristore import install, lcapps
+        started = []
+        real = self.app.spawn
+        self.app.spawn = lambda title, retry, job, renew=True: started.append((title, retry)) or True
+        self.addCleanup(lambda: setattr(self.app, "spawn", real))
+        saved = install.installed()
+        self.addCleanup(install.save_installed, saved)
+        install.save_installed([install.Installed(bundle_id="com.a.b.TEAM", original_id="com.a.b", name="Ab", icon_url="https://x.example/i.png")])
+        lcapps.save("com.lc", [{"bundle_id": "com.c.d", "folder": "D.app", "name": "Dee", "icon": ""}])
+        self.addCleanup(lambda: os.remove(state.path("lc-apps.json")))
+        self.assertEqual(self.action(action="add_home", app="")["message"], "started")
+        self.assertEqual(self.action(action="add_home", app="com.a.b", url="https://evil.example/", icon="x")["message"], "started")
+        self.assertEqual(self.action(action="add_home", app="lc com.c.d")["message"], "started")
+        self.assertEqual([t for t, _ in started],
+                         ["Adding BariStore to the Home Screen", "Adding Ab to the Home Screen", "Adding Dee to the Home Screen"])
+        self.assertEqual(started[1][1]["action"], "add_home")           # Try again asks the same again
+        for bad, why in (("com.nope", "BariStore did not install com.nope."), ("lc com.nope", "LiveContainer does not have com.nope, "
+                         "or hides or locks it."), ("a b c", "BariStore did not install a b c."), ("../x", "BariStore did not install ../x."),
+                         ("lc a/b", "BariStore did not install lc a/b."), ("lc  com.c.d", "BariStore did not install lc  com.c.d.")):
+            self.assertEqual(self.action(action="add_home", app=bad), {"ok": False, "message": why}, bad)
+        self.assertEqual(len(started), 3)
 
     def test_leaving_the_exit_screen_without_certainty_or_with_a_failure(self):
         class Bridge:

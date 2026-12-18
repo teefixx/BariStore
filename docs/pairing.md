@@ -7,7 +7,7 @@ ways listed "Pair with BariStore …" in Settings and paired at full speed, one
 after another.
 
 The code is in `baristore/pairing/` (`flow.py` runs one pairing for the
-store's Pair task, `app.py` shows it, `page.html` draws the Picture in
+store's Pair task, `baristore/app.py` shows it, `baristore/page/dialogs.js` draws the Picture in
 Picture). The Pairing Lab that found all this (every way tried side by side,
 checks, reports) is in main's history: commit `94f8072`,
 `ashell/pairlab/`; the page that proved it (`ashell/pair.py`, `page.html`)
@@ -146,7 +146,7 @@ Settings cannot reach a host there, whatever address the A record gives (the
 loopback ways were tried with the Wi-Fi address and with loopback addresses).
 Nothing arriving through LocalDevVPN's utun or the cellular interfaces is taken.
 
-BariStore uses `uni-wifi`, `bc-subnet` and `uni6` together (`ways.DEFAULT`): one
+BariStore uses `uni-wifi`, `bc-subnet` and `uni6` together (`ways.WAYS`, the only ones left): one
 name, one identity, the same datagram through three independent paths.
 
 ## 5. The TCP side (`baristore/pairing/announcer.py` `listen`)
@@ -167,7 +167,7 @@ b"RPPairing" + u16 big-endian length + JSON
 ```
 
 (the host's frames say `"originatedBy": "device"`, as BariStore's device-proven
-Rust host does; `n` counts the host's frames from 0).
+Rust host (v1.2.4) does; `n` counts the host's frames from 0).
 
 1. **Handshake.** The device sends
    `{"request": {"_0": {"handshake": {"_0": {"wireProtocolVersion": 26, "hostOptions": {"attemptPairVerify": false}}}}}}`.
@@ -221,7 +221,7 @@ Rust host does; `n` counts the host's frames from 0).
 Crypto: a-Shell's Python has `cryptography` 3.4.8 (ChaCha20-Poly1305,
 Ed25519, X25519); `baristore/crypto.py` uses only what that version has, and
 the tests run against it. SRP, SipHash and OPACK are checked byte for byte
-against main's Rust code (`ORACLE`).
+against the Rust build of v1.2.4 (`ORACLE`).
 
 ## 7. The pairing file (`baristore/pairing/identity.py`)
 
@@ -234,7 +234,7 @@ copies BariStore puts in other apps' folders, have only the first four
 (SideStore rejects a file that looks like it also holds a lockdown record). The
 pairing tool's `~/Documents/BariStore/data/pairing.plist` is taken over at the
 first start.
-Where apps read it: main's AGENTS.md ("SideStore nightlies read …").
+Where apps read it: AGENTS.md of the Rust build, tag `v1.2.4` ("SideStore nightlies read …").
 
 ## 8. Rules, and the failure each one fixed
 
@@ -252,20 +252,12 @@ Where apps read it: main's AGENTS.md ("SideStore nightlies read …").
 
 a-Shell cannot post notifications, and while the user types the code a-Shell is
 in the background behind Settings. The Picture in Picture solves both
-(`baristore/page.html`); BariStore plays no sound since 1.2.4-alpha.1 (owner,
+(`baristore/page/dialogs.js`); BariStore plays no sound for it (owner,
 2026-12-01). The same Picture in Picture keeps a-Shell running behind
 LiveContainer (Install to LiveContainer of an added IPA). On the owner's device
 (alpha.1) it paused as a-Shell left the front, a tap on play went on, and the
 pairing finished; back in a-Shell iOS closes it, and the task's square offers to
 show it again. Its playing on by itself (item 9) is untested on device.
-
-**The silent sound (the proven tries, not used now).** a-Shell's Info.plist has `UIBackgroundModes: audio` and it
-sets `AVAudioSession` to `.playback` at launch, so a-Shell keeps running in the
-background while something it plays is playing. An `<audio>` element looping one
-second of silence (a WAV made in the page: 8 kHz, 16-bit mono, zeros) is enough;
-an `<audio>` never opens a player. It must be started by a tap
-(`audio.play()` inside the click handler). It interrupts other apps' audio
-(music stops): that is the playback category.
 
 **The Picture in Picture.** The code has to be visible over Settings the moment it
 is made. The page draws the current state on a `<canvas>` (dark background,
@@ -308,7 +300,7 @@ the device sends M1. How it must be done, and why:
    Picture in Picture (paused first, so an iPhone opens no player).
 9. **Paused behind other apps.** Without the sound, WebKit paused the video as
    a-Shell left the front: the Picture in Picture stayed, paused, until the
-   owner tapped play (1.2.4-alpha.1). A muted video may play without a tap, so
+   owner tapped play (the owner's device). A muted video may play without a tap, so
    the page plays it again on `pause`, on leaving the front and every second
    while it is in Picture in Picture (never outside it). Back in a-Shell, iOS
    may close the Picture in Picture: the task's square then offers **Show Picture
@@ -319,12 +311,6 @@ the device sends M1. How it must be done, and why:
 Device results: with play-first the iPhone opened the video full screen (iPad
 went straight to Picture in Picture); with Picture-in-Picture-first the iPhone
 goes straight to Picture in Picture (owner, 2026-11-30: "direk PiP açılıyor").
-No a-Shell suspension was logged in any try with the sound on.
-
-Not used: a-Shell's `play` command (AVPlayerViewController, takes a file path) on
-a local HLS playlist served by the lab (H.264 I_PCM frames in MPEG-TS, silent
-AAC): on the device it showed a black player and fetched 0 segments. The code is
-in the lab's history (`hls.py`).
 
 ## 10. LocalDevVPN and the device's own pairing service
 
@@ -340,7 +326,7 @@ with 10.7.1.1):
   false`, `allowsPinlessPairing: false`, `allowsIncomingTunnelConnections: true`,
   `allowsSharingSensitiveInfo: true`. So a host cannot dial the device and pair:
   pairing must be device-initiated, through the announcement. That service is
-  where pair-verify and the tunnel go afterwards (main's `src/device/`).
+  where pair-verify and the tunnel go afterwards (`src/device/` of the Rust build, tag `v1.2.4`).
 
 ## 11. a-Shell facts this relies on
 
@@ -359,9 +345,7 @@ with 10.7.1.1):
 * Python 3.13 with `socket` (every option), `ssl`, `ctypes`, `cryptography`,
   threads; `subprocess.run(["ifconfig"], capture_output=True)` runs a-Shell's
   own command (so do `internalbrowser`, `openurl`, `isForeground`).
-* `internalbrowser URL` opens a-Shell's own WKWebView; `openurl URL` opens Safari
-  (a-Shell would then be in the background with nothing playing: use the internal
-  browser).
+* `openurl URL` opens Safari (a-Shell is then in the background).
 * A socket may bind 5353 (SO_REUSEPORT), join 224.0.0.251 and ff02::fb, and
   **receive** multicast: the lab heard 72 mDNS packets in 3.5 s, other hosts'
   and the device's own questions. Only sending multicast is refused. (Not needed:
@@ -382,5 +366,5 @@ with 10.7.1.1):
 | `baristore/pairing/identity.py` | host identity, TXT keys, authTag, the pairing record |
 | `baristore/srp.py`, `crypto.py`, `pairing/tlv8.py`, `opack.py`, `siphash.py` | the primitives |
 | `baristore/pairing/netinfo.py` | this device's interfaces from `ifconfig` |
-| `baristore/app.py` (`pair`), `baristore/page.html` | the Pair task, the page, the Picture in Picture |
-| `tests/test_pairing.py`, `tests/mock_pairing_device.py` | the protocol (against main's Rust code with `ORACLE=…`), a whole pairing against a mock device, the store's Pair task |
+| `baristore/app.py` (`pair`), `baristore/page/dialogs.js` | the Pair task, the page, the Picture in Picture |
+| `tests/test_pairing.py`, `tests/mock_pairing_device.py` | the protocol (against the Rust build of v1.2.4 with `ORACLE=…`), a whole pairing against a mock device, the store's Pair task |

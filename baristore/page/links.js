@@ -31,14 +31,19 @@ function linkTo(tabName, pages) {
   else if (stack().length > 1) leave(stack().length - 1, true);
   for (const p of pages) push(p);
 }
-const appPage = (key, v, from = "") => ({ kind: "app", key, v: v ?? null, from });
+const appPage = (key, v) => ({ kind: "app", key, v: v ?? null });
 function openLink(l) {
   const done = () => linkDone(l.id);
   if (l.error) {
     inform({ link: l.id, title: "This link cannot be opened.", message: l.error, html: linkText(l), run: done });
     return;
   }
-  if (l.choices) { chooseApp(l, l.have || ""); return; }
+  if (l.kind === "jit" || l.kind === "lcjit") {       // a Home Screen icon: the tap was the ask
+    done();
+    act("jit", { bundle_id: l.bundle_id, name: l.name, lc: l.kind === "lcjit" }).then((r) => { if (!r.ok) toast(r.message, true); });
+    return;
+  }
+  if (l.choices) { chooseApp(l); return; }
   if (l.kind === "app") { done(); linkTo("featured", [appPage(l.key, l.version)]); return; }
   if (l.kind === "ipa") { done(); ipaFromLink(l.url); return; }
   if (l.kind === "certificate") {
@@ -49,7 +54,7 @@ function openLink(l) {
   }
   if (l.have) {
     done();
-    if (l.kind === "sourceapp") linkTo("featured", [appPage(l.key, l.version, l.have)]);
+    if (l.kind === "sourceapp") linkTo("featured", [appPage(l.key, l.version)]);
     else linkTo("options", [{ kind: "sources" }, { kind: "source", url: l.have }]);
     return;
   }
@@ -61,7 +66,7 @@ function openLink(l) {
     if (!r.ok) { toast(r.message, true); return; }
     await loadCatalog();
     toast(t("{0} added.", r.message));
-    if (l.kind === "sourceapp" && r.key) linkTo("featured", [appPage(r.key, r.version, r.url)]);
+    if (l.kind === "sourceapp" && r.key) linkTo("featured", [appPage(r.key, r.version)]);
     else linkTo("options", [{ kind: "sources" }, { kind: "source", url: r.url }]);
   };
   if (l.names) {
@@ -76,10 +81,10 @@ function openLink(l) {
 }
 /** Apps that share the link's identifier, or sources that list it: not guessed between (owner); each named with
  *  its source. */
-function chooseApp(l, from) {
+function chooseApp(l) {
   const done = () => linkDone(l.id);
   ask({ link: l.id, title: t("Which app?"), message: t("More than one app has this identifier."), cancel: done,
-    picks: l.choices.map((c) => () => { done(); linkTo("featured", [appPage(c.key, c.version, from)]); }),
+    picks: l.choices.map((c) => () => { done(); linkTo("featured", [appPage(c.key, c.version)]); }),
     html: () => `<div class="signers">${l.choices.map((c, i) => `<button class="signer" onclick="picked(${i})">${iconHtml(appOf(c.key) || { name: c.app })}
       <div class="grow"><div class="b ell" dir="auto">${esc(c.app)}</div><div class="muted small ell" dir="auto">${esc(c.source)}</div></div></button>`).join("")}</div>` });
 }

@@ -30,9 +30,9 @@ function srcList(p) {
   const suggested = (C.suggested || []).filter((s) => srcHit(s, q)).map((s) => `<div class="li" data-key="sug:${esc(s.url)}">${sq("plus", COLOURS.green)}<div class="grow"><div class="ell" dir="auto">${esc(s.name)}</div>
       <div class="ell muted small">${esc(srcHost(s.url))}</div></div>
       <button class="get${p.adding === s.url ? " loading" : ""}" data-url="${esc(s.url)}" ${p.adding ? "disabled" : ""} onclick="addSource(this.dataset.url)">${p.adding === s.url ? "" : t("Add")}</button></div>`).join("");
-  return `${offlineNow() ? `<div class="notice" style="margin-top:14px">${offlineText()}</div>` : ""}${lab(t("Your sources") + (on.length ? " · " + on.length : ""))}<div class="card ics srcs${grip ? " grips" : ""}" id="srcon">${onShown.map((s) => srcRow(s, grip)).join("")
+  return `${offlineNow() ? `<div class="notice" style="margin-top:14px">${offlineText()}</div>` : ""}${lab(t("Your sources") + (on.length ? " · " + on.length : ""))}<div class="card ics${grip ? " grips" : ""}" id="srcon">${onShown.map((s) => srcRow(s, grip)).join("")
       || `<div class="empty">${q ? t("No sources match.") : t("No sources.")}</div>`}</div>
-    ${offShown.length ? `${lab(t("Disabled sources") + " · " + off.length)}<div class="card ics srcs">${offShown.map((s) => srcRow(s, false)).join("")}</div>
+    ${offShown.length ? `${lab(t("Disabled sources") + " · " + off.length)}<div class="card ics">${offShown.map((s) => srcRow(s, false)).join("")}</div>
       ${foot(t("A disabled source stays here: it is not read and its apps are not shown. + enables it again."))}` : ""}
     ${suggested ? `${lab(t("Suggested"))}<div class="card ics">${suggested}</div>` : ""}`;
 }
@@ -54,7 +54,7 @@ function sourceApps(url) {
 }
 function sourceRows(p) {
   const found = sourceApps(p.url).filter((x) => matches(x.a, p.q));
-  return found.length ? `<div class="card">${batched(found, p, ({ a, i, name }) => lockup(a, { i, from: p.url, name,
+  return found.length ? `<div class="card">${batched(found, p, ({ a, i, name }) => lockup(a, { i, name,
       sub: [a.versions[i].version, a.developer].filter(Boolean).join(" · ") }))}</div>`
     : `<div class="empty">${S.refreshing ? t("Loading sources…") : p.q ? t("No apps match.") : t("No apps.")}</div>`;
 }
@@ -293,7 +293,7 @@ function placeSort() {
     if (i !== d.from) row.style.translate = shift ? `0 ${shift}px` : "";
   });
   d.wrap.style.translate = `0 ${dy}px`;
-  if (to !== d.to) d.to = to;
+  d.to = to;
 }
 document.addEventListener("pointermove", (e) => {
   const g = gripTouch;

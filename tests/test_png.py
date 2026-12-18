@@ -95,6 +95,12 @@ class Decode(unittest.TestCase):
         big = png.SIGNATURE + png.chunk(b"IHDR", struct.pack(">IIBBBBB", 4000, 10, 8, 2, 0, 0, 0))
         with self.assertRaisesRegex(ValueError, "too big"):
             png.decode(big)
+        # Image data that inflates to far more than its header says is refused, not inflated whole.
+        header = struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)
+        bomb = png.SIGNATURE + png.chunk(b"IHDR", header) + png.chunk(b"IDAT", zlib.compress(bytes(20 << 20))) + \
+            png.chunk(b"IEND", b"")
+        with self.assertRaisesRegex(ValueError, "wrong size"):
+            png.decode(bomb)
 
     def test_round_trip_and_resize(self):
         img = pattern(300, 200, "RGB")

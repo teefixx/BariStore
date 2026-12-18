@@ -2,6 +2,7 @@
 reader that walks TLVs."""
 
 import calendar
+import datetime
 import time as _time
 
 
@@ -111,6 +112,11 @@ def children(content):
         t, rest = read(rest)
         out.append(t)
     return out
+
+
+def unix(v):
+    """A plist date (a datetime, naive ones UTC) as unix seconds; 0 for anything else."""
+    return calendar.timegm(v.utctimetuple()) if isinstance(v, datetime.datetime) else 0
 
 
 def time(t):

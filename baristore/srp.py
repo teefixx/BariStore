@@ -94,7 +94,7 @@ def x_without_user(group, salt, password):
 
 
 class Session:
-    def __init__(self, key, client_proof, server_proof, premaster=b""):
+    def __init__(self, key, client_proof, server_proof, premaster):
         self.key, self.client_proof, self.server_proof, self.premaster = key, client_proof, server_proof, premaster
 
 
@@ -114,23 +114,23 @@ class Server:
 
     def process(self, client_public):
         g = self.group
-        a = int.from_bytes(client_public, "big")
-        if a % g.n == 0:
+        big_a = int.from_bytes(client_public, "big")
+        if big_a % g.n == 0:
             raise ValueError("invalid SRP client public value")
-        s = pow(a * pow(self.v, g.u(a, self.big_b), g.n) % g.n, self.b, g.n)
+        s = pow(big_a * pow(self.v, g.u(big_a, self.big_b), g.n) % g.n, self.b, g.n)
         key = g.digest(minimal(s))
-        m1 = g.m1(self.user, self.salt, a, minimal(self.big_b), key)
-        return Session(key, m1, g.m2(a, m1, key), minimal(s))
+        m1 = g.m1(self.user, self.salt, big_a, minimal(self.big_b), key)
+        return Session(key, m1, g.m2(big_a, m1, key), minimal(s))
 
 
 class Client:
-    def __init__(self, group, a=None):
+    def __init__(self, group):
         self.group = group
         while True:
-            self.a = a if a is not None else int.from_bytes(os.urandom(32), "big")
+            self.a = int.from_bytes(os.urandom(32), "big")
             self.big_a = pow(group.g, self.a, group.n)
             # A full-width A makes padded and unpadded hashing agree.
-            if a is not None or len(minimal(self.big_a)) == group.len:
+            if len(minimal(self.big_a)) == group.len:
                 break
 
     def public(self):

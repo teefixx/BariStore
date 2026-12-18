@@ -185,12 +185,12 @@ def uncrush(data):
     return img
 
 
-def open_picture(data, most=2048):
-    """A PNG or JPEG of at most `most` px a side, decoded (Pillow). Raises
+def open_picture(data):
+    """A PNG or JPEG of at most png.MOST (2048) px a side, decoded (Pillow). Raises
     ValueError."""
     try:
         img = Image.open(io.BytesIO(data))
-        if img.width > most or img.height > most or img.format not in ("PNG", "JPEG"):
+        if img.width > png.MOST or img.height > png.MOST or img.format not in ("PNG", "JPEG"):
             raise ValueError("too big or not a PNG or JPEG")
         img.load()
         return img

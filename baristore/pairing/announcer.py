@@ -27,12 +27,15 @@ import os
 import random
 import select
 import socket
+import struct
 import threading
 import time
 
 from . import host, identity, mdns, netinfo, ways
 
 FAST_FOR = 30.0
+TTL = 120
+INTERVAL = 3.0
 SERVICE = identity.SERVICE_TYPE + ".local"
 
 
@@ -70,13 +73,9 @@ class Announcer:
     """state: starting → announcing → connected → code → paired, or failed /
     stopped. Callbacks: on_state(state, text), on_log(text)."""
 
-    def __init__(self, data_dir, name="BariStore", way_ids=ways.DEFAULT, ttl=120, interval=3.0,
-                 on_state=None, on_log=None, net_info=None):
+    def __init__(self, data_dir, name="BariStore", on_state=None, on_log=None, net_info=None):
         self.dir = data_dir
         self.name = name
-        self.way_ids = list(way_ids)
-        self.ttl = ttl
-        self.interval = interval
         self.on_state = on_state or (lambda state, text: None)
         self.log = on_log or (lambda text: None)
         self.info = net_info
@@ -108,7 +107,7 @@ class Announcer:
             self.error = "no Wi-Fi IPv4 address: join Wi-Fi"
             self._set("failed", self.error)
             return False
-        for wid in self.way_ids:
+        for wid in ways.WAYS:
             w = ways.Way(net, wid)
             try:
                 w.open()
@@ -119,8 +118,16 @@ class Announcer:
             self.error = "no way to announce on this network"
             self._set("failed", self.error)
             return False
+        try:
+            self.listener = listen()
+        except OSError as e:
+            self.log(str(e))
+            for w in self.ways:
+                w.close()
+            self.error = "Pairing could not start: no port is free."
+            self._set("failed", self.error)
+            return False
         self.identity = identity.HostIdentity.generate()
-        self.listener = listen()
         port = self.listener.getsockname()[1]
         label = "baristore-%s.local" % self.identity.identifier.lower().replace("-", "")[:8]
         self.ann = mdns.Announcement(SERVICE, self.identity.identifier, label, [net.ip], port,
@@ -128,7 +135,7 @@ class Announcer:
         self._remember()
         self.started = time.time()
         self.log("announcing “%s” on port %d through %s; A %s, TTL %d s" % (
-            self.name, port, ", ".join(w.id for w in self.ways), net.ip, self.ttl))
+            self.name, port, ", ".join(w.id for w in self.ways), netinfo.shown(net.ip), TTL))
         self._set("announcing")
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
@@ -150,17 +157,15 @@ class Announcer:
             while not self.stop_flag.is_set():
                 now = time.time()
                 if now >= due:
-                    self._send(self.ttl)
-                    due = now + (1.0 if now - self.started < FAST_FOR else self.interval)
-                for w in self.ways:
-                    w.drain()
+                    self._send(TTL)
+                    due = now + (1.0 if now - self.started < FAST_FOR else INTERVAL)
                 if not select.select([self.listener], [], [], 0.2)[0]:
                     continue
                 try:
                     conn, addr = self.listener.accept()
                 except OSError:
                     continue
-                self.log("the device connected from %s" % addr[0])
+                self.log("the device connected from %s" % netinfo.shown(addr[0]))
                 self._set("connected")
                 threading.Thread(target=self._session, args=(conn,), daemon=True).start()
         finally:
@@ -245,7 +250,7 @@ class Announcer:
         try:
             with open(self._live(), "w") as f:
                 json.dump({"service": a.service, "instance": a.instance, "host": a.host, "addresses": a.addresses,
-                           "port": a.port, "txt": a.txt, "ways": [w.id for w in self.ways]}, f)
+                           "port": a.port, "txt": a.txt}, f)
         except OSError:
             pass
 
@@ -261,19 +266,21 @@ class Announcer:
         try:
             with open(self._live()) as f:
                 r = json.load(f)
-        except (OSError, ValueError):
+            a = mdns.Announcement(r["service"], r["instance"], r["host"], r["addresses"], r["port"],
+                                  [tuple(kv) for kv in r["txt"]])
+            goodbye = a.packet(0)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, struct.error):
+            self._forget()      # one that cannot be read cannot be withdrawn: not read again
             return
-        a = mdns.Announcement(r["service"], r["instance"], r["host"], r["addresses"], r["port"],
-                              [tuple(kv) for kv in r["txt"]])
         net = ways.Net(self.info or netinfo.discover())
-        for wid in dict.fromkeys(r.get("ways", []) + list(ways.WAYS)):
+        for wid in ways.WAYS:
             w = ways.Way(net, wid)
             try:
                 w.open()
             except (OSError, ValueError):
                 continue
             for _ in range(2):
-                w.send(a.packet(0))
+                w.send(goodbye)
             w.close()
         self._forget()
         self.log("withdrew “%s”, left announced by an earlier run" % dict(a.txt).get("name", a.instance))

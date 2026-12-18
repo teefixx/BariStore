@@ -2,9 +2,9 @@
 Python ships (3.4.8, built without Rust: only what that version has is
 used, and `backend` is always given, as versions before 3.1 need)."""
 
-import hashlib
 import hmac
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa, x25519
@@ -14,18 +14,14 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
 BACKEND = default_backend()
 
 
-def hkdf(hash_name, ikm, salt, info, length=32):
-    prk = hmac.new(salt, ikm, hash_name).digest()
+def hkdf_sha512(ikm, salt, info, length=32):
+    prk = hmac.new(salt, ikm, "sha512").digest()
     out, block, counter = b"", b"", 1
     while len(out) < length:
-        block = hmac.new(prk, block + info + bytes((counter,)), hash_name).digest()
+        block = hmac.new(prk, block + info + bytes((counter,)), "sha512").digest()
         out += block
         counter += 1
     return out[:length]
-
-
-def hkdf_sha512(ikm, salt, info, length=32):
-    return hkdf("sha512", ikm, salt, info, length)
 
 
 def aes_cbc(key, iv, data, encrypt):
@@ -65,7 +61,7 @@ def aes_gcm_open(key, nonce, sealed, aad=b""):
     """`sealed` is ciphertext + 16-byte tag. Raises ValueError."""
     try:
         return AESGCM(key).decrypt(nonce, sealed, aad)
-    except Exception as e:
+    except InvalidTag as e:
         raise ValueError("authentication failed") from e
 
 
@@ -76,7 +72,7 @@ def chacha_seal(key, nonce, plain, aad=b""):
 def chacha_open(key, nonce, sealed, aad=b""):
     try:
         return ChaCha20Poly1305(key).decrypt(nonce, sealed, aad)
-    except Exception as e:
+    except InvalidTag as e:
         raise ValueError("authentication failed") from e
 
 
@@ -121,7 +117,3 @@ def rsa_public_pkcs1(key):
 
 def rsa_sign_sha256(key, data):
     return key.sign(data, padding.PKCS1v15(), hashes.SHA256())
-
-
-def sha256(data):
-    return hashlib.sha256(data).digest()

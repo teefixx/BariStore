@@ -207,16 +207,30 @@ function alertHtml(a) {
       ${a.picks ? "" : `<button class="main ${a.danger ? "bad" : ""}" onclick="confirmed()">${esc(tr(a.ok))}</button>`}
       ${a.other ? `<button onclick="confirmed(true)">${esc(a.other.label)}</button>` : ""}${col ? cancel : ""}</div></div>`;
 }
+/** The question whose other ways to get the code are shown in place of the code's boxes (a new question opens on its boxes). */
+let waysOf = null;
+function showWays(id) {
+  document.activeElement?.blur();        // a redraw leaves a field with the keyboard alone
+  waysOf = id;
+  renderOverlay();
+}
+function hideWays() {
+  waysOf = null;
+  renderOverlay();
+  setTimeout(() => $("#answer")?.focus(), 60);
+}
 /** BariStore's question: a code (two-factor), a password, a line of text, or a choice. */
 function questionHtml(q) {
-  const code = q.kind === "code";
+  const code = q.kind === "code", ways = code && waysOf === q.id && !!q.options?.length;
+  const way = (o) => { const [v, l] = o.split("\t"); return `<button data-v="${esc(v)}" onclick="answer(${q.id}, this.dataset.v)">${esc(tr(l || v))}</button>`; };
   const buttons = q.kind === "choice"
     ? q.options.map((o) => `<button class="${o === "Cancel" || o === "Try again" ? "" : "main"}" data-v="${esc(o)}" onclick="answer(${q.id}, this.dataset.v)">${esc(tr(o))}</button>`).join("")
+    : ways ? `${q.options.map(way).join("")}<button class="main" onclick="hideWays()">${t("Back")}</button>`
     : `<button class="main" onclick="answer(${q.id}, $('#answer').value)">${t("Continue")}</button>
-       ${code ? (q.options || []).map((o) => { const [v, l] = o.split("\t"); return `<button data-v="${esc(v)}" onclick="answer(${q.id}, this.dataset.v)">${esc(tr(l || v))}</button>`; }).join("") : ""}
+       ${code && q.options?.length ? `<button onclick="showWays(${q.id})">${t("Didn't get a verification code?")}</button>` : ""}
        <button onclick="answer(${q.id}, null)">${t("Cancel")}</button>`;
   return `<div class="alert wide"><div class="tx"><h3 dir="auto">${esc(tr(q.title))}</h3><p>${esc(tr(q.message))}</p>
-    ${q.kind === "choice" ? "" : code ? otpHtml(q) : q.kind === "password"
+    ${q.kind === "choice" || ways ? "" : code ? otpHtml(q) : q.kind === "password"
       ? `<input class="field" id="answer" type="password" autocomplete="current-password" maxlength="200" aria-label="${t("Password")}">`
       : `<input class="field" id="answer" maxlength="200">`}
 </div>
@@ -332,7 +346,7 @@ function viewerHtml(v) {
 function openViewer(i) {
   const p = cur(), a = C.apps.find((x) => x.key === p.key);
   if (!a) return;
-  viewer = { shots: (a.screenshots || []).map((u) => shotUrl(u, 1100)), at: i };
+  viewer = { shots: appShots(a) };
   renderOverlay();
   const strip = $("#strip");
   if (strip) strip.scrollLeft = strip.clientWidth * i * (document.documentElement.dir === "rtl" ? -1 : 1);
@@ -374,7 +388,7 @@ function renderOverlay() {
   el.className = p.cls;
   if (drawn.get(el) !== p.html) morph(el, p.html);
   if (fresh && p.key.startsWith("q")) setTimeout(() => $("#answer")?.focus(), 60);
-  if (fresh && p.cls === "ov") el.addEventListener("click", (e) => { if (e.target === el && alertBox && !alertBox.only && p.key.startsWith("a:")) closeAlert(); });
+  if (fresh && p.cls === "ov") el.addEventListener("click", (e) => { if (e.target === el && alertBox && !alertBox.only && p.key.startsWith("a:")) cancelAlert(); });
   if (fresh && p.cls === "ctx") el.addEventListener("click", (e) => { if (e.target === el) closeMenu(); });
 }
 /** The done square's follow-up: share a file (the square stays: it shows the password), or the next action. */
@@ -389,7 +403,6 @@ function nextStep() {
 async function cancelTask() {
   stopPip();
   await act("cancel");
-  poll();
 }
 function retry() {
   const r = S?.task?.retry;

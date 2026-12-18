@@ -3,8 +3,6 @@ devices, development certificates, App IDs, app groups, profiles, and the
 v1 bundleIds PATCH that adds Increased Memory Limit."""
 
 import base64
-import calendar
-import datetime
 import json
 import plistlib
 import time
@@ -52,7 +50,7 @@ class DevCert:
 
     @classmethod
     def listed(cls, c, content, key):
-        return cls(content, key, _s(c, "serialNumber") or _s(c, "serialNum"), _s(c, "machineId"))
+        return cls(content, key, _serial(c), _s(c, "machineId"))
 
 
 class Team:
@@ -86,20 +84,25 @@ def _s(d, k):
     return v if isinstance(v, str) else ""
 
 
+def _serial(c):
+    return _s(c, "serialNumber") or _s(c, "serialNum")
+
+
+def _content(c):
+    """A listed certificate's DER, b"" when Apple sent none."""
+    v = c.get("certContent")
+    return v if isinstance(v, bytes) else b""
+
+
 def _list(d, k):
     v = d.get(k) if isinstance(d, dict) else None
     return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
-def _unix(v):
-    if isinstance(v, datetime.datetime):
-        return calendar.timegm(v.utctimetuple()) if v.tzinfo else calendar.timegm(v.timetuple())
-    return 0
-
-
 def to_app_id(d):
     features = d.get("features") if isinstance(d.get("features"), dict) else {}
-    return AppId(_s(d, "appIdId"), _s(d, "identifier"), _s(d, "name"), dict(features), _unix(d.get("expirationDate")))
+    return AppId(_s(d, "appIdId"), _s(d, "identifier"), _s(d, "name"), dict(features),
+                 der.unix(d.get("expirationDate")))
 
 
 def clean_name(name):
@@ -164,7 +167,7 @@ class Portal:
     def _headers(self):
         try:
             a = self.gs.portal_headers()
-        except Exception as e:
+        except (RuntimeError, ValueError, KeyError, TypeError, OSError, http.HttpError) as e:
             raise PortalError(str(e)) from e
         h = self.gs.base_headers(False)
         h.update(dict(a.pairs()))
@@ -238,15 +241,15 @@ class Portal:
         modulus = crypto.rsa_public_pkcs1(key) if key is not None else None
         out = []
         for c in self.certificates(team):
-            content = c.get("certContent") if isinstance(c.get("certContent"), bytes) else b""
+            content = _content(c)
             try:
                 info = der.cert_info(content)
             except ValueError:
                 info = None
-            expires = _unix(c.get("expirationDate")) or (info.not_after if info else 0)
+            expires = der.unix(c.get("expirationDate")) or (info.not_after if info else 0)
             current = bool(info and modulus and spki_matches(info.spki, modulus))
             name = _s(c, "machineName") or _s(c, "name") or "Unnamed"
-            out.append(CertSummary(_s(c, "serialNumber") or _s(c, "serialNum"), name, expires, current))
+            out.append(CertSummary(_serial(c), name, expires, current))
         out.sort(key=lambda c: c.expires)
         return out
 
@@ -262,20 +265,19 @@ class Portal:
         key = load_or_create_key()
         modulus = crypto.rsa_public_pkcs1(key)
         for c in self.certificates(team):
-            content = c.get("certContent")
-            if isinstance(content, bytes):
-                try:
-                    if spki_matches(der.cert_info(content).spki, modulus):
-                        return DevCert.listed(c, content, key)
-                except ValueError:
-                    pass
+            content = _content(c)
+            try:
+                if spki_matches(der.cert_info(content).spki, modulus):
+                    return DevCert.listed(c, content, key)
+            except ValueError:
+                pass
         machine_id = str(uuid.uuid4()).upper()
         submitted = self.call("submitDevelopmentCSR", team, {"csrContent": build_csr(key),
                                                              "machineName": MACHINE_NAME, "machineId": machine_id})
         request = submitted.get("certRequest") if isinstance(submitted.get("certRequest"), dict) else {}
         request_id = _s(request, "certRequestId")
         for c in self.certificates(team):
-            content = c.get("certContent") if isinstance(c.get("certContent"), bytes) else b""
+            content = _content(c)
             try:
                 matches_key = spki_matches(der.cert_info(content).spki, modulus)
             except ValueError:
@@ -283,7 +285,7 @@ class Portal:
             if (request_id and _s(c, "certificateId") == request_id) or matches_key:
                 cert = DevCert.listed(c, content, key)
                 cert.machine_id = cert.machine_id or machine_id
-                log("portal: new certificate %s" % cert.serial)
+                log("portal: new certificate")
                 return cert
         raise PortalError("Apple issued a certificate but does not list it yet; try again in a minute")
 
@@ -311,7 +313,7 @@ class Portal:
     def add_app_id(self, team, identifier, name):
         r = self.call("addAppId", team, {"identifier": identifier, "name": clean_name(name)})
         if not isinstance(r.get("appId"), dict):
-            raise PortalError("addAppId answered without an App ID")
+            raise PortalError("Apple created no App ID.")
         return to_app_id(r["appId"])
 
     def update_features(self, team, app, features):
@@ -342,19 +344,21 @@ class Portal:
         if app.features.get("APG3427HIY") is not True:
             try:
                 self.update_features(team, app, {"APG3427HIY": True})
-            except PortalError:
+            except PortalError as e:
+                log("portal: App Groups not enabled: %s" % e)
                 return False
         try:
             self.call("assignApplicationGroupToAppId", team, {"appIdId": app.id, "applicationGroups": group_id})
             return True
-        except PortalError:
+        except PortalError as e:
+            log("portal: the App Group was not assigned: %s" % e)
             return False
 
     def profile(self, team, app):
         r = self.call("downloadTeamProvisioningProfile", team, {"appIdId": app.id})
         p = r.get("provisioningProfile") if isinstance(r.get("provisioningProfile"), dict) else {}
         if not isinstance(p.get("encodedProfile"), bytes):
-            raise PortalError("Apple sent no provisioning profile")
+            raise PortalError("Apple sent no provisioning profile.")
         return bytes(p["encodedProfile"])
 
     def add_increased_memory(self, team, app):

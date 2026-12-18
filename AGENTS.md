@@ -36,8 +36,8 @@ setup's **Switching from another version?** takes here (`switch.py`).
   WebKit has no `Touch` constructor: a plain `Event` of a touch type with `touches` and `changedTouches` defined
   drives the swipes (it makes no pointer events: the Sources handle's drag is checked in Chromium). Check ten
   quick swipes, one held then let go, one caught as it slides, the exit screen (`history.back()` stands for
-  WebKit's edge swipe), RTL, 1180 px and Reduce Motion
-  (`gtk-enable-animations=0` in `$XDG_CONFIG_HOME/gtk-3.0/settings.ini`).
+  WebKit's edge swipe), RTL, 1180 px and Reduce Motion (`gtk-enable-animations=0` in
+  `$XDG_CONFIG_HOME/gtk-3.0/settings.ini`).
 - No dead code, no extra files. Never commit secrets, pairing records, keys, profiles or IPAs.
 - Bump `VERSION` in `baristore/__init__.py` on every functional change: the installed stores update to what
   their branch's `__init__.py` says.
@@ -63,7 +63,7 @@ setup's **Switching from another version?** takes here (`switch.py`).
 store's state and its tasks), `web.py` (the page's server, its watch, shares), `page/` (the page: `index.html`,
 `base.css`, `screens.css` and classic scripts sharing one scope, loaded in order: `core.js`, `nav.js`,
 `dialogs.js`, `setup.js`, `store.js`, `sources.js`, `mine.js`, `options.js`, `links.js`, `boot.js`; no build
-step), `bridge.py` (a-Shell's web view and windows, from inside its process), `links.py` (the `ashell://` links),
+step), `bridge.py` (a-Shell's web view and windows, from inside its process), `links.py` (the `ashell://` links), `home.py` (Home Screen profiles),
 `ashell.py` (a-Shell's commands), `held.py` (iOS stopping a-Shell), `awake.py` (silent audio while JIT is
 served), `update.py`, `store.py` (sources, catalog, downloads), `install.py` (signing plans, the installed apps),
 `enterprise.py` (certificates), `icons.py`, `png.py` (PNGs without Pillow), `lcapps.py` (LiveContainer's apps),
@@ -118,17 +118,25 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 
 - **Drawn as iOS draws its apps** (1.4.0, "iOS Klasik"): grouped lists on grey, large titles, a floating tab bar
   (Featured, My Apps, Options with BariStore's logo; on a tab's home only; 900 px and wider a sidebar), pages that
-  slide in (nothing drawn again while one slides: alpha.2's app pages from Featured stuttered), alerts in
-  the middle, the task as a square with the app's icon in a ring (its title says how it ended, `app.ENDS`).
+  slide in (nothing drawn again while one slides), alerts centred above the keyboard (one taller scrolls, never cut),
+  the task as a square with the app's icon in a ring (its title says how it ended, `app.ENDS`).
   BariStore's navy (#15337F), round cards with a hairline and **no blur and no blurred shadow anywhere** (WebKit
-  paints them again at every frame: 1.3.6's stutter). Dark mode as the system's, a black option (OLED). Glyphs
-  centred in their 24-unit box. While a field has the keyboard the tab bar is hidden (`typing`, told from the
+  paints them again at every frame: 1.3.6's stutter). Dark mode as the system's, a black option (OLED), on by default (1.5.1). Glyphs centred in their 24-unit box. While a field has the keyboard the tab bar is hidden (`typing`, told from the
   focused field at every change and redraw, E1).
 - **Changed only where it differs** (`morph`): a redraw keeps nodes, pictures, scroll, focus and typed text, and a
   switch moves with its transition. Long lists show 30 rows, 30 more as scrolled (`batched`); pictures load as
   they come near; one that failed is not asked again for two minutes; a host that answered 429 waits.
 - **Every press is felt** (`.press`, a sink and a bounce; switches spring; alerts pop over a dim). Reduce Motion
   makes it instant.
+- **BariStore's own view** (1.5.1; smooth on the owner's iPhone, untested on iPad): a-Shell lays its
+  browser out itself on an iPhone (a height at each keyboard note, never at a turn): the page jumped with the
+  keyboard and kept its size after a turn. So the page is always in a web view of BariStore's, in a view controller
+  presented full screen over a-Shell's root (`bridge.present`, public API, iPhone and iPad, no setting), pinned
+  above the `keyboardLayoutGuide`; a-Shell's browsers that show the page are blanked. The page keeps out of the safe-area sides. a-Shell's browser (bar hidden, as 1.5.0) only where that cannot be (no runtime, a failed step).
+  Presented at every start, an update too; closed with the terminal at every end, handed to the next build at an
+  update. The tab bar is at `max(12px, inset - 20px)` (14 pt on a phone): low, not where a home swipe starts (no
+  scroll edge behind it: alpha.7's showed nothing on the device). A field near a page's
+  bottom (`#customid`) gets its scroll and room before the keyboard comes (`nav.js`): WebKit pans the document else.
 - **Options**: no two rows the same colour (M18); Sources yellow, above Pairing; Loopback VPN under Install
   options. Featured's top: Search, News, Add IPA (no Sources button: S12, Sources is in Options).
 - **Each page is a layer** (`.pg`) that scrolls in its own box, so the page under the one shown is drawn and a
@@ -140,11 +148,12 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 - **The bridge** (`bridge.py`, S1): Python runs inside a-Shell's process, so it reaches the WKWebView that shows
   the page through the Objective-C runtime (ctypes, UIKit and WebKit on the main thread, each call timed). iOS
   keeps libobjc in the shared cache: it is opened, never looked for as a file (alpha.1 looked, so the bridge never
-  started on the device). It hides a-Shell's navigator bar (S6; asked again when the size changes), clears
+  started on the device). In its fallback it hides a-Shell's navigator bar (S6; asked again when the size changes), clears
   a-Shell's history entries before the page's as the page comes (WKBackForwardList's `_clear`, which keeps the
   current entry), turns WebKit's swipes off as it takes each web view (the edges are the page's), shows a-Shell's
   terminal on Quit (`hideWebView`), takes links on an iPhone (S28), and puts it all back when BariStore quits
   (a-Shell's link handler first). A step that fails undoes what was done; the page then goes on without it.
+  Its own view is the exception that must outlive a build and never outlive BariStore (`stop`, `hand_over`).
 - **The history** (owner after alpha.1): two entries of the page's, the exit screen's and the store's over it,
   nothing more (pages are no entries: a picture of a page long gone, or none, is white). With the bridge's
   `_clear` the exit screen's is the first entry, whose left edge a-Shell takes to its terminal, and `makeEntries`
@@ -155,7 +164,7 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 - **Every swipe toward the back goes back one page** (S5) on a page over a tab's home, from anywhere, the screen's
   edges too (WebKit's are off), however the page was opened (a tap, a link, a Shortcut): the page's own
   code (`nav.js`). It is told sideways once the finger moved 16 px, twice as far sideways as up or down; let go,
-  it goes back past half the way, or past a tenth of it let go fast (owner after alpha.1: too easy before). At a
+  it goes back past half the way, or past a tenth of it let go fast (owner: too easy before). At a
   tab's home one from the back side's edge slides the store away to the exit screen, any other does
   nothing. What moves sideways itself keeps its swipe (a source's row, the tab
   bar, sliders, a row that scrolls sideways unless it is at its start); a source's handle drags only up or down.
@@ -194,11 +203,11 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   line (S31): "3 apps refreshed, valid for 6 days. Not refreshed: X (why)." (`app.Report`, `texts.clauses`);
   a certificate's apps need no refresh and are counted apart (owner). A refresh that stops logs the step it
   stopped at.
-- **Off Wi-Fi** (S27; the owner saw the device answer in Airplane Mode; texts cut short after alpha.2): a task the
+- **Off Wi-Fi** (S27; device-proven in Airplane Mode): a task the
   page started asks once (`App.mobile_data`): "No Wi-Fi. Join Wi-Fi, or continue on mobile data." with Continue
   on mobile data, Try again (Wi-Fi looked for again) and Cancel; the answer holds for follow-ups for 10 minutes.
-  Then Apple and downloads go on mobile data, several apps are signed first (`Ready`), the device's step waits
-  for "Turn on Airplane Mode." (`App.airplane`), a step that needs the internet in Airplane Mode for "Turn off
+  Then Apple and downloads go on mobile data, several apps are signed first (`Ready`), the device's step asks for the
+  loopback VPN if it is off, then "Turn on Airplane Mode." (`App.airplane`), a step that needs the internet in Airplane Mode for "Turn off
   Airplane Mode." (`App.online`), and the answer says Airplane Mode can go off. Each wait (`App.wait_for`) pulses
   and has Check (the interfaces are not believed then), and waits for the loopback VPN, which reconnects after
   Airplane Mode changes. JIT asks the same question; in Airplane Mode it asks nothing (owner: as 1.4.4, which was
@@ -235,8 +244,9 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   identifier, or sources that list it, are not guessed between: the question names each with its source (owner,
   LiveContainer + SideStore, Nuvio Enhanced); errors show on the page, never in the terminal (E7). On an iPhone a link's command
   waits behind BariStore's, so the bridge replaces a-Shell's `scene:openURLContexts:` while BariStore runs: it takes
-  a set of BariStore's links to the store at once (no command queued) and hands anything else to a-Shell's own
-  (S28; reading a-Shell's log never worked on the device, alpha.3). On an iPad a link opens a new window: the store brings its window in
+  a set of BariStore's links, or `baristore` alone (its Home Screen icon: the store is in front), to the store at
+  once (no command queued) and hands anything else to a-Shell's own
+  (S28). On an iPad a link opens a new window: the store brings its window in
   front and closes the new one when it can, else shows the link in the new one (S29).
 - **Add IPA** from Files or from a link (downloaded first, then shown).
 - **Certificates** (.p12 + .mobileprovision; named "certificates", not "enterprise"): beside an Apple ID or
@@ -269,7 +279,12 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 - **The Shortcuts** begin with iOS's **Set VPN: Connect, Clash Mi** (no Wait: a task asks the loopback for up to
   5 s, `session.VPN_WAIT`). Refresh all is Execute Long Command `baristore refresh` and Show Notification; Open an
   app with JIT and the Home Screen one are Execute Command with Open the app: Yes. Options › Shortcuts and the
-  website show them as buttons over cards that scroll sideways.
+  website show them as buttons over cards that scroll sideways. **Add to Home Screen** (1.5.1, untested on device; setup's
+  last screen, in a box with the logo, and those cards; the Shortcut's steps wait under "Show the Shortcut"; Refresh stays a Shortcut) is a profile
+  with a Web Clip to `ashellplus://baristore` (mini: `ashellmini`; both take `ashell`) or the link `baristore open jit|lcjit ID`
+  (JIT from the page at once; it waits for the loopback VPN, a command fails: NO_VPN), given to Safari from a share
+  while a background task (`bridge.keep_running`) keeps a-Shell on. Full screen, as LiveContainer's: no Safari prompt.
+  A JIT icon is the app's with a navy bolt in a white circle at its top right (`home.badge`).
 
 ## a-Shell (facts we rely on)
 
@@ -306,6 +321,8 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 - Wi-Fi is any `en` interface with a routable IPv4 address (en2 on some devices; `netinfo._lan`); any utun or
   ipsec interface with an address is a VPN's. Off Wi-Fi the device's lockdown takes no new connection on mobile
   data; it does in Airplane Mode.
+- On an iPhone ContentView sets the browser's `frameHeight` at keyboard notes only; `sceneDidBecomeActive` gives the
+  terminal the keyboard only if `presentedViewController == nil`.
 - WebKit paints in tiles and may leave some unpainted back in front: nothing with a backdrop filter or a blurred
   shadow, and the page is repainted once on its return.
 
@@ -320,43 +337,23 @@ pairing is tried three times (owner, 1.5.0: a device restored from another one s
 
 ## 1.5.0
 
-1.5.0-alpha.1 (2026-12-15) was written anew on 1.4.4 (owner: nothing of the earlier 1.5.0 alphas was looked at;
-the website's files of b81dff3, `docs/index.html`, `docs/links.html`, `docs/lang/*.json` and `docs/strait.svg`,
-were taken as they are). The owner tried alpha.4 on the device and released it as 1.5.0 (2026-12-16). What it
-decided, beside what is above:
+Written anew on 1.4.4 (2026-12-15; the website's files of b81dff3 kept), released 2026-12-16 from alpha.4, after the
+owner's device tests. Beside what is above:
 
-- The bridge with the page going on without it as its fallback (S1); the navigator bar hidden if nothing breaks
-  (S6); no fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are
-  blocked).
-- 1.5.0-alpha.2 (same day), after the owner's first device test (where the bridge never started): WebKit's own
-  edge swipe brings the exit screen at a tab's home, the exit screen's red Quit and green Go back edges, the edge
-  the page's on a page, stricter swipes, Web Animations, the disk image off Wi-Fi in two steps of Airplane Mode.
-- 1.5.0-alpha.3 (2026-12-16), after the owner's device test of alpha.2: the off-Wi-Fi flow above, the exit
-  screen's half-circles and right edge, a new run at Featured, links read more surely, Quit by a-Shell's swipe
-  ends the command, app pages smooth, BariStore's logo on Options, issue 63's App ID label.
-- 1.5.0-alpha.4 (same day; alpha.3's device log: OSLogStore never read its own line back, 4 s a look): links
-  from a-Shell's own handler, WebKit's swipes off for good (no flash of the exit screen, no late one), a quieter log.
+- No fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are blocked).
 - `hideWebView` takes every window back to its terminal; accepted until a way that closes BariStore's window
   alone is found (S20, M19).
-- The page is plain files with no build step (S18, M12).
-- A store from an earlier alpha moves here by the install line once (S17); this build reads what it knows of
-  another build's files and leaves the rest (M11).
-- The link test page is test's alone (`docs/dev/links.html` and its fake files, through raw.githack.com, S30,
-  S14).
+- A store from an earlier alpha moves here by the install line once (S17); this build reads what it knows of another build's files and leaves the rest (M11).
 - Issue 59 (pairing files for iOS 26 and older) is later work (S25).
 
 ## History
 
-- **1.5.0** (2026-12-16): written anew on 1.4.4 (above): the bridge, the exit screen and swipes, off Wi-Fi on
-  mobile data, Cancel for every task, sources imported and exported in bulk, links, the log safe to post.
-- **1.4.4** (2026-12-12): an anisette identity's headers from another server when its own does not answer; Apple
-  ending the saved sign-in asks for the password; sign-in says why Apple's URL bag failed (issue 53).
-- **1.4.3**: BariStore's own source in place of GitHub's API (its rate limit); removable; no releases for the old
-  platforms; "certificate" for "enterprise certificate"; .bscert export.
-- **1.4.2**: Refresh all as Execute Long Command with progress; Clash Mi with BariStore's profile; Set VPN first.
-- **1.4.1**: the source rows' swipe by transform alone; app groups as AltStore gives them (LinPad).
-- **1.4.0**: the page made anew; several certificates beside the Apple ID (issue 41); Traditional Chinese (issue
-  42); news; Update all; JIT scripts imported; My Apps › In LiveContainer; LiveContainer2 and 3.
-- **1.3.x**: JIT as StikDebug with TXM; enterprise profiles for one App ID; fat binaries' 32-bit slices dropped;
-  SC_Info's missing .sinf names dropped; keychain groups kept (issue 36); Use main profile (issues 26-28).
+- **1.4.4** (2026-12-12): anisette headers from another server when its own does not answer; Apple ending the saved
+  sign-in asks for the password (issue 53).
+- **1.4.3**: BariStore's own source in place of GitHub's API; no releases for the old platforms; .bscert export.
+- **1.4.1-1.4.2**: Refresh all as Execute Long Command; Clash Mi's profile; app groups.
+- **1.4.0**: the page made anew; several certificates; Traditional Chinese; news; Update all; JIT scripts imported;
+  My Apps › In LiveContainer; LiveContainer2 and 3.
+- **1.3.x**: JIT with TXM; enterprise profiles; 32-bit slices and missing .sinf names dropped; keychain groups
+  kept (issue 36); Use main profile.
 - **1.3.0** (2026-12-01): a-Shell became main.
