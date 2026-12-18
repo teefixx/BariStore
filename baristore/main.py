@@ -506,7 +506,10 @@ def follow_there(r, request, failing):
     # A command's task (a Shortcut's) asks for Wi-Fi, never for mobile data (S27).
     reply = r.ask("api/action", dict(request, command=True), timeout=8) or {}
     if reply.get("ok") is not True:
-        say(texts.sentences(failing, reply.get("message") or "BariStore did not answer."))
+        if reply.get("message"):
+            say(texts.sentences(failing, reply["message"]))
+        else:
+            say(texts.sentences(failing, "BariStore did not answer."))
         return 1
     lost, asked = 0, False
     while True:
