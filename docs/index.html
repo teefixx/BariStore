@@ -111,8 +111,8 @@ section { padding: 72px 0 0; }
 .phone::before, .phone::after { content: ""; position: absolute; width: 4px; border-radius: 2px; }
 .phone::before { left: -8px; top: 17%; height: 23%; background: linear-gradient(#8E94A0 0 17%, transparent 17% 30%, #8E94A0 30% 61%, transparent 61% 68%, #8E94A0 68%); }
 .phone::after { right: -8px; top: 27%; height: 11.5%; background: #8E94A0; }
-/* The screen has the screenshots' shape (390×844): a padded phone of that shape left a band under them. */
-.screen { position: relative; aspect-ratio: 390 / 844; border-radius: 40px; overflow: hidden; background: var(--bg); }
+/* The screen has the screenshots' shape (393×852, an iPhone 16): a padded phone of that shape left a band under them. */
+.screen { position: relative; aspect-ratio: 393 / 852; border-radius: 40px; overflow: hidden; background: var(--bg); }
 .screen img { position: absolute; inset: 0; width: 100%; height: auto; opacity: 0; transition: opacity .45s ease; }
 .screen img.on { opacity: 1; }
 .seg { display:flex; justify-content:center; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; background:#102d60; padding:2px 10px; border-radius:22px; }
