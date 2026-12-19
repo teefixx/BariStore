@@ -12,19 +12,39 @@ fi
 # Keep this fork's automation. Merge application changes with Git's three-way
 # conflict detection, using the original version line as the merge base.
 init=baristore/__init__.py
-git show "$base:$init" > "$init"
-git add "$init"
+if ! git diff --quiet "$base" "$tip" -- "$init"; then
+  git show "$base:$init" > "$init"
+  git add "$init"
+fi
 git diff --binary "$base" "$tip" -- . ':(exclude).github' | git apply --3way --index --allow-empty
-python3 - <<'PY'
+# Only shipped application files count. Keep syncing docs, screenshots and tests.
+python3 - "$tip" <<'PYTHON'
 from pathlib import Path
-import os
 import re
+import subprocess
+import sys
+
 p = Path("baristore/__init__.py")
-s, count = re.subn(r'^VERSION = "(\d+\.\d+\.\d+)"$', r'VERSION = "\1-appnest.' + os.environ["GITHUB_RUN_NUMBER"] + '"', p.read_text(), flags=re.M)
-if count != 1:
-    raise ValueError("Unexpected upstream version")
-p.write_text(s)
-PY
+previous = subprocess.check_output(["git", "show", "HEAD:" + str(p)]).decode()
+version = re.compile(r'^VERSION = "(\d+\.\d+\.\d+)(?:-appnest\.(\d+))?"$', re.M)
+old = version.search(previous)
+current = p.read_text()
+new = version.search(subprocess.check_output(["git", "show", sys.argv[1] + ":" + str(p)]).decode())
+if not old or not old[2] or not new or not version.search(current):
+    raise ValueError("Unexpected BariStore version")
+
+paths = subprocess.check_output([
+    "git", "diff", "--cached", "--name-only", "-z", "--no-renames", "HEAD", "--",
+    "baristore/", ":(exclude)baristore/docs/", ":(exclude)baristore/screenshots/",
+]).split(b"\0")
+changed = any(path.endswith((b".py", b".js", b".css", b".html", b".json", b".cer"))
+              for path in paths if path != b"baristore/__init__.py")
+if changed or version.sub("", previous) != version.sub("", current):
+    label = f'VERSION = "{new[1]}-appnest.{int(old[2]) + 1}"'
+else:
+    label = old[0]
+p.write_text(version.sub(label, current))
+PYTHON
 echo "$tip" > .github/upstream-sha
 git add "$init" .github/upstream-sha
 git diff --cached --check -- .github/upstream-sha
