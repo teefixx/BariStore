@@ -198,7 +198,11 @@ def installed():
                 continue                                    # no record of an app (M11: another build's file)
             if not e.kind:
                 e.kind = guess_kind(e)
-            if e.origin in (store.OLD_APPNEST, store.APPNEST_SOURCE) and e.original_id in (
+            # The original LiveContainer uses the same ID. Only rename verified AppNest sources.
+            appnest = e.origin in (store.OLD_APPNEST, store.APPNEST_SOURCE)
+            if e.original_id == "com.kdt.livecontainer" and (appnest or e.source_url == store.APPNEST_IPA):
+                e.name = "AppNest"
+            if appnest and e.original_id in (
                     "com.kdt.livecontainer", "com.kdt.LiveContainer2", "com.kdt.LiveContainer3"):
                 e.origin = store.APPNEST_SOURCE
                 e.store_key = "appnest:" + e.original_id

@@ -308,6 +308,22 @@ class Store(unittest.TestCase):
                                                            "com.kdt.livecontainer", "com.kdt.livecontainer.sidestore"])
         self.assertFalse(any(a["recommended"] for a in theirs))
 
+    def test_appnest_installed_name_depends_on_source(self):
+        bid = "com.kdt.livecontainer"
+        old = "LiveContainer (nightly)"
+        for origin, url, expected in [(store.APPNEST_SOURCE, "", "AppNest"),
+                                      (store.OLD_APPNEST, "", "AppNest"),
+                                      ("", store.APPNEST_IPA, "AppNest"),
+                                      (store.OWN, "", old), ("", "", old)]:
+            entry = install.Installed(bundle_id=bid + ".T", original_id=bid, name=old,
+                                      origin=origin, source_url=url)
+            install.save_installed([entry])
+            try:
+                got, = install.installed()
+                self.assertEqual((got.name, got.bundle_id), (expected, entry.bundle_id))
+            finally:
+                os.remove(install.registry_path())
+
     def test_appnest_existing_installs_follow_official_nightly(self):
         bid = "com.kdt.LiveContainer2"
         install.save_installed([install.Installed(bundle_id=bid + ".T", original_id=bid, store_key=bid,
