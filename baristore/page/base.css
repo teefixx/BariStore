@@ -316,5 +316,15 @@ body.sliding .loading::after { display: none; }
 [dir="rtl"] .ring > svg { transform: rotate(-90deg) scaleY(-1); }
 .ring.sq > svg { transform: none; }
 [dir="rtl"] .ring.sq > svg { transform: scaleX(-1); }
+/* Overlay the icon only, keeping the expiry ring and its colour intact. */
+.nest-badge {
+  position: absolute; z-index: 1; pointer-events: none; inset-inline-end: -2px; bottom: -2px;
+  width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  font: 800 13px/1 system-ui; color: white; background: #373741; box-shadow: 0 0 0 1.5px white;
+}
+.nest-badge.primary { color: #ffcd39; background: #292338; font-size: 15px; }
+.nest-badge.i120 { width: 38px; height: 38px; font-size: 24px; inset-inline-end: 1px; bottom: 1px; }
+.nest-badge.i120.primary { font-size: 28px; }
+.nest-badge.copy + .icon { filter: grayscale(1); }
 .ring .trk { stroke: var(--track); fill: none; }
 .ring .vl { fill: none; stroke-linecap: round; }

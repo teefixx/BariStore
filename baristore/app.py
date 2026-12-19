@@ -308,6 +308,8 @@ class App:
             # Signed by one of the enterprise certificates (its serial), else by the Apple ID.
             d["signer"] = e.cert_serial if e.cert_serial in serials else ""
             d["icon_url"] = e.shown_icon()
+            if instance := e.appnest_instance():
+                d["appnest_instance"] = instance
             d["ipa"] = os.path.isfile(e.ipa_path)
             d["jit_auto"] = jit.choose(e.name, e.bundle_id, e.jit_requests, self.facts, read=e.jit_read)
             entries.append(d)

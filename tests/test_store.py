@@ -308,6 +308,17 @@ class Store(unittest.TestCase):
                                                            "com.kdt.livecontainer", "com.kdt.livecontainer.sidestore"])
         self.assertFalse(any(a["recommended"] for a in theirs))
 
+    def test_existing_appnest_badges(self):
+        for origin in (store.OLD_APPNEST, store.APPNEST_SOURCE):
+            for number, bid in enumerate(("com.kdt.livecontainer", "com.kdt.LiveContainer2", "com.kdt.LiveContainer3"), 1):
+                e = install.Installed(original_id=bid, origin=origin)
+                self.assertEqual(e.appnest_instance(), number)
+                self.assertEqual(e.copy(origin=store.OWN).appnest_instance(), 0)
+        e = install.Installed(original_id="com.kdt.livecontainer", source_url=store.APPNEST_IPA,
+                              options=install.Options(copy="LiveContainer3"))
+        self.assertEqual(e.appnest_instance(), 3)
+        self.assertEqual(install.Installed(name="AppNest").appnest_instance(), 0)
+
     def test_appnest_installed_name_depends_on_source(self):
         bid = "com.kdt.livecontainer"
         old = "LiveContainer (nightly)"

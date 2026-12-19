@@ -447,9 +447,12 @@ function ringIcon(app, left, size = "i44") {
   const px = icon + 2 * (gap + sw), a = sw / 2, b = px - a, m = px / 2, r = radius + gap + sw / 2;
   const d = `M${m} ${a}H${b - r}A${r} ${r} 0 0 1 ${b} ${a + r}V${b - r}A${r} ${r} 0 0 1 ${b - r} ${b}H${a + r}A${r} ${r} 0 0 1 ${a} ${b - r}V${a + r}A${r} ${r} 0 0 1 ${a + r} ${a}Z`;
   const length = 4 * (b - a - 2 * r) + 2 * Math.PI * r, part = left ? left.part : 1;
+  const instance = app.appnest_instance;
+  const badge = [1, 2, 3].includes(instance)
+    ? `<span aria-hidden="true" class="nest-badge ${size} ${instance === 1 ? "primary" : "copy"}">${instance === 1 ? "★" : instance}</span>` : "";
   return `<div class="ring sq" style="width:${px}px;height:${px}px"><svg viewBox="0 0 ${px} ${px}" width="${px}" height="${px}">
     <path class="trk" d="${d}" stroke-width="${sw}"/><path class="vl" d="${d}" stroke-width="${sw}" stroke="${left ? `var(--${left.cls})` : "var(--track)"}"
-      stroke-dasharray="${length.toFixed(1)}" stroke-dashoffset="${(length * (1 - part)).toFixed(1)}"/></svg>${iconHtml(app, size)}</div>`;
+      stroke-dasharray="${length.toFixed(1)}" stroke-dashoffset="${(length * (1 - part)).toFixed(1)}"/></svg>${badge}${iconHtml(app, size)}</div>`;
 }
 function toggleRow(id, label, note, on, disabled, icon = "") {
   return `<div class="li">${icon}<div class="grow"><div>${label}</div>${note ? `<div class="muted small">${note}</div>` : ""}</div>

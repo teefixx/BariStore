@@ -121,6 +121,15 @@ class Installed:
         d["options"] = changes.get("options", self.options)
         return Installed(**d)
 
+    def appnest_instance(self):
+        """Identify installed AppNest copies without relying on their display names."""
+        if self.origin not in (store.OLD_APPNEST, store.APPNEST_SOURCE) and self.source_url != store.APPNEST_IPA:
+            return 0
+        if self.options.copy:
+            return {"LiveContainer2": 2, "LiveContainer3": 3}.get(self.options.copy, 0)
+        return {"com.kdt.livecontainer": 1, "com.kdt.livecontainer2": 2,
+                "com.kdt.livecontainer3": 3}.get(self.original_id.lower(), 0)
+
     def shown_icon(self):
         """The icon My Apps shows: the one the app on the device has."""
         return icons.custom_icon_url(self.custom_icon) if self.custom_icon else self.icon_url
@@ -200,8 +209,9 @@ def installed():
                 e.kind = guess_kind(e)
             # The original LiveContainer uses the same ID. Only rename verified AppNest sources.
             appnest = e.origin in (store.OLD_APPNEST, store.APPNEST_SOURCE)
-            if e.original_id == "com.kdt.livecontainer" and (appnest or e.source_url == store.APPNEST_IPA):
-                e.name = "AppNest"
+            instance = e.appnest_instance()
+            if instance:
+                e.name = "AppNest" if instance == 1 else "AppNest %d" % instance
             if appnest and e.original_id in (
                     "com.kdt.livecontainer", "com.kdt.LiveContainer2", "com.kdt.LiveContainer3"):
                 e.origin = store.APPNEST_SOURCE
