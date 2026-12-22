@@ -118,7 +118,7 @@ body.sliding .pg, body.sliding #views { pointer-events: none; }
 .large { display: flex; align-items: center; gap: 8px; padding: calc(12px + env(safe-area-inset-top)) 20px 6px; }
 .large h1 { white-space: nowrap; overflow: hidden; }
 .large h1, h1.ptitle { flex: 1; min-width: 0; margin: 0; font-size: 32px; font-weight: 750; letter-spacing: -.025em; line-height: 1.15; }
-h1.ptitle { padding: 2px 20px 6px; }
+h1.ptitle { margin-inline: 20px; padding: 2px 0 6px; }
 .circ { position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--chip); color: var(--acc);
   flex: none; }
 .circ svg.i { width: 20px; height: 20px; }
@@ -178,8 +178,8 @@ h2.sec .all { margin-inline-start: auto; font-size: 16px; font-weight: 500; colo
 .rowacts { position: absolute; inset: 0; display: flex; justify-content: flex-end; background: var(--bad); visibility: hidden;
   transition: visibility 0s .3s; }
 .swipe.open .rowacts, .swipe.drag .rowacts { visibility: visible; transition: none; }
-.rowacts button { flex: none; width: 88px; display: grid; place-items: center; padding: 0 6px; overflow: hidden; color: #fff;
-  font-size: 15px; font-weight: 600; line-height: 1.15; text-align: center; transition: width .2s var(--ease), padding .2s var(--ease); }
+.rowacts button { flex: none; width: 88px; display: grid; place-items: center; padding: 0; overflow: hidden; color: #fff;
+  font-size: 13px; font-weight: 600; line-height: 1.15; text-align: center; transition: width .2s var(--ease), padding .2s var(--ease); }
 .rowacts .off { background: #FF9500; }
 .rowacts .del { background: var(--bad); }
 .swipe.full .rowacts .off { width: 0; padding: 0; }

@@ -57,20 +57,20 @@ def write_private(target, data):
     """Writes `data` whole or not at all (pairing records, sessions, keys):
     to a file beside it, then in its place, readable by this user only."""
     os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
-    tmp = target + ".tmp"
+    tmp = target + "." + os.urandom(6).hex() + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data if isinstance(data, (bytes, bytearray)) else data.encode())
             f.flush()
             os.fsync(f.fileno())
+        os.replace(tmp, target)
     except BaseException:
         try:
             os.remove(tmp)
         except OSError:
             pass
         raise
-    os.replace(tmp, target)
 
 
 _read_cache = {}
@@ -120,7 +120,8 @@ def read_text(name, default=""):
 # is off.
 DEFAULTS = {"theme": "system", "language": "", "oled": True, "increased_memory": False,
             "remove_extensions": False, "install_main_profile": "", "keep_id": True, "setup_done": False,
-            "anisette": "", "anisette_servers": [], "jit_scripts": {}, "news_off": []}
+            "anisette": "", "anisette_servers": [], "fallback_auto": True, "fallback_manual": False,
+            "jit_scripts": {}, "news_off": []}
 
 _settings_lock = threading.Lock()
 
@@ -134,8 +135,11 @@ def _merge(into, patch):
 
 
 def settings():
+    return normalized_settings(read_json(path("settings.json")))
+
+
+def normalized_settings(saved):
     s = json.loads(json.dumps(DEFAULTS))
-    saved = read_json(path("settings.json"))
     if saved is not None:
         _merge(s, json.loads(json.dumps(saved)))
         # Up to 1.4.4 Use main profile was on unless turned off (`main_profile`): off stays off.

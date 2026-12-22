@@ -154,41 +154,68 @@ def _plist(data):
         raise ValueError(str(e))
 
 
-def forget_current():
-    """This store's own files that the switch replaces (the reset list):
-    whatever setup did here before is gone (the certificates too), the downloads stay."""
-    from . import enterprise, icons
-    enterprise.forget()
-    for name in EXACT:
-        try:
-            os.remove(state.path(name))
-        except OSError:
-            pass
-    try:
-        for name in os.listdir(state.home()):
-            if name.startswith("anisette-"):
-                os.remove(state.path(name))
-    except OSError:
-        pass
-    state.remove_tree(icons.custom_dir())
+def recover():
+    """Undo an interrupted switch. Each rename can itself be retried after a restart."""
+    root = state.path(".switch")
+    journal = os.path.join(root, "pending.json")
+    if not os.path.isfile(journal):
+        if os.path.isdir(root):
+            state.remove_tree(root)
+        return
+    with open(journal, "rb") as f:
+        plan = json.load(f)
+    for name, existed in plan.items():
+        if not (allowed(name) or name in ("app-icons", "enterprise")):
+            raise SwitchError(NOT_ONE)
+        dest = state.path(name)
+        backup = os.path.join(root, "old", name)
+        staged = os.path.join(root, "new", name)
+        if os.path.exists(backup) or not existed and os.path.exists(dest):
+            if os.path.exists(dest):
+                os.makedirs(os.path.dirname(staged), exist_ok=True)
+                os.replace(dest, staged)
+            if existed:
+                os.replace(backup, dest)
+    os.remove(journal)
+    state.remove_tree(root)
 
 
 def put_in_place(files):
-    """What this store keeps replaced by the files: everything that can fail (installed.json, settings.json) is
-    read first, so a file that cannot be read leaves the store as it was; then `forget_current` and the writes.
-    installed.json's IPA paths are made this store's: the IPAs themselves stayed behind, so an app signed again
-    downloads its IPA (or asks for it, when it was added from a file). Setup is done when the pairing and the
-    Apple ID came."""
-    ready = {n: _here(d) if n == "installed.json" else d for n, d in files.items() if n != "settings.json"}
-    settings = json.loads(files["settings.json"].decode("utf-8")) if "settings.json" in files else None
-    os.makedirs(state.home(), exist_ok=True)
-    forget_current()
-    for name, data in ready.items():
-        state.write_private(state.path(name), data)
-    if settings is not None:
-        state.save_settings(settings)
+    """Stage the whole replacement first. Keep the old files until every move succeeds."""
+    recover()
+    root = state.path(".switch")
+    new = os.path.join(root, "new")
+    old = os.path.join(root, "old")
+    ready = {n: _here(d) if n == "installed.json" else d for n, d in files.items()}
+    settings = json.loads(ready.get("settings.json", b"{}"))
+    values = state.normalized_settings(settings)
     if "pairing.plist" in files and "account.plist" in files:
-        state.save_settings({"setup_done": True})
+        values["setup_done"] = True
+    ready["settings.json"] = json.dumps(values)
+    journal = os.path.join(root, "pending.json")
+    try:
+        for name, data in ready.items():
+            state.write_private(os.path.join(new, name), data)
+        names = set(EXACT) | {"app-icons", "enterprise"}
+        names.update(n for n in os.listdir(state.home()) if n.startswith("anisette-") and allowed(n))
+        names.update(n for n in ready if not n.startswith("app-icons/"))
+        plan = {n: os.path.exists(state.path(n)) for n in sorted(names)}
+        state.write_private(journal, json.dumps(plan))
+        for name, existed in plan.items():
+            target = state.path(name)
+            if existed:
+                backup = os.path.join(old, name)
+                os.makedirs(os.path.dirname(backup), exist_ok=True)
+                os.replace(target, backup)
+            staged = os.path.join(new, name)
+            if os.path.exists(staged):
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                os.replace(staged, target)
+        os.remove(journal)
+    except BaseException:
+        recover()
+        raise
+    state.remove_tree(root)
 
 
 def _here(data):

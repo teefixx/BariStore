@@ -1,0 +1,40 @@
+{
+  "apiVersion": 1,
+  "id": "org.example.labels",
+  "author": "Example Workshop",
+  "name": "Labels",
+  "version": "1.0.0",
+  "settings": {
+    "processor": true
+  },
+  "commands": {
+    "configure": "settings"
+  },
+  "installOptions": [
+    {
+      "id": "edition",
+      "title": "Display name",
+      "default": 0,
+      "choices": [
+        {
+          "label": "Notes Plus",
+          "changes": {
+            "rename": "Notes Plus"
+          }
+        },
+        {
+          "label": "Work Notes",
+          "changes": {
+            "rename": "Work Notes"
+          }
+        },
+        {
+          "label": "Personal Notes",
+          "changes": {
+            "rename": "Personal Notes"
+          }
+        }
+      ]
+    }
+  ]
+}

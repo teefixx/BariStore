@@ -913,5 +913,97 @@ class Tunnel(unittest.TestCase):
         self.assertIsNone(d.error)
 
 
+class InstallResponse(unittest.TestCase):
+    def test_install_keeps_answering_until_complete(self):
+        from unittest.mock import Mock, patch
+        from baristore.device.tcp import TcpError
+        session = Mock(services={services.HEARTBEAT[0]: 1})
+        beat, proxy = Mock(), Mock()
+        beat.recv.side_effect = [{"Command": "Marco"}, {"Interval": 15}, {"Command": "SleepyTime"}]
+        answered = threading.Event()
+        beat.close.side_effect = answered.set
+        def reply(timeout):
+            # Model a peer that drops the service after two missed 15 s intervals.
+            if not answered.wait(3) or beat.send.call_count != 2:
+                raise TcpError("the device reset the connection")
+            return {"Status": "Complete"}
+        proxy.recv.side_effect = reply
+        with patch.object(services.Afc, "open"), patch.object(services.ServiceConn, "open",
+                side_effect=lambda s, names: beat if names == services.HEARTBEAT else proxy):
+            services.install(session, __file__, lambda *args: None)
+            proxy.send.assert_called_once()
+            self.assertEqual([c.args[0] for c in beat.send.call_args_list], [{"Command": "Polo"}] * 2)
+
+    def test_lost_reply_checks_the_build_without_reinstalling(self):
+        from unittest.mock import Mock, patch
+        from baristore import install
+        entry = install.Installed(bundle_id="a", ipa_version="1.0", ipa_build="5")
+        app = {"CFBundleIdentifier": "a", "CFBundleVersion": "5", "CFBundleShortVersionString": "1.0",
+               "ProfileValidated": True}
+        with patch.object(services, "install", side_effect=services.InstallUnconfirmed()) as send, \
+                patch.object(services, "installed_apps", return_value=[app]), \
+                patch.object(install, "installed", return_value=[]), patch.object(install, "save_installed") as save:
+            for absent, build in ((False, "5"), (True, "4"), (True, "5")):
+                confirm = (lambda: services.installed_apps(None)) if absent else None
+                app["CFBundleVersion"] = build
+                if absent and build == "5":
+                    install.install_signed(None, os.path.join(helpers.scratch("lost-reply"), "test.ipa"), entry, Mock(), confirm)
+                else:
+                    with self.assertRaises(services.InstallUnconfirmed):
+                        install.install_signed(None, os.path.join(helpers.scratch("lost-reply"), "test.ipa"), entry, Mock(), confirm)
+            save.assert_called_once_with([entry])
+            self.assertEqual(send.call_count, 3)
+
+    def test_geode_starts_game_in_attached_process(self):
+        from unittest.mock import Mock, patch
+        own = Mock()
+        with patch.object(jit, "launch", return_value=42) as launch, patch.object(jit, "Gdb") as gdb:
+            for response in ("", "W00", "OK", "E01"):
+                gdb.return_value.command.side_effect = ["OK", response]
+                with self.assertRaises(jit.JitError):
+                    jit.enable(None, lambda: own, "com.geode.launcher.team", "Geode", Mock(), jit.GEODE_JS)
+                launch.assert_called_with(own, "com.geode.launcher.team", True,
+                                          ("-selected", "com.robtop.geometryjump.app", "-selectedContainer", "GeometryDash"))
+            self.assertEqual(own.close.call_count, 4)
+            gdb.return_value.command.side_effect = ["OK", "T05thread:1;"]
+            with patch.object(jit.threading, "Thread") as thread, patch.object(jit, "_serving", []):
+                jit.enable(None, lambda: own, "com.geode.launcher.team", "Geode", Mock(), jit.GEODE_JS)
+                thread.return_value.start.assert_called_once()
+                gdb.return_value.command.assert_called_with("vAttach;2a")
+                self.assertEqual(own.close.call_count, 4)
+
+    def test_progress_is_measured_and_never_rewinds(self):
+        from unittest.mock import patch
+        events = []
+        def upload(remote, stream, total, callback):
+            callback(total // 2, total)
+            callback(total, total)
+        with patch.object(services.Afc, "open") as afc, patch.object(services.ServiceConn, "open") as conn:
+            afc.return_value.write_file.side_effect = upload
+            conn.return_value.recv.side_effect = [
+                {"PercentComplete": 0}, {"Status": "ExtractingPackage", "PercentComplete": 24},
+                {"Status": "VerifyingApplication"}, {"PercentComplete": 2}, {"PercentComplete": "unknown"},
+                {"Status": "InstallingApplication", "PercentComplete": 55}, {"PercentComplete": 55},
+                {"Status": "RegisteringApplication", "PercentComplete": 89}, {"PercentComplete": 100},
+                {"Status": "Complete"}]
+            services.install(None, __file__, lambda *args: events.append(args))
+        self.assertEqual(events[0][0], "Sending")
+        self.assertEqual(events[1:], [("Preparing", None), ("Installing", None), ("Extracting", 24),
+                                      ("Verifying", 24), ("Installing", 55), ("Registering", 89),
+                                      ("Finishing", None)])
+
+    def test_reset_after_upload(self):
+        from unittest.mock import patch
+        from baristore.device.tcp import TcpError
+        with patch.object(services.Afc, "open"), patch.object(services.ServiceConn, "open") as conn:
+            service = conn.return_value
+            service.recv.side_effect = TcpError("the device reset the connection")
+            progress = []
+            with self.assertRaisesRegex(services.ServiceError, "confirm"):
+                services.install(None, __file__, lambda *args: progress.append(args))
+            service.send.assert_called_once()
+            self.assertEqual(progress, [("Installing", None)])
+
+
 if __name__ == "__main__":
     unittest.main()

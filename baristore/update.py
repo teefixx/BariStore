@@ -6,7 +6,6 @@ starts again into it at the same address (main.py), as Open Minis's
 supervisor did."""
 
 import io
-import json
 import os
 import re
 import shutil
@@ -93,43 +92,42 @@ def download_and_replace(step):
             got = version_in(f.read())
         if got != version:
             raise RuntimeError("the download is version %s, not %s" % (got, version))
-        # Compiled in memory: no file is written. It was compiled into a
-        # TemporaryDirectory, whose clean-up is shutil.rmtree, which hung the
-        # running store as Clear cache had (owner, alpha.4 and alpha.5: the
-        # page's update stopped the store; `baristore update`, alone, did not).
-        # The page's languages too: a catalog that does not read would leave the page in English.
-        for root, _, names in os.walk(os.path.join(new, "baristore")):
-            for name in names:
-                path = os.path.join(root, name)
-                if name.endswith(".py"):
-                    with open(path, "rb") as f:
-                        compile(f.read(), path, "exec", dont_inherit=True)
-                elif name.endswith(".json"):
-                    with open(path, "rb") as f:
-                        json.load(f)
+        from .validate import check
+        check(os.path.join(new, "baristore"))
         log("update: %s checked" % version)
     except (RuntimeError, OSError, ValueError, SyntaxError, tarfile.TarError) as e:
         state.remove_tree(new)
         log("update: the new build is not usable: %s" % e)
         raise RuntimeError("The new build cannot be used, so nothing was changed.") from e
     old = app_dir() + ".old"
+    command = os.path.join(os.path.dirname(state.home()), "bin", "baristore")
+    staged = command + ".new"
+    replace_command = os.path.isfile(command)
     state.remove_tree(old)
-    os.rename(app_dir(), old)
     try:
-        os.rename(new, app_dir())
+        if replace_command:
+            shutil.copyfile(os.path.join(new, "baristore", "command.py"), staged)
+            os.chmod(staged, 0o755)
+        os.rename(app_dir(), old)
+        try:
+            os.rename(new, app_dir())
+            if replace_command:
+                os.replace(staged, command)
+        except OSError:
+            if os.path.exists(app_dir()):
+                os.rename(app_dir(), new)
+            os.rename(old, app_dir())
+            raise
     except OSError as e:
-        os.rename(old, app_dir())       # never half a build: the old one stays
         state.remove_tree(new)
+        if replace_command:
+            try:
+                os.remove(staged)
+            except OSError:
+                pass
         log("update: the new build could not be put in place: %s" % e)
         raise RuntimeError("The new build cannot be used, so nothing was changed.") from e
     state.remove_tree(old)
-    # The command in ~/Documents/bin, as install.sh puts it there.
-    command = os.path.join(os.path.dirname(state.home()), "bin", "baristore")
-    if os.path.isfile(command):
-        try:
-            shutil.copyfile(os.path.join(app_dir(), "baristore", "command.py"), command)
-        except OSError as e:
-            log("update: %s not replaced: %s" % (command, e))
     log("update: %s installed in place of %s" % (version, VERSION))
     return version
 

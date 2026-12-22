@@ -17,7 +17,10 @@ async function poll() {
     // BariStore answers only `rev` while nothing changed since.
     const s = await api("/api/state?rev=" + rev + (document.hidden ? "&hidden" : ""));
     if (failures) { failures = 0; stopped(false); }
-    if (!s.setup) return;
+    if (!s.setup) {
+      if (S && C.rev !== S.catalog_rev && !catalogAsk && !catalogRetry) loadCatalog();
+      return;
+    }
     // A restarted server (after an update, or BariStore opened again after it quit): start the page over.
     if (boot && s.boot !== boot) { dropKept(); location.reload(); return; }
     boot = s.boot;
@@ -25,11 +28,12 @@ async function poll() {
     if (closed) return;
     rev = s.rev;
     for (const [k, v] of Object.entries(pendingSettings)) {
-      if (JSON.stringify(s.settings?.[k]) === JSON.stringify(v)) delete pendingSettings[k]; else if (s.settings) s.settings[k] = v;
+      if (s.settings) s.settings[k] = v;
     }
     const wasSetup = S && needsSetup(), before = S;
     S = s;
-    if (C.rev !== s.catalog_rev && !catalogAsk) loadCatalog();
+    if (s.modules_rev && s.modules_rev !== mods.rev) await moduleCall("model", {}, false);
+    if (C.rev !== s.catalog_rev && !catalogAsk && !catalogRetry) loadCatalog();
     if (s.app_name) APP = s.app_name;
     const want = wantedLanguage();
     if (want !== LANG_CODE) await useLanguage(want);
@@ -61,7 +65,7 @@ function stopped(on) {
   el.innerHTML = `<div class="hud wide">${long ? `<span class="glyph">${ic("warn")}</span>`
       : taskRing({ progress: null }, 76, `<span class="glyph">${ic(updated ? "update" : "refresh")}</span>`)}
     <b>${long ? t("BariStore stopped") : updated ? t("Updated to {0}", esc(updated)) : t("Reconnecting…")}</b>
-    <div class="msg">${long ? startAgain() : updated ? t("Starting the new build.") : t("One moment.")}</div>
+    <div class="msg">${long ? startAgain() : updated ? t("Starting the new build.") : ""}</div>
     ${long ? `<div class="acts"><button class="btn" onclick="tryAgain()">${t("Try again")}</button></div>` : ""}</div>`;
 }
 /** The page keeps asking while BariStore does not answer (a new run answers at the same address): Try again only
@@ -73,14 +77,28 @@ function tryAgain() {
 }
 /** The catalog, asked again whenever BariStore's changed (`catalog_rev`: a refresh, a source added, turned off,
  *  moved, an import); one ask at a time. */
-let catalogAsk = null;
+let catalogAsk = null, catalogRetry = 0, catalogFailures = 0;
 function loadCatalog() {
-  if (!catalogAsk) {
-    catalogAsk = (async () => {
-      try { C = await api("/api/catalog", 15000); } catch (e) { return; } finally { catalogAsk = null; }
-      if (booted) render();
-    })();
-  }
+  if (catalogAsk) return catalogAsk;
+  clearTimeout(catalogRetry);
+  catalogRetry = 0;
+  catalogAsk = (async () => {
+    try {
+      const next = await api("/api/catalog", 15000);
+      if (!Array.isArray(next.apps) || !Array.isArray(next.sources)) throw new Error("catalog");
+      if (S && next.rev < S.catalog_rev) throw new Error("old catalog");
+      C = next;
+      catalogFailures = 0;
+      translations.clear();
+    } catch (e) {
+      catalogFailures++;
+      if (!closed) catalogRetry = setTimeout(() => {
+        catalogRetry = 0;
+        if (!closed && C.rev !== S?.catalog_rev) loadCatalog();
+      }, Math.min(15000, 500 * 2 ** Math.min(5, catalogFailures - 1)));
+    } finally { catalogAsk = null; }
+    if (booted) render();
+  })();
   return catalogAsk;
 }
 /** The bridge hides a-Shell's navigator bar again when SwiftUI showed it (the page's size changed with it). */
@@ -95,11 +113,23 @@ function bridgeAgain() {
 /** The last state, catalog and language, kept for the session as the page goes hidden or away: a-Shell loads
  *  the page again each time it comes back in front, and the screen is drawn as it was at once, from them, then
  *  brought up to date (M6). A catalog too big to keep is loaded instead. */
+let savedCatalog = null, oversizedCatalog = null, lastSaved = null;
 function keepLast() {
   if (!S || closed) return;
-  const last = (c) => JSON.stringify({ S, C: c, lang: [LANG_CODE, LANG] });
-  try { sessionStorage.setItem("last", last(C)); }
-  catch (e) { try { sessionStorage.setItem("last", last(null)); } catch (e2) {} }
+  // Only navigation data. Never serialize one-time codes, export data, passwords or pending links.
+  const safe = { ...S, lc_links: [], task: null, question: null, link: null, pairing_code: "", pairing_waiting: false, added: null };
+  const base = JSON.stringify({ S: safe, lang: [LANG_CODE, LANG] });
+  if (lastSaved === base && savedCatalog === C) return;
+  try {
+    const last = JSON.parse(base);
+    if (oversizedCatalog !== C) {
+      try { sessionStorage.setItem("last", JSON.stringify({ ...last, C })); }
+      catch (e) { oversizedCatalog = C; }
+    }
+    if (oversizedCatalog === C) sessionStorage.setItem("last", base);
+    savedCatalog = C;
+    lastSaved = base;
+  } catch (e) { try { sessionStorage.removeItem("last"); } catch (e) {} }
 }
 function readLast() {
   try {
@@ -134,7 +164,19 @@ function readLast() {
   await fresh;
   check();
   act("front");
-  setInterval(() => { if (S || failures || closed) poll(); }, 900);
+  // Keep the elapsed time moving even when iOS sends no new percentage.
+  function tick() {
+    const active = S?.task && !S.task.done && !closed;
+    if (active && S.task.started_ms) {
+      const timer = $("#ovl .elapsed [role=timer]");
+      const elapsed = elapsedTime(S.task.started_ms);
+      if (timer && timer.textContent !== elapsed) timer.textContent = elapsed;
+    }
+    if (S || failures || closed) poll();
+    setTimeout(tick, active && !document.hidden && !S.task.wait && !failures ? 300 : 900);
+  }
+  setTimeout(tick, 300);
+  setInterval(refreshTimes, 60000);
   // Hidden: another app came in front (BariStore knows then that LiveContainer or Shortcuts opened). Left: for
   // a-Shell's terminal or a reload. From the exit screen: BariStore quits if a-Shell's terminal took its place
   // (a-Shell's own swipe at the edge; web.py, quit_if_left).
@@ -144,6 +186,7 @@ function readLast() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { saveNav(); keepLast(); hidden(); return; }
     poll();
+    refreshTimes();
     act("front");
   });
   addEventListener("pagehide", () => { saveNav(); keepLast(); hidden(true); });

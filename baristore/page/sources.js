@@ -15,12 +15,11 @@ function srcIcon(s) {
 function srcRow(s, grip) {
   const acts = s.off ? [["del", "Remove"]] : [["off", "Disable"], ["del", "Remove"]];
   return `<div class="swipe${openSwipe === s.url ? " open" : ""}" data-key="src:${esc(s.url)}" data-url="${esc(s.url)}" style="--aw:${acts.length * 88}px">
-    <div class="rowacts">${acts.map(([k, label]) => `<button class="${k}" tabindex="-1" onclick="srcAct('${k}', this)"><span>${t(label)}</span></button>`).join("")}</div>
-    <div class="li tap" role="button" tabindex="0" onclick="push({kind:'source',url:this.parentNode.dataset.url})"
-      onkeydown="if(event.key==='Enter')this.click()">${grip ? `<span class="grip" aria-label="${t("Move")}" onpointerdown="gripDown(event)" onclick="event.stopPropagation()">${ic("grip")}</span>` : ""}
-      ${srcIcon(s)}<div class="grow"><div class="ell" dir="auto">${esc(s.name)}</div>
-      <div class="ell muted small">${esc(srcHost(s.url))}</div>${s.error && !offlineNow() ? `<div class="note">${esc(tr(s.error))}</div>` : ""}</div>
-      ${s.off ? `<button class="get" onclick="event.stopPropagation(); srcOn(this.closest('.swipe').dataset.url)" aria-label="${t("Enable")}">${ic("plus")}</button>` : chev()}</div></div>`;
+    <div class="rowacts">${acts.map(([k, label]) => `<button class="${k}" tabindex="-1" aria-label="${t(label)}" onclick="srcAct('${k}', this)"><span>${t(label)}</span></button>`).join("")}</div>
+    <div class="li tap">${grip ? `<span class="grip" aria-label="${t("Move")}" onpointerdown="gripDown(event)" onclick="event.stopPropagation()">${ic("grip")}</span>` : ""}
+      <button class="rowopen" onclick="push({kind:'source',url:this.closest('.swipe').dataset.url})">${srcIcon(s)}<div class="grow"><div class="ell" dir="auto">${esc(s.name)}</div>
+      <div class="ell muted small">${esc(srcHost(s.url).split("/")[0])}</div>${s.error && !offlineNow() ? `<div class="note ell">${esc(tr(s.error))}</div>` : ""}</div>
+      ${s.off ? "" : chev()}</button>${s.off ? `<button class="get" onclick="event.stopPropagation(); srcOn(this.closest('.swipe').dataset.url)" aria-label="${t("Enable")}">${ic("plus")}</button>` : ""}</div></div>`;
 }
 function srcList(p) {
   const q = (p.q || "").trim().toLowerCase();
@@ -28,16 +27,17 @@ function srcList(p) {
   const onShown = on.filter((s) => srcHit(s, q)), offShown = off.filter((s) => srcHit(s, q));
   const grip = !q && on.length > 1;
   const suggested = (C.suggested || []).filter((s) => srcHit(s, q)).map((s) => `<div class="li" data-key="sug:${esc(s.url)}">${sq("plus", COLOURS.green)}<div class="grow"><div class="ell" dir="auto">${esc(s.name)}</div>
-      <div class="ell muted small">${esc(srcHost(s.url))}</div></div>
+      <div class="ell muted small">${esc(srcHost(s.url).split("/")[0])}</div></div>
       <button class="get${p.adding === s.url ? " loading" : ""}" data-url="${esc(s.url)}" ${p.adding ? "disabled" : ""} onclick="addSource(this.dataset.url)">${p.adding === s.url ? "" : t("Add")}</button></div>`).join("");
   return `${offlineNow() ? `<div class="notice" style="margin-top:14px">${offlineText()}</div>` : ""}${lab(t("Your sources") + (on.length ? " · " + on.length : ""))}<div class="card ics${grip ? " grips" : ""}" id="srcon">${onShown.map((s) => srcRow(s, grip)).join("")
       || `<div class="empty">${q ? t("No sources match.") : t("No sources.")}</div>`}</div>
+    ${moduleSourceRows(q)}
     ${offShown.length ? `${lab(t("Disabled sources") + " · " + off.length)}<div class="card ics">${offShown.map((s) => srcRow(s, false)).join("")}</div>
       ${foot(t("A disabled source stays here: it is not read and its apps are not shown. + enables it again."))}` : ""}
     ${suggested ? `${lab(t("Suggested"))}<div class="card ics">${suggested}</div>` : ""}`;
 }
-VIEWS.sources = (p) => pageHtml(t("Sources"), `<p class="foot" style="padding-top:0">${t("AltSources (AltStore and SideStore format) whose apps appear in Featured. Tap one to see its apps.")}</p>
-    ${C.sources.length > 1 ? `<label class="searchbox">${ic("search")}<input type="search" autocomplete="off" autocorrect="off" spellcheck="false"
+VIEWS.sources = (p) => pageHtml(t("Sources"), `
+    ${C.sources.length + activeModules("featured").length > 1 ? `<label class="searchbox">${ic("search")}<input type="search" autocomplete="off" autocorrect="off" spellcheck="false"
       placeholder="${t("Search sources")}" value="${esc(p.q || "")}" oninput="cur().q = this.value; morph($('#srclist'), srcList(cur()))"></label>` : ""}
     <div class="duo"><button class="btn sec" onclick="push({kind:'srcimport'})">${ic("import")}<span>${t("Import")}</span></button>
       <button class="btn sec" onclick="exportSources()" ${C.sources.length ? "" : "disabled"}>${ic("share")}<span>${t("Export")}</span></button></div>
@@ -58,18 +58,34 @@ function sourceRows(p) {
       sub: [a.versions[i].version, a.developer].filter(Boolean).join(" · ") }))}</div>`
     : `<div class="empty">${S.refreshing ? t("Loading sources…") : p.q ? t("No apps match.") : t("No apps.")}</div>`;
 }
+async function moveSource(delta) {
+  const urls = C.sources.map((s) => s.url);
+  const from = urls.indexOf(cur().url);
+  const active = C.sources.filter((s) => !s.off).map((s) => s.url);
+  const to = urls.indexOf(active[active.indexOf(cur().url) + delta]);
+  if (from < 0 || to < 0) return;
+  [urls[from], urls[to]] = [urls[to], urls[from]];
+  if ((await actShown("sources_order", { urls })).ok) await loadCatalog();
+}
 VIEWS.source = (p) => {
   const s = C.sources.find((x) => x.url === p.url);
   if (!s) return pageHtml(t("Sources"), `<div class="empty">${t("This source is no longer in your list.")}</div>`);
   const count = sourceApps(p.url).length;
   const turn = `<button class="li tap" data-url="${esc(s.url)}" onclick="${s.off ? "srcOn" : "srcOff"}(this.dataset.url)"><span class="grow t center">${s.off ? t("Enable") : t("Disable")}</span></button>`;
-  return pageHtml(s.name, `<div class="foot ell" style="padding-top:0">${esc(s.url)}</div>
-    ${s.error ? `<div class="notice">${offlineNow() ? offlineText() : esc(tr(s.error))}</div>` : ""}
+  const active = C.sources.filter((x) => !x.off), i = active.indexOf(s);
+  return pageHtml(s.name, `<div class="foot address" dir="ltr">${esc(s.url)}</div>
+    ${s.error && !s.off ? `<div class="notice">${esc(tr(s.error))}
+      ${s.cached_at ? `<div>${t("Last saved")} · ${esc(new Date(s.cached_at * 1000).toLocaleString())}</div>` : ""}
+      <button class="textbtn" onclick="actShown('catalog_refresh')" ${S.refreshing ? "disabled" : ""}>${t("Try again")}</button></div>` : ""}
+    <div class="card source-actions">${turn}${i >= 0 && active.length > 1 ? `
+      <button aria-label="${t("Move up")}" onclick="moveSource(-1)" ${i ? "" : "disabled"}>↑</button>
+      <span class="small muted">${i + 1}/${active.length}</span>
+      <button aria-label="${t("Move down")}" onclick="moveSource(1)" ${i + 1 < active.length ? "" : "disabled"}>↓</button>` : ""}</div>
     ${s.off ? `<div class="empty">${t("This source is disabled: it is not read and its apps are not shown.")}</div>` : `
     ${count > 8 ? `<label class="searchbox" style="margin-top:12px">${ic("search")}<input type="search" autocomplete="off" autocorrect="off" spellcheck="false"
       placeholder="${t("Search apps")}" value="${esc(p.q || "")}" oninput="const q = cur(); q.q = this.value; q.shown = BATCH; morph($('#srcapps'), sourceRows(q))"></label>` : ""}
     ${lab(plural(count, "app"))}<div id="srcapps">${sourceRows(p)}</div>`}
-    <div class="card" style="margin-top:22px">${turn}<button class="li tap danger" data-url="${esc(s.url)}" data-name="${esc(s.name)}"
+    <div class="card" style="margin-top:22px"><button class="li tap danger" data-url="${esc(s.url)}" data-name="${esc(s.name)}"
       onclick="removeSource(this.dataset.url, this.dataset.name)"><span class="grow t center">${t("Remove source")}</span></button></div>`);
 };
 /** Added once BariStore has read it (one that does not answer, or is no AltSource, is not: M2, E9). */
@@ -102,9 +118,10 @@ function removeSource(url, name) {
 async function srcTurn(url, off) {
   closeSwipe();
   const s = C.sources.find((x) => x.url === url);
+  const before = s?.off;
   if (s) { s.off = off; render(); }
   const r = await act("source_off", { url, off });
-  if (!r.ok) toast(r.message, true);
+  if (!r.ok) { if (s) s.off = before; render(); toast(r.message, true); }
   await loadCatalog();
 }
 const srcOff = (url) => srcTurn(url, true);
@@ -116,8 +133,12 @@ function srcAct(kind, button) {
   else removeSource(s.url, s.name);
 }
 /** Every source's address, a line each (those turned off too): the share sheet, else copied. */
-async function exportSources() {
+function exportSources() {
   const text = C.sources.map((s) => s.url).join("\n") + "\n";
+  ask({ title: t("Export"), ok: t("Export"), html: `<pre class="preview" dir="ltr">${esc(text)}</pre>`,
+    run: () => shareSources(text) });
+}
+async function shareSources(text) {
   if (navigator.share) {
     try { await navigator.share({ text }); return; } catch (e) { if (e.name === "AbortError") return; }
   }
@@ -155,7 +176,7 @@ const IMPORT_MOST = 500;
 function sourcesIn(text) {
   const found = [], invalid = [];
   const take = (u) => {
-    u = String(u).trim().replace(/[).\]]+$/, "");
+    u = String(u).trim();
     let ok = false;
     try { const x = new URL(u); ok = x.protocol === "https:" && x.hostname.includes(".") && !/\s/.test(u); } catch (e) {}
     (ok ? found : invalid).push(u);
@@ -173,8 +194,15 @@ function sourcesIn(text) {
     for (const line of text.split(/\r?\n/)) {
       const l = line.trim();
       if (!l || l.startsWith("#")) continue;
-      const urls = l.match(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>,;]+/gi);
-      if (urls) urls.forEach(take); else invalid.push(l);
+      if (/^https?:\/\/[^\s"<>]+$/i.test(l) && !/[,;]https?:\/\//i.test(l)) { take(l); continue; }
+      const urls = [...l.matchAll(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi)];
+      if (!urls.length) invalid.push(l);
+      for (const m of urls) {
+        const end = { "(": ")", "[": "]" }[l[m.index - 1]];
+        let url = m[0];
+        if (end && url.endsWith(end)) url = url.slice(0, -1);
+        url.split(/[,;](?=https?:\/\/)/i).forEach(take);
+      }
     }
   }
   const have = new Set(C.sources.flatMap((s) => [s.url, ...(s.also || [])].map(srcAddress)));
@@ -192,6 +220,7 @@ function importSummary(p) {
   const much = got.fresh.length > IMPORT_MOST;
   return `<div class="foot" id="impsum">${t("New: {0} · Already there: {1} · Invalid: {2}", got.fresh.length, got.already.length, got.invalid.length)}
       ${much ? `<div class="bad">${t("Up to {0} sources can be imported at a time.", IMPORT_MOST)}</div>` : ""}</div>
+    ${got.fresh.length && !much ? `<pre class="preview" dir="ltr">${esc(got.fresh.join("\n"))}</pre>` : ""}
     <div class="btns"><button class="btn" id="impgo" ${!got.fresh.length || much || busyTask() ? "disabled" : ""} onclick="importSources()">${got.fresh.length > 1 ? t("Add {0}", plural(got.fresh.length, "source")) : t("Add")}</button></div>`;
 }
 const busyTask = () => !!S.task && !S.task.done;

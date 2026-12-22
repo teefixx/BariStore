@@ -259,6 +259,19 @@ class Catalogs(unittest.TestCase):
 
 class Answers(unittest.TestCase):
     """A command's one line in the page's language (texts.py), as a Shortcut shows it."""
+    def test_english_overrides_the_device(self):
+        import sys
+        from unittest.mock import patch
+        sys.path.insert(0, ROOT)
+        from baristore import app, texts
+        with patch.object(texts.state, "settings", return_value={"language": "en"}), \
+                patch.object(texts.ashell, "languages", return_value=["ru"]), \
+                patch.object(app.install, "installed", return_value=[]):
+            report = app.Report()
+            report.ok = ["a", "b"]
+            self.assertEqual(report.line(), "2 apps refreshed.")
+            self.assertEqual(texts.language_of(["en-US", "ja"]), "en")
+
     def test_in_the_page_language(self):
         import sys
         sys.path.insert(0, ROOT)

@@ -53,21 +53,32 @@ if [ "$ok" = 1 ]; then
   [ -n "$SRC" ] || { echo "The download holds no BariStore."; ok=0; }
 fi
 if [ "$ok" = 1 ]; then
-  rm -rf "$APP.old"
-  [ -d "$APP" ] && mv "$APP" "$APP.old"
-  mkdir -p "$APP" && mv "$SRC" "$APP/baristore" && cp "$APP/baristore/command.py" "$DOCS/bin/baristore" && chmod 755 "$DOCS/bin/baristore" || ok=0
-  if [ "$ok" = 1 ]; then
+  python3 "$SRC/validate.py" || { echo "The download is incomplete."; ok=0; }
+fi
+CMD="$DOCS/bin/baristore"
+if [ "$ok" = 1 ]; then
+  if [ ! -d "$APP" ] && [ -d "$APP.old" ]; then mv "$APP.old" "$APP" || ok=0; fi
+fi
+if [ "$ok" = 1 ]; then
+  cp "$SRC/command.py" "$WORK/command" && chmod 755 "$WORK/command" && rm -rf "$APP.old" || ok=0
+  if [ "$ok" = 1 ] && [ -d "$APP" ]; then mv "$APP" "$APP.old" || ok=0; fi
+fi
+if [ "$ok" = 1 ]; then
+  if mkdir -p "$APP" && mv "$SRC" "$APP/baristore" && mv "$WORK/command" "$CMD.new" &&
+     python3 "$CMD.new" --version && mv "$CMD.new" "$CMD"; then
     rm -rf "$APP.old"
   else
+    ok=0
+    rm -f "$CMD.new"
     echo "Could not put BariStore in place."
-    [ -d "$APP.old" ] && rm -rf "$APP" && mv "$APP.old" "$APP"
+    rm -rf "$APP"
+    if [ -d "$APP.old" ]; then mv "$APP.old" "$APP"; fi
   fi
 fi
 rm -rf "$WORK"
 if [ "$ok" = 1 ]; then
   # The pairing tool this branch held before (its pairing is taken over by BariStore at its first start).
   rm -rf "$DOCS/BariStore/pair.py" "$DOCS/BariStore/page.html" "$DOCS/BariStore/pairing"
-  python3 "$DOCS/bin/baristore" --version
   # The last words stand out: bold, a reverse-video command (dash's own printf; lines of 34 columns at most).
   printf '\n\033[1;32m✓ BariStore is installed.\033[0m\n\n'
   printf '\033[1mType \033[7m baristore \033[27m and press Return\033[0m\n'

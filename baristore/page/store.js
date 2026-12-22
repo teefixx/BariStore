@@ -6,17 +6,16 @@ const CATEGORIES = [["games", "Games", "game", "#2E5BE0"], ["entertainment", "En
   ["social", "Social", "chat", "#0A84FF"], ["lifestyle", "Lifestyle", "heart", "#E84A5F"], ["other", "Other", "sparkle", "#8E8E93"]];
 function categoryOf(a) { const c = (a.category || "").toLowerCase(); return CATEGORIES.some(([k]) => k === c) ? c : "other"; }
 function categoryName(c) { return c === "all" ? t("All apps") : t(CATEGORIES.find(([k]) => k === c)?.[1] || "Other"); }
-const appOf = (key) => C.apps.find((a) => a.key === key);
+const appOf = (key) => catalogApps().find((a) => a.key === key);
 function matches(a, q) {
   q = (q || "").trim().toLowerCase();
   return !q || [a.name, a.developer, a.subtitle, a.bundle_id, ...a.versions.map((v) => v.app_name)]
     .some((x) => (x || "").toLowerCase().includes(q));
 }
 /** BariStore's installs of a store app: from its own catalog entry, or added by hand with its identifier. */
-function copiesOf(a) {
-  return (S.installed || []).filter((i) => i.store_key ? i.store_key === a.key : i.original_id === a.bundle_id);
-}
-function isInstalled(a) { return copiesOf(a).length > 0; }
+function copyOf(i, a) { if(a.module)return !!a.bundle_id && (i.ipa_id||i.original_id)===a.bundle_id; return i.store_key ? i.store_key === a.key : i.original_id === a.bundle_id; }
+function copiesOf(a) { return (S.installed || []).filter((i) => copyOf(i, a)); }
+function isInstalled(a) { return (S.installed || []).some((i) => copyOf(i, a)); }
 /** One line about the app: its subtitle, else its description's first sentence. */
 function shortText(a) {
   if (a.subtitle) return tr(a.subtitle);
@@ -26,22 +25,28 @@ function shortText(a) {
 }
 /** Screenshots come shrunk from BariStore (full-size ones would fill the page's memory). */
 function shotUrl(u, size) { return "icon?s=" + size + "&u=" + encodeURIComponent(u); }
-/** An app in a list: its icon, name and one line; the whole row opens its page (GET too, as the App Store's). */
+function appMark(a) {
+  return isInstalled(a) ? `<span class="good" role="img" aria-label="${t("Installed")}">${ic("check")}</span>` : chev();
+}
+/** The whole row opens the app's page. */
 function lockup(a, { i = "", name = "", sub = "" } = {}) {
-  return `<div class="lock" role="button" data-key="${esc(a.key)}" data-i="${i}"
+  return `<button class="lock" data-key="${esc(a.key)}" data-i="${i}"
     onclick="openApp(this.dataset.key, this.dataset.i)">${iconHtml(a)}
-    <div class="grow"><div class="nm ell" dir="auto">${esc(name || a.name)}</div><div class="ds ell" dir="auto">${esc(sub || shortText(a) || a.developer || "")}</div></div>
-    <span class="get">${isInstalled(a) ? t("VIEW") : t("GET")}</span></div>`;
+    <div class="grow"><div class="nm ell" dir="auto">${esc(name || a.name)}</div><div class="ds ell" dir="auto">${esc(a.module?t("Module")+" · "+moduleById(a.module).manifest.name:sub || shortText(a) || a.developer || "")}</div></div>
+    ${appMark(a)}</button>`;
 }
 /** A list shows a batch at a time: the next one when its end comes near (scrolling). */
 const BATCH = 30;
 const moreObserver = new IntersectionObserver((entries) => {
   for (const e of entries) {
     if (!e.isIntersecting || !e.target.isConnected) continue;
+    if (!topLayer()?.contains(e.target)) continue;
     moreObserver.unobserve(e.target);
     const p = cur();
     p.shown = (p.shown || BATCH) + BATCH;
-    render();
+    if (p.kind === "search") morph($("#results"), searchResults(p));
+    else if (p.kind === "source" && $("#srcapps")) morph($("#srcapps"), sourceRows(p));
+    else render();
   }
 }, { rootMargin: "600px 0px" });
 function batched(list, p, row) {
@@ -54,7 +59,7 @@ function tintOf(a) {
   return /^[0-9a-f]{6}$/i.test(h) ? "#" + h : "#2450C8";
 }
 /** Apps not installed (owner, 1.1.0: installed ones live in My Apps); a search finds those too. */
-const notInstalled = () => C.apps.filter((a) => !isInstalled(a));
+const notInstalled = () => catalogApps().filter((a) => !isInstalled(a));
 const newest = (a) => a.versions.reduce((d, v) => String(v.date || "") > d ? String(v.date || "") : d, "");
 VIEWS.home_featured = () => {
   const apps = notInstalled();
@@ -64,16 +69,20 @@ VIEWS.home_featured = () => {
     <button class="circ" onclick="push({kind:'search'})" aria-label="${t("Search")}">${ic("search")}</button>
     <button class="circ" onclick="push({kind:'news'})" aria-label="${t("News")}">${ic("news")}${unseenNews() ? '<span class="cdot"></span>' : ""}</button>
     <button class="circ" onclick="push({kind:'addipa'})" aria-label="${t("Add IPA")}">${ic("ipa")}</button></div>`;
-  if (!C.apps.length) {
+  if (!catalogApps().length) {
+    const failed = catalogFailures || offlineNow() || C.sources.some((s) => !s.off && s.error);
+    if (failed && !S.refreshing) return head + `<div class="empty" style="padding-top:18vh">${t("Could not load sources.")}
+      <div class="btns"><button class="btn" onclick="${catalogFailures ? "loadCatalog()" : "actShown('catalog_refresh')"}">${t("Try again")}</button>
+      <button class="btn sec" onclick="push({kind:'sources'})">${t("Sources")}</button></div></div>`;
     return head + `<div class="empty" style="padding-top:18vh">${S.refreshing ? `<div style="position:relative;height:40px"><span class="spin"></span></div>${t("Loading sources…")}`
       : `${t("No apps.")}<div class="btns"><button class="btn sec" onclick="push({kind:'sources'})">${t("Sources")}</button></div>`}</div>`;
   }
   const carousel = !hero.length ? "" : `<div class="carousel" onscroll="heroDots(this)">${hero.map((a) => {
     const c = tintOf(a);
-    return `<div class="hero" role="button" data-key="${esc(a.key)}" onclick="openApp(this.dataset.key)"
+    return `<button class="hero" data-key="${esc(a.key)}" onclick="openApp(this.dataset.key)"
       style="background:linear-gradient(140deg, color-mix(in srgb, ${c} 88%, #000) 0%, color-mix(in srgb, ${c} 48%, #000) 100%)">
       ${iconHtml(a, "glyph")}<div class="eyebrow">${t("Recommended")}</div><h3 dir="auto">${esc(a.name)}</h3><p dir="auto">${esc(shortText(a))}</p>
-      <div class="bot">${iconHtml(a, "i44")}<div class="grow"></div><span class="get">${t("GET")}</span></div></div>`;
+      <div class="bot">${iconHtml(a, "i44")}<div class="grow"></div>${chev()}</div></button>`;
   }).join("")}</div>${hero.length > 1 ? `<div class="dots">${hero.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</div>` : ""}`;
   const shelves = CATEGORIES.map(([k]) => {
     const list = apps.filter((a) => categoryOf(a) === k).sort((x, y) => newest(y).localeCompare(newest(x)) || x.name.localeCompare(y.name));
@@ -86,7 +95,7 @@ VIEWS.home_featured = () => {
   // The errors of the fetch that ended, not while a new one runs; no source's address found: one warning (issue 60).
   const errors = S.refreshing ? [] : C.sources.filter((s) => s.error);
   return head + carousel + shelves
-    + `<div class="card ics" style="margin-top:26px">${navRow("push({kind:'category',cat:'all'})", sq("grid", COLOURS.brand), t("All apps"), apps.length)}</div>
+    + `<div class="card ics" style="margin-top:26px">${navRow("push({kind:'category',cat:'all'})", sq("grid", COLOURS.brand), t("All apps"), catalogApps().length)}</div>
     ${S.refreshing ? foot(t("updating…")) : ""}
     ${errors.length ? `<div class="notice">${offlineNow() ? offlineText() : errors.map((s) => `${esc(s.name)}: ${esc(tr(s.error))}`).join("<br>")}</div>` : ""}`;
 };
@@ -99,18 +108,34 @@ function heroDots(el) {
   [...dots.children].forEach((d, i) => d.classList.toggle("on", i === at));
 }
 /** A category, or every app: all of it, by name, a batch at a time. */
+function statusFilter(p) {
+  return `<div class="chiprow">${[t("All"), t("Not installed"), t("Installed")].map((title, i) => {
+    const active = (p.filter || 0) === i;
+    return `<button class="${active ? "on" : ""}" aria-pressed="${active}" onclick="setStatusFilter(${i})">${title}</button>`;
+  }).join("")}</div>`;
+}
+function setStatusFilter(filter) {
+  const p = cur();
+  if ((p.filter || 0) === filter) return;
+  p.filter = filter;
+  p.shown = BATCH;
+  if (p.kind === "search") morph($("#results"), searchResults(p));
+  else render();
+  revealSection($(".chiprow"));
+}
+const filteredApps = (p) => p.filter ? catalogApps().filter((a) => isInstalled(a) === (p.filter === 2)) : catalogApps();
 VIEWS.category = (p) => {
-  const list = notInstalled().filter((a) => p.cat === "all" || categoryOf(a) === p.cat).sort((a, b) => a.name.localeCompare(b.name));
-  return pageHtml(categoryName(p.cat), `<div class="foot" style="padding-top:0">${plural(list.length, "app")}</div>
+  const list = filteredApps(p).filter((a) => p.cat === "all" || categoryOf(a) === p.cat).sort((a, b) => a.name.localeCompare(b.name));
+  return pageHtml(categoryName(p.cat), `${statusFilter(p)}<div class="foot" style="padding-top:0">${plural(list.length, "app")}</div>
     <div class="card" style="margin-top:12px">${list.length ? batched(list, p, (a) => lockup(a)) : `<div class="empty">${t("No apps.")}</div>`}</div>`);
 };
 /** Search: every app, those installed too. */
-OPEN.search = (p) => { p.q = p.q || ""; if (booted) setTimeout(() => $("#q")?.focus(), 380); };
+OPEN.search = (p) => { p.q = p.q || ""; if (booted) setTimeout(() => { if (cur() === p) $("#q")?.focus(); }, 380); };
 function searchResults(p) {
   const q = (p.q || "").trim();
   if (!q) return `<div class="empty">${t("Search by name, developer or identifier.")}</div>`;
-  const list = C.apps.filter((a) => matches(a, q)).sort((a, b) => a.name.localeCompare(b.name));
-  return list.length ? `<div class="card">${batched(list, p, (a) => lockup(a))}</div>` : `<div class="empty">${t("No apps match.")}</div>`;
+  const list = filteredApps(p).filter((a) => matches(a, q)).sort((a, b) => a.name.localeCompare(b.name));
+  return statusFilter(p) + (list.length ? `<div class="card">${batched(list, p, (a) => lockup(a))}</div>` : `<div class="empty">${t("No apps match.")}<div class="btns"><button class="btn sec" onclick="push({kind:'sources'})">${t("Add a source")}</button></div></div>`);
 }
 VIEWS.search = (p) => navBar() + `<h1 class="ptitle">${t("Search")}</h1>
   <label class="searchbox">${ic("search")}<input id="q" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
@@ -118,8 +143,11 @@ VIEWS.search = (p) => navBar() + `<h1 class="ptitle">${t("Search")}</h1>
   <div id="results">${searchResults(p)}</div>`;
 function searched(q) {
   const p = cur();
+  const show = !!q.trim() && !p.q?.trim();
   p.q = q; p.shown = BATCH;
+  if (show || !q.trim()) p.filter = 0;
   morph($("#results"), searchResults(p));
+  if (show) revealSection($("#results .chiprow"));
 }
 
 // ---------------------------------------------------------------- an app's page
@@ -148,6 +176,7 @@ function copyDefaults(app, p) {
   const copy = c?.replace && (S.installed || []).find((i) => i.bundle_id === c.id);
   if (!copy) return;
   const o = p.opts;
+  o.rename = copy.options.rename || "";
   o.increased_memory = !!(copy.options.increased_memory || copy.increased_memory);
   o.remove_extensions = !!copy.options.remove_extensions;
   o.main_profile = !!copy.options.main_profile;
@@ -165,25 +194,32 @@ function defaultVersion(a) {
 }
 /** An app's page; from a source's apps (`from`: its address) with that source's version picked. */
 function openApp(key, version) {
-  if (!appOf(key)) return;
+  const app=appOf(key);
+  if(!app)return;
+  if(app.ipa)return moduleOffer(app);
   push({ kind: "app", key, v: version === "" || version == null ? null : +version });
 }
 OPEN.app = (p) => {
   const a = appOf(p.key);
   if (!a || !S) return;
-  if (p.v == null || !a.versions[p.v]) p.v = defaultVersion(a);
+  if (p.offer) p.v = a.versions.findIndex((v) => v.offer === p.offer);
+  else {
+    if (p.v == null) p.v = defaultVersion(a);
+    p.offer = a.versions[p.v]?.offer;
+  }
   p.opts = freshOpts();
   copyDefaults(a, p);
   loadAppIds(true);
   loadIpaInfo(p);
 };
-function pickVersion(i) { const p = cur(); p.v = i; render(); loadIpaInfo(p); }
+function pickVersion(i) { const p = cur(); p.versionsOpen = false; p.v = i; p.offer = appOf(p.key).versions[i].offer; render(); loadIpaInfo(p); }
 /** Counts the chosen version's extensions (BariStore reads only the IPA's file list). */
 async function loadIpaInfo(p) {
-  const key = p.key, version = p.v;
+  const { key, offer, v: version } = p;
+  if (!offer || version < 0) return;
   p.info = { state: "loading" };
-  const r = await act("ipa_info", { key, version });
-  if (p.key !== key || p.v !== version) return;
+  const r = await act("ipa_info", { key, version, offer });
+  if (p.key !== key || p.offer !== offer) return;
   p.info = r.ok ? { state: "ok", ...r.info } : { state: "error" };
   render();
 }
@@ -290,31 +326,37 @@ function extensionsToo(choice, p) {
   if (!known) return { ok: freeUnder > 0, note: t("BariStore could not count the app's extensions before downloading it; {0}.", under) };
   return { ok: freeUnder >= need, note: t("The app has {0}; {1}.", plural(need, "extension"), under) + (freeUnder >= need ? "" : " " + t("Too few: they get new App IDs.")) };
 }
-/** Advanced, open: the version, the options and the App ID, the same for store apps and added IPAs. */
-function advancedHtml(app, p) {
-  const o = p.opts, info = p.info, ids = S.app_ids, choices = idChoices(app), picked = idChoice(app, o);
-  const a = p.kind === "app" ? app : null;
-  const versions = !a ? "" : `${lab(a.versions.length > 1 ? t("Choose a version") : t("Version"))}${batched(a.versions.map((x, i) => ({ x, i })), p, ({ x, i }) => `<div class="choice ${i === p.v ? "on" : ""}" role="button" data-i="${i}" onclick="pickVersion(+this.dataset.i)">
+function versionPicker(a, p, v) {
+  return `<div class="card adv"><button class="li tap versions" aria-expanded="${!!p.versionsOpen}" onclick="toggleSection(this,'versionsOpen')">
+    <div class="grow"><div class="b ell">${t("Choose a version")}</div>
+    <div class="muted small ell" dir="auto">${esc(channelName(a, v))} · ${ver(versionOf(a, v))}</div></div>
+    ${ic("down", "chev flip" + (p.versionsOpen ? " up" : ""))}</button>${p.versionsOpen ? `<div class="version-list">${versionRows(a, p)}</div>` : ""}</div>`;
+}
+function versionRows(a, p) {
+  return `${batched(a.versions.map((x, i) => ({ x, i })), p, ({ x, i }) => `<button class="choice ${i === p.v ? "on" : ""}" aria-pressed="${i === p.v}" data-i="${i}" onclick="pickVersion(+this.dataset.i)">
       <div class="radio"></div><div class="grow"><div class="b">${esc(channelName(a, x))} <span class="muted" style="font-weight:400">${ver(versionOf(a, x))}</span></div>
       <div class="muted small" dir="auto">${esc(x.source)}${x.date ? " · " + esc(String(x.date).slice(0, 10)) : ""}${x.size ? " · " + Math.round(x.size / 1e6) + " MB" : ""}</div>
-      ${x.warning ? `<div class="note">${esc(tr(x.warning))}</div>` : ""}</div></div>`)}`;
+      ${x.warning ? `<div class="note">${esc(tr(x.warning))}</div>` : ""}</div></button>`)}`;
+}
+function advancedHtml(app, p) {
+  const o = p.opts, info = p.info, ids = S.app_ids, choices = idChoices(app), picked = idChoice(app, o);
   // #customid (the custom bundle ID) is the field at a page's very bottom: nav.js makes room for the keyboard before it has the focus.
-  const choice = (c) => `<div class="choice ${c.id === picked.id ? "on" : ""}" role="button" data-id="${esc(c.id)}" onclick="pickChoice(this.dataset.id)">
+  const choice = (c) => `<button class="choice ${c.id === picked.id ? "on" : ""}" aria-pressed="${c.id === picked.id}" data-id="${esc(c.id)}" onclick="pickChoice(this.dataset.id)">
       <div class="radio"></div><div class="grow"><div class="b ell">${esc(c.title)}</div>
       ${c.note ? `<div class="muted small ell">${esc(c.note)}</div>` : ""}${c.hint ? `<div class="muted small">${esc(c.hint)}</div>` : ""}
       ${c.warn ? `<div class="note">${esc(c.warn)}</div>` : ""}
-      ${c.custom && c.id === picked.id ? `<div style="display:flex;gap:8px;align-items:center;margin-top:8px" onclick="event.stopPropagation()">
+      </div></button>${c.custom && c.id === picked.id ? `<div style="display:flex;gap:8px;align-items:center;margin-top:8px" onclick="event.stopPropagation()">
         <input class="field" id="customid" autocapitalize="none" autocorrect="off" spellcheck="false" style="padding:10px 12px"
         placeholder="com.example.app" value="${esc(o.custom_id)}" oninput="typedId(this.value)">
         <button class="get" onclick="randomId()">${t("Random")}</button></div>
-        <div class="muted small" id="customnote" style="margin-top:6px">${esc(customIdNote(o.custom_id))}</div>` : ""}</div></div>`;
+        <div class="muted small" id="customnote" style="margin-top:6px">${esc(customIdNote(o.custom_id))}</div>` : ""}`;
   // App IDs of apps not on this device: one row, their page behind it; the one picked shows in it.
   const reusable = choices.filter((c) => c.reused), reusing = picked.reused;
-  const reuseRow = !reusable.length ? "" : `<div class="choice ${reusing ? "on" : ""}" role="button" onclick="push({kind:'reuse'})">
+  const reuseRow = !reusable.length ? "" : `<button class="choice ${reusing ? "on" : ""}" onclick="push({kind:'reuse'})">
       <div class="radio"></div><div class="grow"><div class="b ell">${t("Reuse an App ID")}</div>
       ${reusing ? `<div class="small" dir="auto">${esc(picked.name)}${picked.tag ? `<span class="tag" dir="auto">${esc(tr(picked.tag))}</span>` : ""}</div>
         <div class="muted small ell" dir="auto">${esc(picked.note)}${picked.until ? " · " + esc(t("until {0}", dateText(picked.until))) : ""}</div>`
-        : `<div class="muted small">${esc(plural(reusable.length, "free App ID"))}</div>`}</div>${chev()}</div>`;
+        : `<div class="muted small">${esc(plural(reusable.length, "free App ID"))}</div>`}</div>${chev()}</button>`;
   const ext = extensionsToo(picked, p);
   const appIds = !S.setup.signed_in ? "" : `${lab("App ID")}${S.setup.enterprise.length
        ? `<div class="muted small" style="margin:-2px 4px 8px">${t("When the Apple ID signs.")}</div>` : ""}${choices.filter((c) => !c.reused).map((c) => (c.custom ? reuseRow : "") + choice(c)).join("")}
@@ -323,27 +365,28 @@ function advancedHtml(app, p) {
        ${ext && !ext.hidden ? `<div class="card" style="margin-top:8px">${toggleRow("opt:reuse_extensions", t("Extensions too"),
          `${t("Extensions take free App IDs under the chosen one instead of new ones.")} ${esc(ext.note)}`, o.reuse_extensions && ext.ok, !ext.ok)}</div>` : ""}`;
   const shown = o.icon ? { name: app.name, icon_url: o.icon_url } : app;
-  return `<div class="open">${versions}${lab(t("Options"))}<div class="card ics">
+  return `<div class="open">${lab(t("Options"))}<div class="card ics">
       ${toggleRow("opt:remove_extensions", t("Remove extensions"), `${freeTeam() ? t("Uses fewer App IDs (a free Apple ID has 10).") + " " : ""}${t("Widgets and share sheets of this app stop working.")}`,
         o.remove_extensions, false, sq("puzzle", COLOURS.purple))}
       ${!S.setup.signed_in || info?.state === "ok" && !info.extensions ? "" : toggleRow("opt:main_profile", t("Use main profile"),
         t("Its extensions use the app's App ID and profile: one App ID for all. A few extensions may not work."),
         o.main_profile && !o.remove_extensions, o.remove_extensions, sq("idc", COLOURS.blue))}
-      ${toggleRow("opt:increased_memory", t("Increased Memory Limit"), t("More memory for emulators and LiveContainer, where the device supports it."),
-        o.increased_memory, false, sq("cpu", COLOURS.orange))}
-      ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep the original identifier (for notifications)"),
-        t("When a certificate signs: the app keeps its own identifier, so its notifications come. It cannot stand beside its App Store copy."),
+      ${navRow("renameApp()", sq("idc", COLOURS.indigo), t("Rename App"), esc(o.rename || app.name))}
+      ${toggleRow("opt:increased_memory",t("Increased Memory Limit"),t("More memory for emulators and LiveContainer, where the device supports it."),
+        o.increased_memory, !S.setup.signed_in && !S.setup.enterprise.some(c=>c.memory && c.expires*1000>Date.now()) && !o.increased_memory, sq("cpu",COLOURS.orange))}
+      ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep original ID"),
+        t("The original ID may be needed for notifications. The App Store copy cannot coexist."),
         o.keep_id, false, sq("bell", COLOURS.red))}
       <div class="li">${iconHtml(shown, "i30")}<div class="grow"><div>${t("App icon")}</div>
         <div class="muted small">${o.icon ? t("Your picture") : t("The app's own")}</div></div>
         ${o.icon ? `<button class="get" onclick="const o = cur().opts; o.icon = ''; o.icon_url = ''; render()">${t("Reset")}</button>` : ""}
         <button class="get" onclick="choosePageIcon()">${t("Choose")}</button></div></div>
-    ${appIds}</div>`;
+    ${processorRows(p)}${appIds}</div>`;
 }
 /** Advanced, closed: what it holds in one line. */
 function advancedSummary(app, p) {
-  const parts = [];
-  if (p.kind === "app") { const v = app.versions[p.v]; if (v) parts.push(`${channelName(app, v)} ${versionOf(app, v)}`.trim()); }
+  const parts = [signers().length > 1 ? t("Sign with") + "…" :
+    S.setup.signed_in ? t("Apple ID") : S.setup.enterprise[0]?.team_name || ""];
   if (S.setup.signed_in) parts.push(idChoice(app, p.opts).title);
   if (p.opts.remove_extensions) parts.push(t("Remove extensions"));
   if (p.opts.increased_memory) parts.push(t("Increased Memory Limit"));
@@ -351,7 +394,7 @@ function advancedSummary(app, p) {
   return parts.join(" · ");
 }
 function advanced(app, p) {
-  return `<div class="card adv"><button class="li tap" onclick="cur().adv = !cur().adv; render()">${sq("sliders", "#5B6478")}
+  return `<div class="card adv"><button aria-expanded="${!!p.adv}" class="li tap" onclick="toggleSection(this,'adv')">${sq("sliders", "#5B6478")}
       <div class="grow"><div class="b">${t("Advanced")}</div><div class="muted small ell">${esc(p.adv ? t("The defaults suit most apps.") : advancedSummary(app, p))}</div></div>
       ${ic("down", "chev flip" + (p.adv ? " up" : ""))}</button>${p.adv ? advancedHtml(app, p) : ""}</div>`;
 }
@@ -398,9 +441,10 @@ function lcOnDevice() {
     || (S.device_apps || []).some((d) => isLc(d.bundle_id) || d.name === "LiveContainer");
 }
 // Not on LiveContainer's own pages, its copies' (com.kdt.LiveContainer2, 3) too.
-function hasLiveContainer(app) { return !isLc(app?.bundle_id) && lcOnDevice(); }
+function hasLiveContainer(app) { return !app?.versions?.some(v=>v.account) && !isLc(app?.bundle_id) && lcOnDevice(); }
 /** The install button: Update or Install again when the new build goes over an installed one. */
 function installLabel(app, version, opts) {
+  if (hasLiveContainer(app)) return t("Install on device");
   const c = idChoice(app, opts);
   if (!c?.replace) return t("Install");
   const copy = (S.installed || []).find((i) => i.bundle_id === c.id);
@@ -429,13 +473,12 @@ function tooOld(minOs) {
  *  LiveContainer with LiveContainer's icon (owner, 1.4.0-alpha.2: the two buttons were out of proportion). */
 function installHead(app, p, { title, sub, version, lc }) {
   const label = installLabel(app, version, p.opts);
-  const installed = p.kind === "app" ? copiesOf(app)[0] : null;
   const lcApp = catalogApp("com.kdt.livecontainer");
-  const lcLink = hasLiveContainer(app);
-  return `<div class="dhead ins${lcLink ? "" : " solo"}" id="dhead">${iconHtml(app, "i140")}<div class="col"><h1 dir="auto">${esc(title)}</h1>
-      <div class="subrow"><span class="sub ell" dir="auto">${esc(sub)}</span>${installed ? `<span class="chip good">${t("Installed {0}", ver(installed.version))}</span>` : ""}</div>
+  const lcLink = hasLiveContainer(app), targets = moduleTargets(app);
+  return `<div class="dhead ins${lcLink || targets.length ? "" : " solo"}" id="dhead">${iconHtml(app, "i140")}<div class="col"><h1 dir="auto">${esc(title)}</h1>
+      <div class="subrow"><span class="sub ell" dir="auto">${esc(sub)}</span></div>
       <div class="acts"><button class="btn dl" onclick="${p.kind === "app" ? "install()" : "installLocal()"}">${ic("dl")}<span class="ell">${label}</span></button>
-        ${lcLink ? `<button class="lclink" onclick="${lc}">${lcApp ? iconHtml(lcApp, "i20") : ic("box")}<span class="ell">${t("Install to LiveContainer")}</span></button>` : ""}
+        ${targets.length ? moduleInstallButton(targets, lcLink) : lcLink ? `<button class="lclink" onclick="${lc}">${lcApp ? iconHtml(lcApp, "i20") : ic("box")}<span class="ell">${t("Install to LiveContainer")}</span></button>` : ""}
       </div></div></div>`;
 }
 /** The bar's middle once the head is scrolled away: the icon and Install. */
@@ -445,26 +488,36 @@ function installBar(app, p, version) {
 /** The screenshots shown on the page, and in the viewer in the same order. */
 const appShots = (a) => (a.screenshots || []).map((u) => shotUrl(u, 1100)).filter((u) => !picFailed(u));
 /** One of an app page's facts: what it is, its value. */
+function showVersion(value, installed) {
+  inform({ title: t("Version"), html: `<div class="full-version">${installed ? `<div class="muted small">${t("Installed {0}", ver(installed))}</div>` : ""}${ver(value)}</div>` });
+}
+function versionFact(value, installed = "") {
+  return `<button data-version="${esc(value)}" data-installed="${esc(installed)}" onclick="showVersion(this.dataset.version,this.dataset.installed)">
+    <span class="k">${t("Version")}${ic("right", "chev")}</span><span class="v" dir="ltr">${esc(value)}</span></button>`;
+}
 const factBox = (k, val) => `<div><div class="k">${k}</div><div class="v" dir="auto">${esc(val)}</div></div>`;
 VIEWS.app = (p) => {
   const a = appOf(p.key);
-  if (!a) return navBar() + `<div class="empty" style="padding-top:20vh">${S.refreshing || !C.apps.length ? t("Loading sources…") : t("This app is no longer in your sources.")}</div>`;
+  if (!a) return navBar() + `<div class="empty" style="padding-top:20vh">${S.refreshing || C.rev == null ? t("Loading sources…") : t("This app is no longer in your sources.")}</div>`;
   if (!p.opts) OPEN.app(p);
-  const v = a.versions[p.v] || a.versions[0], info = p.info;
+  if (p.offer && a.versions[p.v]?.offer !== p.offer) p.v = a.versions.findIndex((v) => v.offer === p.offer);
+  const v = a.versions[p.v], info = p.info;
+  if (!v || !p.offer) return pageHtml(a.name, `<div class="notice">${t("This version is no longer offered.")}</div>` + versionRows(a, p));
   const shots = appShots(a);
   const ext = info?.state === "ok" ? (info.extensions ? String(info.extensions) : t("None")) : info?.state === "loading" ? "…" : "—";
   const desc = plain(tr(a.description || "")), notes = plain(v?.notes, v?.version);
   return installBar(a, p, v?.version) + installHead(a, p, { title: v?.app_name || a.name, sub: a.developer || shortText(a), version: v?.version, lc: "installToLc()" })
     + (v?.warning ? `<div class="notice">${esc(tr(v.warning))}</div>` : "")
     + (tooOld(v?.min_os) ? `<div class="notice bad">${t("This version needs iOS {0}; this device has {1}.", esc(v.min_os), esc(S.ios))}</div>` : "")
-    + `<div class="facts">${factBox(t("Version"), v?.version || "—")}${factBox(t("Size"), v?.size ? Math.round(v.size / 1e6) + " MB" : "—")}
-      ${factBox(t("Extensions"), ext)}${factBox(t("Source"), v?.source || "")}</div>`
-    + (shots.length ? `<div class="shots">${shots.map((u, i) => `<div class="pic${shownPics.has(u) ? "" : " loading"}" role="button" onclick="openViewer(${i})">${pic(u, true)}</div>`).join("")}</div>` : "")
+    + `<div class="facts">${versionFact(v.version || "—", installedOf(idChoice(a, p.opts)?.id)?.version)}${factBox(t("Size"), v?.size ? Math.round(v.size / 1e6) + " MB" : "—")}
+      ${factBox(t("Extensions"), ext)}${factBox(a.module?t("Module"):t("Source"), v?.source || "")}</div>`
+    + (a.versions.length > 1 ? versionPicker(a, p, v) : "")
+    + (shots.length ? `<div class="shots">${shots.map((u, i) => `<button class="pic${shownPics.has(u) ? "" : " loading"}" aria-label="${t("Screenshots")}" onclick="openViewer(${i})">${pic(u, true)}</button>`).join("")}</div>` : "")
     + (desc ? `<div class="desc${p.more ? " open" : ""}"><p dir="auto">${esc(desc.slice(0, 4000))}</p>
-      ${!p.more && (desc.length > 150 || desc.includes("\n")) ? `<button class="morebtn" onclick="cur().more = true; render()">${t("more")}</button>` : ""}</div>` : "")
-    + (notes ? `<div class="desc${p.notes ? " open" : ""}" style="padding-top:22px"><h3>${t("What's New")}<small>${[v.version, String(v.date || "").slice(0, 10)].filter(Boolean).map(ver).join(" · ")}</small></h3>
+      ${!p.more && (desc.length > 150 || desc.includes("\n")) ? `<button class="morebtn" onclick="expandText(this,'more')">${t("more")}</button>` : ""}</div>` : "")
+    + (notes ? `<div class="desc${p.notes ? " open" : ""}" style="padding-top:22px"><h3>${t("What's New")}<small>${ver(String(v.date || "").slice(0, 10) || v.version || "")}</small></h3>
       <p dir="auto">${esc(notes.slice(0, 4000))}</p>
-      ${!p.notes && (notes.length > 150 || notes.includes("\n")) ? `<button class="morebtn" onclick="cur().notes = true; render()">${t("more")}</button>` : ""}</div>` : "")
+      ${!p.notes && (notes.length > 150 || notes.includes("\n")) ? `<button class="morebtn" onclick="expandText(this,'notes')">${t("more")}</button>` : ""}</div>` : "")
     + advanced(a, p);
 };
 /** What the install sends: the App ID choice (a custom one as typed), "Extensions too" only when it is
@@ -476,7 +529,7 @@ function installOpts(app, p) {
     toast("Type a custom App ID such as com.example.app.", true);
     return null;
   }
-  return { remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon,
+  return { rename: o.rename || "", processors: installSelection(p), remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon,
            main_profile: !!o.main_profile && !o.remove_extensions, keep_id: !!o.keep_id,
            reuse_id: c?.custom ? "" : c?.id || "", custom_id: c?.custom ? o.custom_id.trim() : "",
            reuse_extensions: !!(o.reuse_extensions && extensionsToo(c, p)?.ok) };
@@ -484,9 +537,10 @@ function installOpts(app, p) {
 function install() {
   const p = cur(), a = appOf(p.key), o = a && installOpts(a, p);
   if (!o) return;
-  chooseSigner(a, async (signer) => {
+  const { offer, v: version } = p;
+  reviewInstall(a, o, async (signer) => {
     haptic();
-    const r = await act("install", { key: a.key, version: p.v, name: a.name, signer, ...o });
+    const r = await act("install", { key: a.key, version, offer, name: a.name, signer, ...o });
     if (!r.ok) toast(r.message, true);
   });
 }
@@ -520,7 +574,7 @@ function signerRows(app) {
  *  goes through LiveContainer's Sources (the source is given to it first when it does not list it). */
 function installToLc() {
   const p = cur(), a = appOf(p.key);
-  if (a) act("lc_install", { key: a.key, version: p.v, name: a.name }).then((r) => { if (!r.ok) toast(r.message, true); });
+  if (a) act("lc_install", { key: a.key, version: p.v, offer: p.offer, name: a.name }).then((r) => { if (!r.ok) toast(r.message, true); });
 }
 
 // ---------------------------------------------------------------- add IPA
@@ -566,6 +620,7 @@ function pickIpa() {
 }
 /** Sends the file to BariStore, which keeps it on disk and reads the app inside. */
 function uploadIpa(file) {
+  if(file.size >= 512 * 1024 * 1024) return uploadParts(file);
   const xhr = new XMLHttpRequest();
   adding = { kind: "upload", name: file.name, size: file.size, sent: 0, reading: false, started: Date.now(), xhr };
   renderOverlay();
@@ -585,6 +640,29 @@ function uploadIpa(file) {
   xhr.open("POST", T + "/api/upload");
   xhr.send(file);
 }
+async function uploadParts(file) {
+  const id = [...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,"0")).join("");
+  const base = T + "/api/part?id=" + id, ctl = new AbortController();
+  const a = adding = {kind:"upload", name:file.name, size:file.size, sent:0, reading:false, started:Date.now(), xhr:ctl};
+  renderOverlay();
+  try {
+    let r;
+    while (a.sent < file.size) {
+      const end = Math.min(a.sent+16*1024*1024,file.size);
+      const response = await fetch(base+"&total="+file.size+"&offset="+a.sent,
+        {method:"POST",body:file.slice(a.sent,end),signal:ctl.signal});
+      r = await response.json();
+      if (!r.ok || (end<file.size && r.next!==end)) throw Error(r.message || t("Sending failed."));
+      if (adding!==a) throw Error();
+      a.sent=end; renderOverlay();
+    }
+    if (!r.path) throw Error(t("Sending failed."));
+    adding=null; renderOverlay(); push({kind:"local",ipa:r});
+  } catch(e) {
+    fetch(base+"&cancel=1",{method:"POST",body:""}).catch(()=>{});
+    if(adding===a){adding=null;renderOverlay();toast(e.message||t("Sending failed."),true);}
+  }
+}
 function cancelUpload() { const xhr = adding?.xhr; adding = null; renderOverlay(); xhr?.abort(); }
 OPEN.local = (p) => {
   p.opts = freshOpts();
@@ -596,14 +674,14 @@ VIEWS.local = (p) => {
   const ipa = p.ipa, app = { name: ipa.name, icon_url: ipa.icon_url, bundle_id: ipa.bundle_id };
   const info = p.info;
   return installBar(app, p, ipa.version) + installHead({ ...ipa, ...app }, p, { title: ipa.name, sub: ipa.bundle_id, version: ipa.version, lc: "installLocalToLc()" })
-    + `<div class="facts">${factBox(t("Version"), ipa.version || "—")}${factBox(t("Size"), Math.round(ipa.size / 1e6) + " MB")}
+    + `<div class="facts">${versionFact(ipa.version || "—")}${factBox(t("Size"), Math.round(ipa.size / 1e6) + " MB")}
       ${factBox(t("Extensions"), info?.extensions ? String(info.extensions) : t("None"))}</div>`
     + advanced(ipa, p);
 };
 function installLocal() {
   const p = cur(), ipa = p.ipa, o = installOpts(ipa, p);
   if (!o) return;
-  chooseSigner(ipa, async (signer) => {
+  reviewInstall(ipa, o, async (signer) => {
     haptic();
     taskIpa = { name: ipa.name, icon_url: ipa.icon_url, action: "install_local" };
     const r = await act("install_local", { path: ipa.path, name: ipa.name, url: ipa.url || "", signer, ...o });
@@ -637,7 +715,7 @@ function shownNews() {
 const unseenNews = () => shownNews().some((n) => !seenNews.has(n.id + "|" + n.source_url));
 function markNewsSeen() {
   if (!unseenNews()) return;
-  for (const n of C.news || []) seenNews.add(n.id + "|" + n.source_url);
+  for (const n of shownNews()) seenNews.add(n.id + "|" + n.source_url);
   try { localStorage.setItem("seen-news", JSON.stringify([...seenNews].slice(-600))); } catch (e) {}
 }
 const newsDate = (d) => { const ms = Date.parse(d); return ms ? dateText(ms / 1000, new Date(ms).getFullYear() !== new Date().getFullYear()) : ""; };
@@ -681,7 +759,7 @@ VIEWS.story = (p) => {
       ${newsSource(n)}<h1 dir="auto">${esc(n.title)}</h1>${n.caption ? `<p dir="auto">${esc(plain(n.caption))}</p>` : ""}</article>`
     + (apps.length ? `<div class="card" style="margin-top:18px">${apps.map((app) => `<button class="lock" data-key="${esc(app.key)}" onclick="openApp(this.dataset.key)">${iconHtml(app, "i44")}
         <div class="grow"><div class="nm ell" dir="auto">${esc(app.name)}</div><div class="ds ell" dir="auto">${esc(app.developer || shortText(app))}</div></div>
-        <span class="get">${isInstalled(app) ? t("VIEW") : t("GET")}</span></button>`).join("")}</div>` : "")
+        ${appMark(app)}</button>`).join("")}</div>` : "")
     + (link ? `<div class="btns"><button class="btn sec" onclick="openStoryLink()">${ic("share")}<span class="ell">${t("Open in Safari")}</span></button>
         <div class="foot center" style="padding:0" dir="ltr">${esc(link.hostname.replace(/^www\./, ""))}</div></div>` : "");
 };
@@ -690,12 +768,19 @@ function openStoryLink() {
   if (link) openOut(link.href);
 }
 function newsList() { return shownNews().filter((n) => !newsFilter || n.source_url === newsFilter); }
-OPEN.news = () => markNewsSeen();
+OPEN.news = (p) => {
+  newsFilter = "";
+  const first = shownNews()[0];
+  const key = first && first.id + "|" + first.source_url;
+  p.feature = key && !seenNews.has(key) ? key : null;
+  markNewsSeen();
+};
 VIEWS.news = (p) => {
   const all = shownNews(), list = newsList();
   const sources = [...new Map(all.map((n) => [n.source_url, n.source])).entries()];
   const head = pageHtml(t("News"), "", `<button class="circ" onclick="push({kind:'newssources'})" aria-label="${t("News sources")}">${ic("layers")}</button>`);
   if (!all.length) {
+    if (moduleNews()) return head + moduleNews();
     return head + `<div class="empty" style="padding-top:16vh">${S.refreshing ? t("Loading sources…") : (C.news || []).length
       ? t("News is off for every source that posts it.") : t("No news yet. Sources that post news show it here.")}</div>`;
   }
@@ -703,19 +788,19 @@ VIEWS.news = (p) => {
     ${sources.map(([url, name]) => `<button class="${newsFilter === url ? "on" : ""}" data-url="${esc(url)}" onclick="newsFilter=this.dataset.url;cur().shown=BATCH;render()" dir="auto">${esc(name)}</button>`).join("")}</div>` : "";
   // The newest story, large when it has a picture (owner, 1.4.3: the first one with a picture, an old one, stood large
   // over the newer ones).
-  const first = list.length && newsPic(list[0]) ? 0 : -1;
+  const first = list.length && p.feature === list[0].id + "|" + list[0].source_url && newsPic(list[0]) ? 0 : -1;
   const card = first < 0 ? "" : (() => {
     const n = list[first];
-    return `<div class="ncard" role="button" onclick="openNews(${first})"><div class="pic loading">${pic(shotUrl(newsPic(n), 1100), true)}</div>
-      <div class="body">${newsSource(n)}<h3 dir="auto">${esc(n.title)}</h3>${n.caption ? `<p dir="auto">${esc(plain(n.caption))}</p>` : ""}</div></div>`;
+    return `<button class="ncard" onclick="openNews(${first})"><div class="pic loading">${pic(shotUrl(newsPic(n), 1100), true)}</div>
+      <div class="body">${newsSource(n)}<h3 dir="auto">${esc(n.title)}</h3>${n.caption ? `<p dir="auto">${esc(plain(n.caption))}</p>` : ""}</div></button>`;
   })();
   const rows = list.map((n, i) => ({ n, i })).filter(({ i }) => i !== first);
-  return head + chips + card + (rows.length ? `<div class="card">${batched(rows, p, ({ n, i }) => {
+  return head + moduleNews() + chips + card + (rows.length ? `<div class="card">${batched(rows, p, ({ n, i }) => {
     const app = newsApps(n)[0];
     // Its picture over its colour and its app's icon (or a page), which show when the picture fails.
     const th = `<div class="th" style="background:${newsTint(n)}">${app ? iconHtml(app, "i44") : ic("news")}${newsPic(n) ? pic(iconUrl(newsPic(n))) : ""}</div>`;
-    return `<div class="nrow" role="button" onclick="openNews(${i})">${th}<div class="grow">${newsSource(n)}<h4 dir="auto">${esc(n.title)}</h4>
-      ${n.caption ? `<p dir="auto">${esc(plain(n.caption))}</p>` : ""}</div></div>`;
+    return `<button class="nrow" onclick="openNews(${i})">${th}<div class="grow">${newsSource(n)}<h4 dir="auto">${esc(n.title)}</h4>
+      ${n.caption ? `<p dir="auto">${esc(plain(n.caption))}</p>` : ""}</div></button>`;
   })}</div>` : "");
 };
 /** News › its sources: each source that posts news, with a switch for its news; the sources themselves are the

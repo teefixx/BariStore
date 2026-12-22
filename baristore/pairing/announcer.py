@@ -133,6 +133,7 @@ class Announcer:
         self.ann = mdns.Announcement(SERVICE, self.identity.identifier, label, [net.ip], port,
                                      self.identity.txt(self.name))
         self._remember()
+        self.network = self._network(net)
         self.started = time.time()
         self.log("announcing “%s” on port %d through %s; A %s, TTL %d s" % (
             self.name, port, ", ".join(w.id for w in self.ways), netinfo.shown(net.ip), TTL))
@@ -151,11 +152,41 @@ class Announcer:
             if err and w.failed == 1:
                 self.log("way %s: %s" % (w.id, err))
 
+    @staticmethod
+    def _network(net):
+        return net.ip, net.broadcast, net.v6, net.ifindex
+
+    def _rebind(self):
+        """Keep the listening port and pairing identity when DHCP or Wi-Fi changes."""
+        net = ways.Net(self.info or netinfo.discover())
+        if not net.ip or self._network(net) == self.network:
+            return
+        fresh = []
+        for wid in ways.WAYS:
+            w = ways.Way(net, wid)
+            try:
+                w.open()
+                fresh.append(w)
+            except (OSError, ValueError):
+                w.close()
+        if not fresh:
+            return
+        self._send(0)
+        for w in self.ways:
+            w.close()
+        self.network, self.ways = self._network(net), fresh
+        self.ann.addresses = [net.ip]
+        self._remember()
+        self.log("pairing: Wi-Fi changed, announcing on %s" % netinfo.shown(net.ip))
+
     def _loop(self):
-        due = 0.0
+        due, check = 0.0, time.time() + 5
         try:
             while not self.stop_flag.is_set():
                 now = time.time()
+                if now >= check and self.state == "announcing":
+                    check = now + 5
+                    self._rebind()
                 if now >= due:
                     self._send(TTL)
                     due = now + (1.0 if now - self.started < FAST_FOR else INTERVAL)

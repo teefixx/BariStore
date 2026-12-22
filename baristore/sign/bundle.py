@@ -634,6 +634,38 @@ def livecontainer_copy(ipa, name, team):
     ipa.write_info(app.dir, info)
 
 
+def rename_app(ipa, main, name):
+    """Keep executable, extension names and identifiers intact. A translated
+    InfoPlist.strings takes precedence over the main Info.plist on iOS."""
+    import json
+    import re
+    info = dict(main.info)
+    info["CFBundleDisplayName"] = name
+    ipa.write_info(main.dir, info)
+    main.name, main.info = name, info
+    name_text = json.dumps(name, ensure_ascii=False)
+    for path, entry in list(ipa.files.items()):
+        if not re.fullmatch(re.escape(main.dir) + r"/[^/]+\.lproj/InfoPlist\.strings", path):
+            continue
+        with archive(ipa.path) as z:
+            if entry.raw.file_size > 4 << 20:
+                raise BundleError("The localized app name cannot be changed.")
+            raw = z.read(entry.raw)
+        values = _plist(raw)
+        if isinstance(values, dict):
+            values["CFBundleDisplayName"] = name
+            data = plistlib.dumps(values, fmt=plistlib.FMT_BINARY)
+        else:
+            encoding = "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"
+            text = raw.decode(encoding)
+            pattern = r'(?m)(^\s*"?CFBundleDisplayName"?\s*=\s*)"(?:[^"\\]|\\.)*"'
+            text, n = re.subn(pattern, lambda m: m[1] + name_text, text)
+            if not n:
+                text += '\n"CFBundleDisplayName" = ' + name_text + ';\n'
+            data = text.encode(encoding)
+        ipa.put(path, data, entry.mode, hashed=True)
+
+
 def replace_icon(ipa, app, picture):
     """Replaces the app's icon with `picture` (a square PNG or JPEG): icon
     files at each size in the app, named in Info.plist (CFBundleIcons and

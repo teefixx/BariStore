@@ -8,7 +8,7 @@ import base64
 import hashlib
 import hmac
 import json
-import os
+import re
 import plistlib
 import threading
 import time
@@ -18,8 +18,6 @@ from ..log import line as log
 from . import anisette
 
 URL_BAG = "https://gsa.apple.com/grandslam/GsService2/lookup"
-# The anisette server list SideStore and iloader read.
-SERVER_LIST = "https://servers.sidestore.io/servers.json"
 
 
 def http_client():
@@ -50,11 +48,10 @@ class IdentityRefused(LoginError):
 
 
 class ServiceRefused(LoginError):
-    """Apple's front end answered HTTP 503: it refuses the client claimed."""
+    """Apple returned 503. The response alone cannot identify the cause."""
 
     def __str__(self):
-        return ("Apple's sign-in server refused every client BariStore can claim to be (%s). Try again later or "
-                "update BariStore" % self.args[0])
+        return "Apple sign-in is unavailable (HTTP 503). Try again later."
 
 
 class NoCode(LoginError):
@@ -139,12 +136,25 @@ class GrandSlam:
         self.anisette_lock = threading.Lock()
         self.info = a.info
         self.recent = None
+        self.failed_headers = None
         try:
-            r = self.http.get(URL_BAG, headers=self.base_headers(False))
-            text = r.read()
+            # Retry only the idempotent discovery request. No credentials or OTPs.
+            for attempt in range(2):
+                r = self.http.get(URL_BAG, headers=self.base_headers(False))
+                text = r.read()
+                if r.status != 503 or attempt:
+                    break
+                log("gsa: Apple lookup returned HTTP 503, retrying in 2 s")
+                time.sleep(2)
+            if r.status == 429:
+                raise Stop("HTTP 429 from Apple. Try again later.")
+            if r.status == 503:
+                raise UrlBagFailed("Apple sign-in is unavailable (gsa.apple.com: HTTP 503). Try again later.")
             if not r.ok:
                 raise http.HttpError("HTTP %d" % r.status)
             bag = plistlib.loads(text)
+        except (UrlBagFailed, Stop):
+            raise
         except http.HttpError as e:
             raise UrlBagFailed("gsa.apple.com: %s" % e) from e
         except Exception as e:
@@ -181,10 +191,16 @@ class GrandSlam:
             except http.HttpError as e:
                 raise RuntimeError(str(e)) from e
             if r.status == 429 and delay is not None:
+                retry = r.headers.get("Retry-After", "")
+                if retry:
+                    if not re.fullmatch(r"[0-9]{1,3}", retry) or int(retry) > delay:
+                        raise RuntimeError("HTTP 429 from Apple. Try again later.")
                 log("gsa: 429 from Apple; asking again in %d s" % delay)
                 time.sleep(delay)
                 continue
             break
+        if r.status in (429, 503):
+            raise RuntimeError("HTTP %d from Apple" % r.status)
         if not r.ok:
             # GrandSlam explains some refusals (401) in a plist with a Status.
             d = bare_plist(text)
@@ -206,10 +222,20 @@ class GrandSlam:
         """Headers for the developer services, reused for 30 s: a refresh asks
         for many profiles at once, and each new set costs the anisette server
         a round trip."""
+        requested = time.monotonic()
         with self.anisette_lock:
             if self.recent and time.monotonic() - self.recent[0] < 30:
                 return self.recent[1]
-            h = self.anisette.headers(self.http, self)
+            # Only callers already queued during a failed scan share its
+            # result. A later user retry can immediately use a repaired route.
+            if self.failed_headers and requested < self.failed_headers[0]:
+                raise RuntimeError(self.failed_headers[1])
+            try:
+                h = self.anisette.headers(self.http, self)
+            except RuntimeError as e:
+                self.failed_headers = (time.monotonic(), str(e))
+                raise
+            self.failed_headers = None
             self.recent = (time.monotonic(), h)
             return h
 
@@ -261,9 +287,7 @@ def _session_hmac(key, label):
 
 
 def _gsa_failure(e):
-    """HTTP failures from gsa.apple.com: a 503 is Apple refusing the request
-    before it reads the anisette data, and a 429 left after the retries is
-    throttling, so no other server would do better."""
+    """Keep Apple service failures separate from identity and session errors."""
     text = str(e)
     if "HTTP 503" in text:
         return ServiceRefused("HTTP 503")
@@ -687,29 +711,7 @@ def saved_route():
     return lines[0], claim, adv
 
 
-def candidate_servers(client):
-    """The server chosen in Options alone; else the saved server first, then
-    ours, then macOS- and Windows-library servers from SideStore's live list
-    (kind 2 and 1) we do not know yet."""
-    c = anisette.chosen()
-    if c:
-        return [c]
-    route = saved_route()
-    out = [route[0]] if route else []
-    out += [s for s in anisette.SERVERS if s not in out]
-    try:
-        listed = client.get(SERVER_LIST, timeout=10).json().get("servers") or []
-    except (http.HttpError, AttributeError):
-        listed = []
-    for s in listed:
-        if isinstance(s, dict) and s.get("kind") in (1, 2) and isinstance(s.get("address"), str):
-            a = s["address"].rstrip("/")
-            if a.startswith("https://") and a not in out:
-                out.append(a)
-    return out
-
-
-def login(email, password, ask, status, store_client):
+def login(email, password, ask, status):
     """Signs in through every server and claim in turn until one works.
 
     * HTTP 503 from Apple, or -80045/-80046/-23782/-22410: Apple refused that
@@ -727,7 +729,10 @@ def login(email, password, ask, status, store_client):
     last = Other("no anisette server answered")
     refused, no_code, attempts, no_bag = [], [], 0, 0
     route = saved_route()
-    for server in candidate_servers(store_client):
+    anisette.refresh_routes()
+    for server in anisette.attempts(route[0] if route else None):
+        if all(refused.count(c) >= 2 or c in no_code for c in anisette.CLAIMS):
+            break
         try:
             adv = anisette.advertised(http_client(), server)
         except RuntimeError as e:
@@ -751,6 +756,8 @@ def login(email, password, ask, status, store_client):
                 log("gsa: %s" % e)
                 if not attempts:
                     last = Other(str(e))
+                if "HTTP 503" in str(e):
+                    raise Other(str(e)) from e
                 no_bag += 1
                 if no_bag >= 2:
                     raise last
@@ -761,7 +768,7 @@ def login(email, password, ask, status, store_client):
             log("gsa: trying %s as %s (%s)" % (host, claim, gs.info["client_info"]))
             try:
                 account = login_on(gs, email, password, ask)
-                _save_route(server, claim, adv)
+                gs.route = (server, claim, adv)
                 return gs, account
             except ServiceRefused as e:
                 log("gsa: %s as %s: %s" % (host, claim, e.args[0]))
@@ -793,13 +800,22 @@ def resume():
     account = Account.load()
     if account is None:
         raise RuntimeError("not signed in")
-    server, claim, adv = saved_route() or (anisette.chosen() or anisette.SERVERS[0], anisette.ADVERTISED, None)
+    server, claim, adv = saved_route() or (anisette.routes()[0], anisette.ADVERTISED, None)
     if adv is None:
         adv = anisette.advertised_for(http_client(), server, claim)
     gs = GrandSlam(server, adv, claim)
     if not account.token_fresh():
         try:
-            app_token(gs, account)
+            try:
+                app_token(gs, account)
+            except ServiceRefused:
+                # A saved session uses one route. Retry only this token request.
+                log("gsa: HTTP 503 renewing the saved token, retrying once in 2 s")
+                time.sleep(2)
+                try:
+                    app_token(gs, account)
+                except ServiceRefused as e:
+                    raise RuntimeError("Apple sign-in is unavailable (HTTP 503). Try again later.") from e
         except (WrongPassword, IdentityRefused, Refused) as e:
             raise SessionEnded(e.args[0] if e.args else type(e).__name__) from e
         except LoginError as e:
@@ -809,24 +825,3 @@ def resume():
         except OSError:
             pass
     return gs, account
-
-
-def probe(server, claim):
-    """Whether Apple takes `claim` through `server` right now, asked with a
-    made-up account (Options › Run checks): -20970 means Apple read the
-    request and looked the account up; HTTP 503 or -8004x mean it refused the
-    client or identity. No real account or password is involved."""
-    try:
-        gs = GrandSlam(server, anisette.advertised(http_client(), server), claim)
-    except RuntimeError as e:
-        return str(e)
-    email = "baristore.probe%s@icloud.com" % os.urandom(4).hex()
-    try:
-        login_on(gs, email, "not-a-password", lambda prompt: None)
-        return "signed in?"
-    except WrongPassword as e:
-        return "Apple accepts it" if e.args[0].startswith("-20970") else "%s(%s)" % (type(e).__name__, e.args[0])
-    except ServiceRefused as e:
-        return "Apple refuses it (%s)" % e.args[0]
-    except LoginError as e:
-        return "%s(%s)" % (type(e).__name__, e.args[0] if e.args else "")

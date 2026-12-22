@@ -18,9 +18,9 @@ FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lang")
 def codes():
     """The languages the package has (its files do not change while it runs)."""
     try:
-        return tuple(sorted(n[:-5] for n in os.listdir(FOLDER) if n.endswith(".json")))
+        return ("en",) + tuple(sorted(n[:-5] for n in os.listdir(FOLDER) if n.endswith(".json")))
     except OSError:
-        return ()
+        return ("en",)
 
 
 def language_of(tags):

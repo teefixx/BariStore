@@ -114,6 +114,8 @@ def listed_as(listed, url):
 # list it read at its start, so a source added meanwhile went and one removed
 # came back (M1).
 _lock = threading.RLock()
+_epoch = 0
+_replaced = {}     # refresh results belong to a particular addition, not just its URL
 _errors = {}        # why each source could not be read at its last try (not saved: owner, 1.1.0)
 _offline = [False]  # every source's address could not be found at the last refresh (offline)
 _gen = [0]          # the list's changes, counted: what was built from an older list is not shown over a newer
@@ -162,7 +164,11 @@ def sources():
             for u, nm in new:
                 if listed_as(listed, u) is None:
                     put(listed, source(u, nm, n=_next_n(listed)))
-            save_sources(listed)
+            try:
+                save_sources(listed)
+            except SourceError as e:
+                # A read-only home should not prevent startup. Mutations still report failure.
+                log("store: %s" % e)
         for x in listed:
             x["error"] = _errors.get(x["url"], "")
         return listed
@@ -220,12 +226,19 @@ def save_sources(listed):
         return d
 
     with _lock:
+        seen = "\n".join(u for u, _ in DEFAULT_SOURCES)
+        previous = state.read_text("defaults-seen")
         try:
+            if previous != seen:
+                state.write_private(state.path("defaults-seen"), seen)
             state.write_private(state.path("sources.json"), json.dumps([saved(s) for s in listed], indent=2))
-            # A list saved by the user has seen every current default.
-            state.write_private(state.path("defaults-seen"), "\n".join(u for u, _ in DEFAULT_SOURCES))
-        except OSError:
-            pass
+        except OSError as e:
+            if previous != seen and state.read_text("defaults-seen") == seen:
+                try:
+                    state.write_private(state.path("defaults-seen"), previous)
+                except OSError:
+                    pass
+            raise SourceError("Could not save sources. Check free space and try again.") from e
 
 
 _client = None
@@ -333,14 +346,36 @@ def _when(date):
     return d.timestamp()
 
 
+def _semver(text):
+    """Compare strict semantic versions, ignoring build metadata."""
+    m = re.fullmatch(r"v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+                     r"(?:-([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*))?"
+                     r"(?:\+[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?", text or "")
+    if not m:
+        return None
+    pre = []
+    for part in m[4].split(".") if m[4] else ():
+        if part.isdigit() and len(part) > 1 and part.startswith("0"):
+            return None
+        pre.append((0, len(part), part) if part.isdigit() else (1, 0, part))
+    return tuple((len(x), x) for x in m.groups()[:3]), not pre, pre
+
+
 def newer(offered, installed_version, installed_date=""):
     """Whether a source's version (`offered`: its version and date) is newer
     than an installed app's: by their numbers ("1.10" after "1.9"), else, as
     they cannot tell (no numbers, the same ones), by their dates as the
     sources gave them (M4, the owner's S16). An older version, or one that
     cannot be told newer, is no update."""
+    proposed, current = _semver(offered.get("version")), _semver(installed_version)
+    # AppNest republishes the same version for different Nightly builds.
+    if offered.get("source_url") == APPNEST_SOURCE and offered.get("version") == installed_version:
+        when, then = _when(offered.get("date", "")), _when(installed_date)
+        return bool(when and then) and when > then
+    if proposed and current:
+        return proposed > current
     a, b = _numbers(offered.get("version")), _numbers(installed_version)
-    if offered.get("version") == installed_version and offered.get("source_url") != APPNEST_SOURCE:
+    if offered.get("version") == installed_version:
         return False
     if a is not None and b is not None and a != b:
         return a > b
@@ -478,12 +513,17 @@ def parse_news(doc, name, url):
         more = [a for a in _list(ours, "apps") if isinstance(a, str)]
         apps = list(dict.fromkeys(a.strip() for a in [_text(n, "appID")] + more if a.strip()))
         out.append({"id": _text(n, "identifier") or title, "source": name, "source_url": url, "title": title,
-                    "caption": _text(n, "caption").strip(), "date": _text(n, "date")[:25],
+                    "caption": _text(n, "caption").strip(), "date": _text(n, "date")[:40],
                     "tint": _text(n, "tintColor").lstrip("#")[:8], "image": _text(n, "imageURL"),
                     "url": link if link.startswith(("https://", "http://")) else "", "apps": apps,
                     "localized": localized})
-    out.sort(key=lambda n: n["date"], reverse=True)
+    out.sort(key=news_time, reverse=True)
     return out[:NEWS_PER_SOURCE]
+
+
+def news_time(n):
+    stamp = _when(n.get("date", ""))
+    return stamp if stamp is not None else float("-inf")
 
 
 def cached_news():
@@ -560,10 +600,12 @@ def kept(url):
     return d if isinstance(d, dict) and isinstance(d.get("apps"), list) and isinstance(d.get("news"), list) else None
 
 
-def keep(read):
+def keep(read, required=False):
     try:
         state.write_private(_kept_path(read["url"]), json.dumps(read))
     except OSError as e:
+        if required:
+            raise SourceError("Could not save sources. Check free space and try again.") from e
         log("store: could not keep %s: %s" % (read["url"], e))
 
 
@@ -609,11 +651,12 @@ def _build(listed):
             # Not read yet since the update (or its file could not be written): what the catalog has of it.
             old = cached_catalog() if old is None else old
             read = _from_old_catalog(s, old)
+        s["cached_at"] = read.get("at", 0)
         news += read["news"]
         for app in read["apps"]:
             existing = merged.get(app["key"])
             if existing is None:
-                merged[app["key"]] = json.loads(json.dumps(app))
+                merged[app["key"]] = dict(app, versions=list(app["versions"]))
                 continue
             for v in app["versions"]:
                 if not any(x["source_url"] == v["source_url"] and x["channel"] == v["channel"]
@@ -628,7 +671,7 @@ def _build(listed):
                 if not existing.get(k):
                     existing[k] = app.get(k)
     catalog = [merged[k] for k in sorted(merged)]
-    news.sort(key=lambda n: n["date"], reverse=True)
+    news.sort(key=news_time, reverse=True)
     for name, value in (("catalog.json", catalog), ("news.json", news)):
         try:
             state.write_private(state.path(name), json.dumps(value))
@@ -644,7 +687,10 @@ def refresh(on_progress=None):
     (AltStore adds a source once by it: a second address of it is kept as
     the first's, `also`). A Built."""
     c = client()
-    wanted = [s for s in sources() if not s["off"]]
+    with _lock:
+        epoch = _epoch
+        wanted = [s for s in sources() if not s["off"]]
+        tokens = dict(_replaced)
     done = [0]
 
     def fetch(s):
@@ -659,19 +705,6 @@ def refresh(on_progress=None):
 
     with ThreadPoolExecutor(8) as pool:
         results = dict(zip([s["url"] for s in wanted], pool.map(fetch, wanted)))
-    _offline[0] = bool(results) and all(r == NOT_FOUND for r in results.values())
-    old = None
-    for s in wanted:
-        r = results[s["url"]]
-        if isinstance(r, dict):
-            keep(r)
-            _errors.pop(s["url"], None)
-        else:
-            _errors[s["url"]] = r
-            if kept(s["url"]) is None:
-                old = cached_catalog() if old is None else old
-                keep(_from_old_catalog(s, old))
-
     def named(listed):
         firsts = {}
         for s in sorted(listed, key=lambda x: x["n"]):
@@ -688,6 +721,22 @@ def refresh(on_progress=None):
         return listed
 
     with _lock:
+        if epoch != _epoch:
+            return None
+        active = {s["url"] for s in sources() if not s["off"]}
+        for url in list(results):
+            if url not in active or tokens.get(url) != _replaced.get(url):
+                del results[url]
+                continue
+            r = results[url]
+            if isinstance(r, dict):
+                keep(r)
+                _errors.pop(url, None)
+            else:
+                _errors[url] = r
+                if kept(url) is None:
+                    keep(_from_old_catalog(next(s for s in wanted if s["url"] == url), cached_catalog()))
+        _offline[0] = bool(active) and all(_errors.get(u) == NOT_FOUND for u in active)
         listed = change(named)
         # What sources no longer listed gave goes (removed meanwhile, or found to be another's).
         every = {os.path.basename(_kept_path(s["url"])) for s in listed}
@@ -720,12 +769,19 @@ def add(url, c=None, read=None):
             raise SourceError("You have this source already: %s." % same["name"])
         s = source(url, read["name"], read["identifier"], n=_next_n(listed))
         put(listed, s)
+        keep(read, required=True)
         return s
 
     with _lock:
-        s = change(join)
-        keep(read)
+        try:
+            s = change(join)
+        except SourceError:
+            if listed_as(sources(), url) is None:
+                forget(url)
+            raise
         _errors.pop(url, None)
+        _offline[0] = False
+        _replaced[url] = object()
     return s
 
 
@@ -734,6 +790,7 @@ def remove(url):
         listed[:] = [s for s in listed if s["url"] != url]
     with _lock:
         change(drop)
+        _replaced.pop(url, None)
         forget(url)
         _errors.pop(url, None)
 
@@ -749,10 +806,68 @@ def set_off(url, off, read=None):
         raise SourceError("This source is no longer in your list.")
     with _lock:
         s = change(turn)
+        _replaced[url] = object()
+        _offline[0] = False
         if read is not None:
             keep(read)
             _errors.pop(url, None)
         return s
+
+
+def clear_catalog():
+    """Discard an old refresh too, even if its network reads finish after a reset."""
+    global _epoch
+    with _lock:
+        _epoch += 1
+        _gen[0] += 1
+        _replaced.clear()
+        _errors.clear()
+        _offline[0] = False
+        state.remove_tree(state.path("sources"))
+        for name in ("catalog.json", "news.json"):
+            try:
+                os.remove(state.path(name))
+            except FileNotFoundError:
+                pass
+        if os.path.exists(state.path("sources")):
+            raise SourceError("Could not clear offline sources.")
+        return _gen[0]
+
+
+def import_batch(reads):
+    """Commit a bounded group under the list lock. Count only saved entries."""
+    with _lock:
+        listed = sources()
+        addresses = {address(u): x for x in listed for u in [x["url"]] + x["also"]}
+        ids = {x["identifier"]: x for x in listed if x["identifier"]}
+        first = _next_n(listed)
+        accepted, duplicates = [], []
+        for r in reads:
+            u = r["url"]
+            if address(u) in addresses or r["identifier"] in ids:
+                duplicates.append({"url": u})
+                continue
+            entry = source(u, r["name"], r["identifier"], n=first + len(accepted))
+            put(listed, entry)
+            addresses[address(u)] = entry
+            if r["identifier"]:
+                ids[r["identifier"]] = entry
+            accepted.append(r)
+        if accepted:
+            try:
+                for r in accepted:
+                    keep(r, required=True)
+                save_sources(listed)
+            except SourceError:
+                for r in accepted:
+                    forget(r["url"])
+                raise
+            _gen[0] += 1
+            for r in accepted:
+                _replaced[r["url"]] = object()
+                _errors.pop(r["url"], None)
+            _offline[0] = False
+        return [r["name"] for r in accepted], duplicates
 
 
 def order(urls):
@@ -770,9 +885,16 @@ def with_errors(listed):
     return listed
 
 
+def offer_id(key, v):
+    """The displayed download, independent of its position in the list."""
+    fields = [key] + [v.get(k, "") for k in ("source_url", "channel", "version", "date", "url", "sha256", "copy")]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()[:32]
+
+
 def cache_path(v):
     """Where `download` keeps `v`."""
-    name = hashlib.sha256(("%s|%s|%s" % (v["url"], v["version"], v["date"])).encode()).hexdigest()[:24]
+    identity = [v["url"], v["version"], v["date"], v.get("sha256", "").lower()]
+    name = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:24]
     return os.path.join(state.path("ipas"), name + ".ipa")
 
 
@@ -843,7 +965,7 @@ def ipa_names(v):
     _, total = ranged("bytes=0-0")
     if total < 22:
         raise RuntimeError("the host did not say how large the IPA is")
-    tail_start = max(total - 65558, 0)
+    tail_start = max(total - 65578, 0)
     tail, _ = ranged("bytes=%d-%d" % (tail_start, total - 1))
     found = zip_directory(tail)
     if found is None:
@@ -883,7 +1005,7 @@ def whole_zip(path):
         with open(path, "rb") as f:
             if f.read(2) != b"PK":
                 return False
-            f.seek(max(size - 65558, 0))
+            f.seek(max(size - 65578, 0))
             found = zip_directory(f.read())
     except OSError:
         return False

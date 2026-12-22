@@ -13,7 +13,7 @@
 .hero p { color: rgba(255,255,255,.84); font-size: 15px; margin: 2px 0 0; max-width: 78%; position: relative;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hero .bot { margin-top: auto; display: flex; align-items: center; gap: 12px; position: relative; }
-.hero .get { background: rgba(255,255,255,.95); color: #0E2260; }
+.hero .chev { color: white; opacity: 1; }
 .dots { display: flex; gap: 6px; justify-content: center; padding: 10px 0 0; }
 .dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--line); transition: width .3s var(--spring), background-color .3s; }
 .dots i.on { width: 18px; background: var(--acc); }
@@ -33,10 +33,8 @@
 /* ---------------------------------------------------------------- an app's page */
 .dhead { display: flex; gap: 16px; padding: 4px 20px 0; }
 .dhead .col { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; padding: 2px 0; }
-.dhead h1 { font-size: 23px; font-weight: 760; letter-spacing: -.02em; line-height: 1.15; margin: 0; }
+.dhead h1 { overflow-wrap: anywhere; font-size: 23px; font-weight: 760; letter-spacing: -.02em; line-height: 1.15; margin: 0; }
 .dhead .sub { color: var(--muted); font-size: 15px; }
-/* The developer and the version installed share a line: Install to LiveContainer ends where the icon ends (owner,
-   1.4.0: it was under the icon's bottom). */
 .dhead .subrow { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
 .dhead .subrow .chip { flex: none; padding-inline: 8px; }
 /* An install page's name and developer centred over Install; larger where Install to LiveContainer is not under it
@@ -57,9 +55,15 @@
 .lclink { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 24px; color: var(--acc); font-size: 13.5px; font-weight: 600; }
 .lclink svg.i { width: 18px; height: 18px; }
 .facts { display: flex; margin: 16px 20px 0; padding: 11px 0; border-top: .5px solid var(--line); border-bottom: .5px solid var(--line); }
-.facts > div { flex: 1; min-width: 0; text-align: center; position: relative; padding: 0 4px; }
-.facts > div + div::before { content: ""; position: absolute; inset-inline-start: 0; top: 6px; bottom: 6px; width: .5px; background: var(--line); }
-.facts .k { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+.facts > * { flex: 1 1 auto; max-width: 34%; min-width: 0; text-align: center; position: relative; padding: 0 4px; }
+.facts > * + *::before { content: ""; position: absolute; inset-inline-start: 0; top: 6px; bottom: 6px; width: .5px; background: var(--line); }
+.facts button span { display: block; }
+.facts button .k { display: flex; justify-content: center; align-items: center; }
+.facts button .chev { width: 10px; height: 10px; margin-inline-start: 2px; }
+.version-change { display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 26px; color: var(--acc); }
+.version-change .chev { flex: none; width: 12px; height: 12px; }
+.full-version { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.facts .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
 .facts .v { font-size: 16px; font-weight: 700; margin-top: 3px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shots { gap: 10px; padding: 16px 20px 2px; scroll-padding: 0 20px; }
 .shots .pic { flex: none; position: relative; height: 400px; min-width: 150px; max-width: 82vw; border-radius: 22px; overflow: hidden;
@@ -72,7 +76,7 @@
 .desc.open p { -webkit-line-clamp: unset; display: block; }
 .desc .morebtn { color: var(--acc); font-weight: 600; padding-top: 2px; }
 .desc h3 { font-size: 20px; font-weight: 720; margin: 0 0 6px; display: flex; gap: 8px; align-items: baseline; }
-.desc h3 small { margin-inline-start: auto; font-size: 13px; font-weight: 500; color: var(--muted); }
+.desc h3 small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline-start: auto; font-size: 13px; font-weight: 500; color: var(--muted); }
 .adv { margin: 18px 16px 0; }
 .adv > .li { min-height: 62px; }
 .adv .open { padding: 0 14px 16px; }
@@ -127,17 +131,16 @@
 .acct { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; text-align: start; }
 .avatar { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 22px;
   background: linear-gradient(160deg, #2A55C6, #15337F); flex: none; }
-.sctabs, .sccards { position: relative; display: flex; overflow-x: auto; overscroll-behavior-x: none; scrollbar-width: none; padding: 0 16px; }
-.sctabs::-webkit-scrollbar, .sccards::-webkit-scrollbar { display: none; }
-/* Their scrolling is measured from the left: in Arabic the row stays left to right, its texts right to left. */
-[dir="rtl"] .sctabs, [dir="rtl"] .sccards { direction: ltr; }
-[dir="rtl"] .sctabs > *, [dir="rtl"] .sccards > * { direction: rtl; }
-.sctabs { gap: 8px; margin-top: 10px; }
-.sctabs button { flex: none; font-weight: 600; font-size: 15px; padding: 8px 14px; border-radius: 999px; background: var(--chip); }
-.sctabs button[aria-selected="true"] { background: var(--acc); color: var(--bg); }
-.sccards { align-items: flex-start; gap: 12px; scroll-snap-type: x mandatory; scroll-padding: 0 16px; margin-top: 12px; padding-bottom: 6px; }
-.shortcut { flex: none; width: min(420px, calc(100% - 24px)); scroll-snap-align: start; background: var(--card); border-radius: 22px; padding: 16px; }
-.shortcut h3 { margin: 0 0 4px; font-size: 17px; }
+.install-options .li > .grow > :first-child { line-height: 1.25; }
+.install-options .li .small { margin-top: 3px; line-height: 1.35; }
+.install-info { margin: 8px 26px 0; }
+@media (max-width: 379px) {
+  .install-options .li { gap: 8px; padding-inline: 12px; --sep: 50px; }
+  .install-options .li > .grow > :first-child { font-size: 15px; }
+}
+.sclist { margin: 12px 16px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.shortcut { background: var(--card); border-radius: 22px; padding: 10px 16px; }
+.shortcut .rowopen { width: 100%; }
 .shortcut p { margin: 0; }
 .actions { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 6px; counter-reset: a; }
 .actions li { counter-increment: a; position: relative; background: var(--chip); border-radius: 12px; padding: 9px 12px; padding-inline-start: 34px; }
@@ -211,12 +214,11 @@ select:focus, select:focus-visible { outline: none; }
 .illu .msw { width: 34px; height: 21px; border-radius: 11px; background: #34C759; margin-inline-start: auto; position: relative; flex: none; }
 .illu .msw::after { content: ""; position: absolute; inset-inline-end: 2px; top: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; }
 .illu .hl { color: #0A7AFF; font-weight: 600; }
+.illu .grp:has(.tap) { overflow: visible; }
 .illu .tap { position: absolute; inset-inline-start: 22%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%;
   border: 3px solid #FFB300; animation: tap 1.6s ease-out infinite; }
 @keyframes tap { 0% { transform: scale(.7); opacity: 1; } 70%, 100% { transform: scale(1.25); opacity: 0; } }
 .illu .cap { font-size: 11px; color: #8A8A8E; padding: 2px 21px 10px; }
-.illu .path { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; font-size: 12.5px; font-weight: 650; color: var(--muted); padding: 10px 2px 0; }
-.illu .path span { padding: 4px 9px; border-radius: 999px; background: var(--chip); color: var(--text); }
 .codebox { margin-top: 14px; border-radius: 24px; padding: 14px; text-align: center; background: var(--soft); }
 .codebox .eyebrow { color: var(--acc); }
 .codebox .code { font: 700 44px/1.1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .14em; color: var(--acc); margin-top: 4px; direction: ltr; }
@@ -332,7 +334,7 @@ body.typing #tabs { visibility: hidden; }
 /* Turned from where it rests (a quarter back): a turn to 360° from there jumped back each time (owner, alpha.2). */
 .ring > svg.run { animation: turn 1.1s linear infinite; transform-origin: 50% 50%; }
 @keyframes turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
-.hud .ring .vl { transition: stroke-dashoffset .45s var(--ease); }
+.hud .ring .vl { transition: stroke-dashoffset .24s linear; }
 /* What no app is about (adding an IPA, BariStore starting again): its glyph alone, in the page's colours (owner,
    1.4.0-alpha.2: no squircle there). */
 .hud .glyph { display: grid; place-items: center; color: var(--acc); }
@@ -345,6 +347,7 @@ body.down #ovl { visibility: hidden; }
 .hud .state svg.i { width: 34px; height: 34px; stroke-width: 2.6; }
 .hud b { font-size: 17px; font-weight: 700; }
 .hud .msg { font-size: 14px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.hud .elapsed { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); margin-top: 3px; }
 .hud .msg.bad { color: var(--bad); }
 /* A wait the user acts on (Airplane Mode, the loopback VPN): its step pulses to be seen; Check looks at once. */
 .hud .msg.pulse { animation: pulse 1.4s ease-in-out infinite; }
@@ -408,14 +411,74 @@ body.down #ovl { visibility: hidden; }
 
 /* ---------------------------------------------------------------- motion: one layer at a time */
 /* A press: down quickly, back with a bounce (kept a moment, so a quick tap shows too). */
-.btn, .get, .circ, .li.tap, .lock, .hero, .choice, .seg button, .chiprow button, .menu button, .alert .acts button, .back, .sctabs button,
+.btn, .get, .circ, .li.tap, .lock, .hero, .choice, .seg button, .chiprow button, .menu button, .alert .acts button, .back,
 .lclink, .banner, .shots .pic, .ncard, .nrow, .textbtn, select.pick, .langpick, .acct, #side .it, .viewer .x, .desc .morebtn {
   transition: transform .45s var(--bounce), background-color .2s, opacity .2s, box-shadow .25s, color .2s; }
-.btn.press, .get.press, .circ.press, select.pick.press, .langpick.press, .seg button.press, .chiprow button.press, .sctabs button.press,
+.btn.press, .get.press, .circ.press, select.pick.press, .langpick.press, .seg button.press, .chiprow button.press,
 .viewer .x.press { transform: scale(.92); transition-duration: .12s; transition-timing-function: ease-out; }
 .hero.press, .shots .pic.press, .ncard.press, .banner.press { transform: scale(.96); transition-duration: .14s; transition-timing-function: ease-out; }
 .li.tap.press, .lock.press, .nrow.press, .acct.press, .choice.press, #side .it.press { transform: scale(.98); opacity: .65; transition-duration: .12s; }
 .menu button.press, .alert .acts button.press { background: var(--chip); transition-duration: .08s; }
 .back.press, .textbtn.press, .lclink.press, .desc .morebtn.press { opacity: .5; transition-duration: .1s; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
-  transition-duration: .01ms !important; } }
+  transition-duration: .01ms !important; }
+  /* Measure text at its final size even on the first frame. */
+  .large h1, h1.ptitle, .thin .grow.t, .shortcut .addhome span, .duo .btn span, .dhead .dl span, .rowacts button { transition: none !important; }
+}
+
+.rowopen { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: center; text-align: start; min-height: 44px; }
+.address, .preview { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.preview { white-space: pre-wrap; text-align: start; max-height: 35vh; overflow: auto; font-size: 13px; }
+.source-actions { display: flex; align-items: center; margin-top: 12px; }
+.li.endpoint { padding-block: 3px; }
+.li.endpoint .small:empty { display: none; }
+.source-actions .li { flex: 1; min-width: 0; }
+.source-actions button:not(.li) { flex: none; width: 44px; height: 48px; font-size: 21px; text-align: center; color: var(--acc); }
+.lock, .hero, .rowopen, .li.tap { appearance: none; min-width: 0; }
+.shortcut .btn.addhome { font-size: 16px; min-height: 46px; padding: 10px 12px; }
+.shortcut .btn.addhome span { min-width: 0; }
+.source-actions button:disabled { opacity: .35; }
+@media (max-width: 374px) {
+  .dhead { gap: 12px; padding-inline: 16px; }
+  .dhead h1, .dhead.ins.solo h1 { font-size: 20px; }
+  .dhead > .ring, .dhead > .i140 { width: 116px !important; height: 116px !important; }
+  .dhead > .i140 { border-radius: 26px; font-size: 44px; }
+  .dhead > .ring > svg { width: 100%; height: 100%; }
+  .dhead .i120 { width: 100px; height: 100px; border-radius: 23px; font-size: 38px; }
+}
+@media (max-width: 359px) {
+  .swipe .li.tap { gap: 6px; padding-inline: 10px; }
+  .swipe .rowopen { gap: 6px; }
+  .swipe .rowopen .small { font-size: 12px; }
+  .facts .v { font-size: 13px; }
+  .facts .k { font-size: 10px; letter-spacing: 0; }
+  .back { min-width: 44px; }
+  .back span { display: none; }
+  .li.tap:has(> .grow.t.ell) { gap: 8px; padding-inline: 12px; }
+  .li.tap > .grow.t.ell { font-size: 16px; }
+  .li.tap > .val.ell { font-size: 14px; max-width: 42%; }
+  .duo .btn { gap: 5px; padding-inline: 6px; }
+  .dhead .btn.dl { padding-inline: 6px; }
+}
+/* Host-owned module sheets stay inside the normal alert and its gestures. */
+.mbox { text-align:start; max-height: min(48dvh, 430px); overflow-y:auto; overscroll-behavior:contain; overflow-wrap:anywhere; margin-top:10px; }
+.mbox p { line-height:1.4; }
+.mmeta { display:flex; gap:12px; align-items:center; }
+.micon { width:30px; height:30px; border-radius:7px; object-fit:cover; flex:none; vertical-align:middle; }
+.lclink .micon,.lclink .sq { width:20px;height:20px;border-radius:5px; }
+.mgroup { margin-top:20px; }
+.mwarn { color:var(--bad); font-weight:500; font-size:12px; }
+.mpatch { padding:10px 12px; background:var(--bg); border-radius:12px; }
+.mpatch + .mpatch { margin-top:7px; }
+.mperiod { display:flex; background:var(--chip); border-radius:11px; padding:3px; margin-bottom:12px; }
+.mperiod button { flex:1; padding:6px; font-size:14px; border-radius:9px; }
+.mperiod button.on { background:var(--card); font-weight:600; }
+.mrnk { width:27px;height:27px; display:grid;place-items:center;border-radius:50%;font-size:14px; font-weight:650; background:var(--chip); color:var(--muted); }
+.mrnk.high { color:var(--acc); background:color-mix(in srgb,var(--acc) 12%,transparent); }
+
+.mheading { display:flex; align-items:center; gap:9px; margin:20px 4px 8px; font-weight:600; }
+.mheading .micon,.mheading .sq { width:23px; height:23px; border-radius:6px; }
+.mcontrols .grow,.mmeta { overflow-wrap:anywhere; }
+.mrisks { margin:8px 0 0; padding:0; list-style:none; }
+.mrisks li { padding:9px 0; border-top:0.5px solid var(--sep); line-height:1.35; }
+.mrisks .mhigh { font-weight:700; color:var(--bad); }

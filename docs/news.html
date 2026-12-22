@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>News · BariStore</title>
+<meta name="description" content="Read BariStore announcements, release notes and guides.">
+<meta property="og:title" content="BariStore News">
+<meta property="og:image" content="https://barismd.github.io/BariStore/logo.png">
+<meta name="theme-color" content="#f9f6e9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16346a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<style>
+
+:root {
+  --bg:#faf9f4; --text:#10234a; --muted:#495974; --line:#cbd3dc; --chip:#edf0f5; --card:#fff;
+  --acc:#1648ad; --btn:#143e99; --soft:#e1ebfa; --good:#187a46; --term:#11254c;
+  --sky:#f9f6e9; --sun:#ffac53; color-scheme:light;
+}
+@media (prefers-color-scheme:dark) {
+  :root { --bg:#0c172d; --text:#fff9e9; --muted:#b6c6df; --line:#334566; --chip:#202e49; --card:#15243e;
+    --acc:#a8caff; --btn:#244fab; --soft:#263b62; --sun:#fff1c9; --sky:#16346a; color-scheme:dark; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 72px; background: var(--bg); }
+body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
+  font: 17px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif; }
+a { color: var(--acc); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3 { margin: 0; line-height: 1.12; }
+h2 { font-size: clamp(30px, 4vw, 38px); font-weight: 750; letter-spacing: -.025em; }
+h3 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+p { margin: 0; }
+code { font: 600 .9em ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-left)); }
+.muted { color: var(--muted); }
+section { padding: 72px 0 0; }
+.head { max-width: 680px; padding: 0 4px; }
+.head p { color: var(--muted); font-size: 18px; margin-top: 10px; }
+.card { background: var(--card); border-radius: 12px; overflow: hidden; }
+header,main,footer{max-width:1040px;margin:auto;padding:0 clamp(20px,5vw,60px)}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:22px;font-size:16px;font-weight:600}
+header a{display:flex;align-items:center;gap:10px;color:var(--text);font-size:20px;font-weight:750}
+header img{border-radius:9px}
+article{border-block:1px solid var(--line);padding:clamp(26px,5vw,58px) 0}
+h1{font-size:clamp(40px,6.1vw,74px);letter-spacing:-.05em;margin:14px 0 22px;line-height:1.02}
+h2{margin:36px 0 14px;font-size:clamp(24px,3vw,32px)}
+p,li{margin:0 0 16px;line-height:1.58}
+time,.edition{font-size:14px;font-weight:650;color:var(--muted)}
+.edition{color:var(--acc);margin-inline-end:12px}
+.hero{display:grid;grid-template-columns:1fr 35%;gap:6%;align-items:center}
+figure{margin:0;background:var(--soft);padding:26px 20px 0;border-radius:22px;overflow:hidden}
+figure img{width:100%;display:block;aspect-ratio:390/465;object-fit:cover;object-position:top;border:5px solid #111;border-bottom:0;border-radius:26px 26px 0 0}
+.copy{max-width:710px}
+ul{padding-inline-start:22px}
+li::marker{color:var(--acc)}
+aside{padding:20px 24px;background:var(--soft);border-radius:16px;margin-top:26px}
+aside h2{margin-top:0;font-size:23px}
+aside p:last-child{margin:0}
+code{display:block;padding:16px;background:var(--term);border-radius:12px;color:white;line-height:1.55;overflow-wrap:anywhere}
+@media(max-width:700px){.hero{grid-template-columns:1fr;gap:10px}figure{padding:22px 12% 0}figure img{aspect-ratio:390/310}footer{flex-wrap:wrap}}
+header nav{display:flex;align-items:center;gap:18px}
+header nav a{font-size:15px;color:var(--acc);font-weight:600}
+header nav a:first-child{padding:9px 14px;background:var(--btn);color:white;border-radius:10px}
+article{display:none}
+article:target{display:block}
+article:target ~ #catalog{display:none}
+#catalog{padding:24px 0 44px;border-block:1px solid var(--line)}
+#catalog h1{font-size:clamp(38px,5vw,54px);margin:0 0 26px}
+#catalog ul{padding:0;margin:0;list-style:none}
+#catalog li{margin:0}
+.story{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:20px;color:var(--text);padding:22px 4px;border-top:1px solid var(--line)}
+.story:hover{text-decoration:none}
+.story:hover h2{text-decoration:underline}
+.story h2{margin:5px 0;font-size:clamp(19px,3vw,24px)}
+.story p{margin:0;color:var(--muted);font-size:16px;line-height:1.4}
+.story .tile{display:grid;place-items:center;width:60px;height:60px;border-radius:16px;color:white}
+.story svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.story .arrow{color:var(--acc);font-size:26px}
+#catalog li:first-child .story{padding:24px;background:var(--soft);border:none;border-radius:18px;margin-bottom:16px}
+#catalog li:nth-child(2) .story{border:none}
+.back{display:inline-block;font-weight:600;margin-bottom:24px}
+@media(max-width:560px){
+ .story{gap:12px;align-items:start}
+ .story .tile{width:40px;height:40px;border-radius:11px}
+ .story svg{width:24px;height:24px}
+ .story p{font-size:15px}
+ .story .arrow{align-self:center}
+ #catalog li:first-child .story{padding:16px}
+ header nav{gap:10px}
+ header a{font-size:17px;gap:6px}
+ header img{width:28px;height:28px}
+ header nav a:first-child{padding:8px 10px}
+}
+</style></head>
+<body>
+<header><a href="./"><img src="logo.png" width="36" height="36" alt="">BariStore</a><nav><a href="./#install">Install</a><a href="news.html">News</a></nav></header>
+<main><article id="anisette"><a class="back" href="news.html">← All news</a>
+<div class="copy"><span class="edition">BariStore 1.6.2</span><time datetime="2026-12-22">December 22, 2026</time>
+<h1>Trouble connecting to Anisette?</h1>
+<p>If an Anisette error stopped you from installing or refreshing apps, update to <strong>BariStore 1.6.2</strong> and try again. This version improves how BariStore connects to Anisette servers and switches between them when a request fails.</p>
+<aside><h2>Still seeing an error?</h2>
+<p>Open <strong>Options → Apple ID → Sign in again</strong>. Enter your password and, if Apple asks, your two-factor verification code. Then retry the install or refresh.</p>
+<p>BariStore uses your saved email address and keeps your signing certificates. You don’t need to sign out first.</p></aside>
+<p>Signing in again can help if your session needs to be renewed. If a server is temporarily unavailable, wait and try again later.</p>
+</div></article>
+<article id="modules"><a class="back" href="news.html">← All news</a>
+<div class="hero"><div><span class="edition">BariStore 1.6</span><time datetime="2026-12-21">December 21, 2026</time>
+<h1>Introducing Modules</h1><p>Until now, if you wanted a new install option in BariStore, you pretty much had to ask me to add it. With Modules you can build it yourself.</p><p>Say you’re making an app like LiveContainer. You can add your own “Install with…” button and give your apps their own section in My Apps. You don’t have to wait for me to ship an update.</p></div>
+<figure><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/modules.jpg"><img src="screens/modules.jpg" alt="Modules in Options with controls for adding modules and managing repositories"></picture></figure></div>
+<div class="copy">
+<h2>What can you build?</h2><ul><li>Making a store? List your apps in Featured and let people sign in on your website to download a build. Your site can link back to BariStore from Safari. When someone taps Download, BariStore checks with your server over HTTPS. The listing stays public, but you decide who gets the IPA.</li><li>Building a container or a companion app for a debugger? BariStore can hand off an IPA link to your app through its URL scheme, with the user’s permission. Your app handles the rest.</li><li>Want an option for one specific app? A module can ask BariStore to change files inside the IPA, like a translation or a supported Info.plist setting, and request entitlements like Increased Memory Limit before signing. You review the changes and BariStore checks what the signing profile allows.</li></ul><p>A module can also be as simple as a translation, a Shortcut or a collection of sources.</p>
+<aside><h2>Safe by design</h2><p>You can review permissions before adding a module and turn all modules off with one switch. Modules can’t read your Apple ID, pairing file or signing keys. If a companion app needs a pairing file or certificate, you choose the recipient and approve each transfer in BariStore. Only share those with apps you trust.</p><p><a href="https://github.com/barismd/BariStore/blob/main/docs/modules/README.md#before-you-install">Review permissions and sharing</a></p></aside>
+<h2>Try Modules</h2><p>Open <strong>Options → Modules</strong> to get started. I’ve opened up <a href="https://github.com/barismd/BariStore-Modules">Community Modules</a> for submissions. There’s a <a href="https://github.com/barismd/BariStore/tree/main/docs/modules">short guide</a> if you want to build your first one.</p>
+<p>You can also rename apps before installing them. That one’s built in.</p>
+<h2>New to BariStore?</h2><p>It’s a free, open source app store that lets you sideload and refresh apps on your iPhone or iPad with your own Apple ID. No computer, even for setup. It runs inside a-Shell, so BariStore doesn’t take up one of your 3 app slots.</p><p>Get a-Shell or a-Shell mini from the App Store and paste this command.</p><code>curl -fsSL https://barismd.github.io/BariStore/install.sh | sh</code></div></article>
+<article id="mobile"><a class="back" href="news.html">← All news</a><div class="copy"><time datetime="2026-12-16">December 16, 2026</time><h1>BariStore 1.5.0</h1><p>BariStore now works on mobile data too: it talks to Apple and downloads there, then asks for Airplane Mode for the step on the device. Sources can be imported and exported in bulk, up to 500 at once from a TXT or JSON list. Plus many fixes and optimizations. Update it in My Apps › Updates.</p><a href="https://github.com/barismd/BariStore/releases/tag/v1.5.0">Release notes ↗</a></div></article>
+<article id="refresh"><a class="back" href="news.html">← All news</a><div class="copy"><time datetime="2026-12-11">December 11, 2026</time><h1>Update your Refresh all Shortcut</h1><p>Since BariStore 1.4.2, Refresh all runs as Execute Long Command, which reports its progress and runs as long as a refresh needs. The old Shortcut&#x27;s Execute Command has about 10 seconds and can stop before the refresh ends. Make it again from Options › Shortcuts › Refresh all.</p><a href="https://github.com/barismd/BariStore/blob/main/docs/shortcut.md">Shortcut guide ↗</a></div></article>
+<article id="apps"><a class="back" href="news.html">← All news</a><div class="copy"><time datetime="2026-12-11">December 11, 2026</time><h1>Madeira, LinuxRunner, Andarium and LinPad</h1><p>Windows PC games, Linux and Android on your device. The apps BariStore offers itself now come from its own source, updated every hour.</p></div></article>
+<div id="catalog"><h1>News</h1><ul>
+<li><a class="story" href="#anisette"><span class="tile" style="background:#1565bd" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 15-4l3 3m0-6v6h-6M21 14a9 9 0 0 1-15 4l-3-3m0 6v-6h6"/></svg></span><div><time datetime="2026-12-22">December 22, 2026</time><h2>Trouble connecting to Anisette?</h2><p>BariStore 1.6.2 improves server connections. Here’s when to try Sign in again.</p></div><span class="arrow" aria-hidden="true">›</span></a></li>
+<li><a class="story" href="#modules"><span class="tile" style="background:#5856d6" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 1 1 6 0h4v5a3 3 0 1 1 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6z"/></svg></span><div><time datetime="2026-12-21">December 21, 2026</time><h2>Introducing Modules</h2><p>Build a store, connect a companion app or customize an installation.</p></div><span class="arrow" aria-hidden="true">›</span></a></li>
+<li><a class="story" href="#mobile"><span class="tile" style="background:#188758" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20v-3M9 20v-7M14 20V9M19 20V5"/></svg></span><div><time datetime="2026-12-16">December 16, 2026</time><h2>BariStore 1.5.0</h2><p>Install over mobile data and import sources in bulk.</p></div><span class="arrow" aria-hidden="true">›</span></a></li>
+<li><a class="story" href="#refresh"><span class="tile" style="background:#007aff" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></span><div><time datetime="2026-12-11">December 11, 2026</time><h2>Update your Refresh all Shortcut</h2><p>Recreate your Shortcut to let longer refreshes finish.</p></div><span class="arrow" aria-hidden="true">›</span></a></li>
+<li><a class="story" href="#apps"><span class="tile" style="background:#cd6115" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7"/></svg></span><div><time datetime="2026-12-11">December 11, 2026</time><h2>Madeira, LinuxRunner, Andarium and LinPad</h2><p>Four additions to the BariStore source.</p></div><span class="arrow" aria-hidden="true">›</span></a></li>
+</ul></div></main>
+<footer><a href="./#new">← What’s new</a><a href="https://github.com/barismd/BariStore">GitHub ↗</a></footer>
+</body></html>

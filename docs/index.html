@@ -120,7 +120,13 @@ section { padding: 72px 0 0; }
 .seg button::before { display:block; content:""; width:10px; height:10px; border-radius:20px; margin:auto;
   background:#fff9; border:1px solid #132d6255; transition:width .2s; }
 .seg button[aria-selected=true]::before { width:30px; background:#fff; }
-.caption { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+.caption { text-align:center; font-size:14px; max-width:300px; }
+.tasks, .quick { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:center; }
+.quick { margin:16px auto; gap:12px 24px; }
+.tasks { max-width:340px; }
+.tasks button { color:inherit; background:none; border:1px solid currentColor; font:inherit; font-size:14px; cursor:pointer; border-radius:18px; padding:8px 12px; }
+.tasks button[aria-pressed=true] { color:#102d60; background:white; }
+#start-install .cmd { display:flex; }
 /* Four facts: one card, four tiles, each with its icon */
 .facts { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 0; }
 .facts > div { padding: 28px 22px; position: relative; }
@@ -140,6 +146,8 @@ section { padding: 72px 0 0; }
 .new .peek img { display: block; width: 100%; height: auto; }
 .badge { display: inline-block; font-size: 12px; font-weight: 700; color: #fff; background: var(--btn); border-radius: 9px; padding: 2px 8px;
   margin-inline-start: 6px; vertical-align: 2px; letter-spacing: .02em; }
+
+.community-link { display:inline-block; font-weight:600; margin-top:12px; }
 
 /* What it does: two grouped lists whose rows open to say more */
 .groups { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; margin-top: 28px; }
@@ -296,11 +304,9 @@ section > :not(.head) { grid-column:2; min-width:0; }
   body { font-size: 16px; }
   .bar .wrap, .bar nav { gap: 14px; }
   .bar nav { font-size: 14px; line-height: 1.2; text-align: center; }
-  .bar nav .wide { display: none; }
   .cta { gap:8px; }
   .cta .btn, .cta .source { padding-inline:12px; font-size:15px; }
   .donate { gap:15px; }
-  .bar nav a[href="#shortcuts"] { display:none; }
   .phone { border-radius:42px; padding:7px; }
   .screen { border-radius:35px; }
   .donate a { font-size:13px; }
@@ -313,19 +319,43 @@ section > :not(.head) { grid-column:2; min-width:0; }
 
 }
 @media (max-width: 374px) {
-  .brand span { display: none; }
   .hero h1 { font-size: 38px; }
   :lang(ru) .hero h1 { font-size: 34px; }
 }
+.bar nav, .bar .brand { flex:none; white-space:nowrap; }
+.bar nav { position:relative; }
+.bar nav a[href="#install"] { background:var(--btn); color:white; border-radius:10px; padding:9px 14px; font-weight:650; }
+#moreLinks { display:flex; align-items:center; gap:inherit; }
+#menuButton { display:none; border:0; background:transparent; color:var(--text); padding:9px; cursor:pointer; }
+.bar.compact nav, .bar.compact .wrap { gap:12px; }
+.compact #menuButton { display:flex; order:1; }
+.compact #moreLinks { display:none; position:absolute; inset-block-start:calc(100% + 9px); inset-inline-end:0;
+  background:var(--card); border:1px solid var(--line); border-radius:14px; padding:5px; min-width:180px;
+  box-shadow:0 12px 35px #081c4226; text-align:start; }
+.compact #menuButton[aria-expanded="true"] + #moreLinks { display:block; }
+.compact #moreLinks a { display:block; padding:14px; border-radius:10px; }
+.compact #moreLinks a:hover, .compact #moreLinks a:focus-visible { background:var(--soft); }
+.bar.iconOnly .brand span, .bar.small .lang span { display:none; }
+.bar.small nav, .bar.small .wrap { gap:8px; }
+.bar.small .brand { font-size:17px; gap:6px; }
+.bar.small nav a[href="#install"] { padding-inline:10px; }
+@media(max-width:370px) { .bar nav a[href="#install"] { padding-inline:9px; } }
 </style>
 </head>
 <body>
 
-<header class="bar" id="bar">
+<header class="bar compact" id="bar">
   <div class="wrap">
     <a class="brand" href="#" aria-label="BariStore"><img src="logo.png" alt=""><span>BariStore</span></a>
-    <nav><a href="#install" data-t>Install</a><a href="#shortcuts" data-t>Shortcuts</a><a class="wide" href="#questions" data-t>Questions</a>
-      <a class="wide" href="https://github.com/barismd/BariStore">GitHub</a>
+    <nav>
+      <a href="#install" data-t>Install</a>
+      <a href="news.html" data-t>News</a>
+      <button id="menuButton" type="button" aria-label="Menu" data-ta="aria-label" aria-expanded="false" aria-controls="moreLinks"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <div id="moreLinks">
+        <a href="#shortcuts" data-t>Shortcuts</a>
+        <a href="#questions" data-t>Questions</a>
+        <a href="https://github.com/barismd/BariStore">GitHub</a>
+      </div>
       <label class="lang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"/></svg><span id="langname">English</span><select id="lang" aria-label="Language" data-ta="aria-label"></select></label></nav>
   </div>
 </header>
@@ -349,18 +379,23 @@ section > :not(.head) { grid-column:2; min-width:0; }
       <div class="phone" id="phone">
         <div class="screen">
           <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/featured.jpg"><img draggable="false" src="screens/featured.jpg" alt="Featured: apps and sources to install" data-ta="alt"></picture>
-          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/app.jpg"><img draggable="false" class="on" src="screens/app.jpg" alt="An app: its versions and options" data-ta="alt"></picture>
-          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/lc-apps.jpg"><img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt"></picture>
-          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/my-apps.jpg"><img draggable="false" src="screens/my-apps.jpg" alt="My Apps: installed apps and the days they have left" loading="lazy" data-ta="alt"></picture>
           <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/news.jpg"><img draggable="false" src="screens/news.jpg" alt="News: what your sources post" loading="lazy" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/app.jpg"><img draggable="false" class="on" src="screens/app.jpg" alt="An app: its versions and options" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/my-apps.jpg"><img draggable="false" src="screens/my-apps.jpg" alt="My Apps: installed apps and the days they have left" loading="lazy" data-ta="alt"></picture>
+          <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/lc-apps.jpg"><img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt"></picture>
         </div>
+      </div>
+      <div class="tasks">
+        <button type="button" data-shot="0" data-t>Sources and updates</button>
+        <button type="button" data-shot="2" data-t>Install</button>
+        <button type="button" data-shot="3" data-t>My Apps</button>
       </div>
       <div class="seg" role="tablist" aria-label="Screens" data-ta="aria-label">
         <button type="button" role="tab" aria-selected="false" aria-label="Featured" data-ta="aria-label"></button>
-        <button type="button" role="tab" aria-selected="true" aria-label="App" data-ta="aria-label"></button>
-        <button type="button" role="tab" aria-selected="false" aria-label="LiveContainer"></button>
-        <button type="button" role="tab" aria-selected="false" aria-label="My Apps" data-ta="aria-label"></button>
         <button type="button" role="tab" aria-selected="false" aria-label="News" data-ta="aria-label"></button>
+        <button type="button" role="tab" aria-selected="true" aria-label="App" data-ta="aria-label"></button>
+        <button type="button" role="tab" aria-selected="false" aria-label="My Apps" data-ta="aria-label"></button>
+        <button type="button" role="tab" aria-selected="false" aria-label="LiveContainer"></button>
       </div>
       <p class="caption" id="caption" aria-live="polite">Apps and sources to install</p>
     </div>
@@ -382,6 +417,8 @@ section > :not(.head) { grid-column:2; min-width:0; }
     </div>
     <div class="need"><span data-t>iPhone or iPad, iOS 27 or newer</span><span>Wi-Fi</span><span data-t>A free Apple ID or a certificate</span></div>
     <p class="elsewhere" data-t>Open this page on your iPhone or iPad: BariStore is installed there.</p>
+    <div class="quick"><a href="#migration" data-t>I use BariStore in Open Minis or rootshell.</a>
+      <a href="links.html" data-t>Create a link</a></div>
     <ol class="steps card">
       <li><h3 data-t>Get the apps</h3>
         <p data-t>From the App Store.</p>
@@ -399,13 +436,13 @@ section > :not(.head) { grid-column:2; min-width:0; }
           <div class="cmd link"><code id="profile" dir="ltr">https://barismd.github.io/<wbr>BariStore/<wbr>loopback.yaml</code><button class="copy" type="button" data-copy="profile">Copy</button></div>
         </details></li>
       <li id="start-install"><h3 data-t>Install BariStore</h3>
+        <p data-t>Paste this command into the app</p>
+        <div class="cmd"><code id="cmd" dir="ltr">curl -fsSL https://barismd.github.io/<wbr>BariStore/<wbr>install.sh | sh</code><button class="copy" type="button" data-copy="cmd">Copy</button></div>
+        <p class="divider" data-t>or</p>
         <div class="apps"><a href="ashell://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-t>Run installer</span></a></div>
         <details class="manual"><summary data-t>Install manually</summary>
         <p data-t>Open a specific app</p>
-        <div class="apps"><a href="ashellmini://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh">a-Shell mini</a><a href="ashellplus://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh">a-Shell</a></div>
-        <p class="divider" data-t>or</p>
-        <p data-t>Paste this command into the app</p>
-        <div class="cmd"><code id="cmd" dir="ltr">curl -fsSL https://barismd.github.io/<wbr>BariStore/<wbr>install.sh | sh</code><button class="copy" type="button" data-copy="cmd">Copy</button></div></details></li>
+        <div class="apps"><a href="ashellmini://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh">a-Shell mini</a><a href="ashellplus://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh">a-Shell</a></div></details></li>
       <li><h3 data-t>Type <code>baristore</code></h3>
         <p data-t>The store opens and guides you through the rest: Developer Mode, pairing and your Apple ID.</p></li>
     </ol>
@@ -414,10 +451,18 @@ section > :not(.head) { grid-column:2; min-width:0; }
 
   <section id="new">
     <div class="head">
-      <h2><span data-t>What's new</span><span class="badge">1.5</span></h2>
-      <p data-t>Drawn anew, as iOS draws its apps.</p>
+      <h2><span data-t>What's new</span> <bdi class="badge" dir="ltr">1.6.1</bdi></h2>
+      <a class="community-link" href="https://github.com/barismd/BariStore-Modules"><span data-t>Community Modules</span> <bdi aria-hidden="true">↗</bdi></a>
     </div>
     <div class="news">
+      <div class="card new" id="modules">
+        <div class="top"><span class="sq" style="background:#5856D6"><svg viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 1 1 6 0h4v5a3 3 0 1 1 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6z"/></svg></span><div><h3 data-t>Modules</h3><p data-t>Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.</p><a class="community-link" href="news.html#modules" data-t>Learn more…</a></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/modules.jpg"><img draggable="false" src="screens/modules.jpg" alt="Modules" loading="lazy" data-ta="alt"></picture></div></div>
+      </div>
+      <div class="card new">
+        <div class="top"><span class="sq" style="background:#007AFF"><svg viewBox="0 0 24 24"><path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg></span><div><h3 data-t>Rename an app</h3><p data-t>Choose a new name in Advanced before installing. The new name appears on your Home Screen.</p></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/rename.jpg"><img draggable="false" src="screens/rename.jpg" alt="Rename an app" loading="lazy" data-ta="alt"></picture></div></div>
+      </div>
       <div class="card new">
         <div class="top"><span class="sq" style="background:#34C759"><svg viewBox="0 0 24 24"><path d="M5 19v-3M10 19v-6M15 19v-9M20 19V6"/></svg></span><div><h3 data-t>Works on mobile data</h3><p data-t>No Wi-Fi? Apple and downloads go on mobile data, and the device's step asks for Airplane Mode.</p></div></div>
         <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/cellular.jpg"><img draggable="false" src="screens/cellular.jpg" alt="No Wi-Fi: BariStore asks to continue on mobile data" loading="lazy" data-ta="alt"></picture></div></div>
@@ -540,9 +585,10 @@ section > :not(.head) { grid-column:2; min-width:0; }
         <h2 data-t>Safe by design</h2>
         <ul class="checks card">
           <li data-t><b>Your password stays on your device</b>It is never saved or sent: Apple's sign-in turns it into a one-time proof.</li>
-          <li data-t><b>No BariStore server</b>No accounts, no analytics. BariStore talks only to Apple, an anisette server and your sources.</li>
+          <li data-t><b>No BariStore account</b>Optional providers handle sign-in on their own websites.</li>
           <li data-t><b>The anisette server never sees your Apple ID</b>It only supplies device-identity data. You can choose your own.</li>
-          <li data-t><b>Your keys stay with you</b>The pairing record and signing key stay in a-Shell's own folder.</li>
+          <li data-t><b>Review module permissions</b>Modules cannot read your Apple ID, signing keys or pairing file. Check proposed changes before signing.</li>
+          <li data-t><b>You choose who receives files</b>Each module request to send a certificate or pairing file needs your approval. Only choose an app you trust.</li>
           <li data-t><b>Open source</b>BariStore is MIT licensed, a-Shell is BSD.</li>
         </ul>
       </div>
@@ -559,7 +605,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
             <p data-t>You can browse on mobile data. Pairing and Shortcuts need Wi-Fi. To install or refresh, open BariStore and choose Continue on mobile data. Keep the loopback VPN connected.</p></details>
           <details><summary data-t>a-Shell or a-Shell mini?</summary>
             <p data-t>Either; BariStore works the same in both. a-Shell mini is smaller.</p></details>
-          <details><summary data-t>I use BariStore in Open Minis or rootshell.</summary>
+          <details id="migration"><summary data-t>I use BariStore in Open Minis or rootshell.</summary>
             <p data-t>It keeps working, but new features and fixes come only in a-Shell. Options › Switch to a-Shell moves everything in one password-locked file, with no setup again. <a href="https://github.com/barismd/BariStore/blob/main/docs/switching.md">About users on Minis &amp; rootshell</a>.</p></details>
         </div>
       </div>
@@ -570,7 +616,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
 </main>
 
 <footer>
-  <div class="wrap" style="padding-bottom:20px"><a class="devdocs" href="links.html" data-t>Developer documentation ↗</a></div>
+  <div class="wrap" style="padding-bottom:24px;gap:12px;justify-content:flex-start"><a class="devdocs" href="news.html" data-t>News</a> <a class="devdocs" href="links.html" data-t>Developer documentation ↗</a></div>
   <div class="wrap"><span data-t>BariStore · MIT licence · <a href="https://github.com/barismd/BariStore">GitHub</a></span>
   <span data-t>Not affiliated with Apple. Apps come from their publishers.</span></div>
 </footer>
@@ -616,7 +662,7 @@ async function useLanguage(code) {
   document.getElementById("langname").textContent = LANGUAGES.find(([c]) => c === code)[1];
   copyButtons.forEach((b) => { b.textContent = t("Copy"); });
   showShot(shot);
-
+  fitMenu();
 }
 const langSelect = document.getElementById("lang");
 langSelect.innerHTML = LANGUAGES.map(([c, name]) => `<option value="${c}">${name}</option>`).join("");
@@ -627,24 +673,61 @@ langSelect.addEventListener("change", () => {
 
 // The bar's line shows once the page scrolls.
 const bar = document.getElementById("bar");
+const menuButton = document.getElementById("menuButton");
+const moreLinks = document.getElementById("moreLinks");
+function closeMenu() { menuButton.setAttribute("aria-expanded", "false"); }
+function fitMenu() {
+  closeMenu();
+  bar.classList.remove("compact", "small", "iconOnly");
+  const wrap = bar.querySelector(".wrap");
+  const tight = () => {
+    const style = getComputedStyle(wrap);
+    return bar.querySelector(".brand").offsetWidth + bar.querySelector("nav").offsetWidth +
+      parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) > wrap.clientWidth;
+  };
+  if (tight()) bar.classList.add("compact");
+  if (tight()) bar.classList.add("small");
+  if (tight()) bar.classList.add("iconOnly");
+}
+menuButton.addEventListener("click", () => menuButton.setAttribute("aria-expanded",
+  String(menuButton.getAttribute("aria-expanded") !== "true")));
+function dismissMenu(event) { if (!menuButton.contains(event.target)) closeMenu(); }
+document.addEventListener("click", dismissMenu);
+document.addEventListener("focusin", event => {
+  if (!moreLinks.contains(event.target)) dismissMenu(event);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && menuButton.getAttribute("aria-expanded") === "true") {
+    closeMenu();
+    menuButton.focus();
+  }
+});
+addEventListener("resize", fitMenu);
+fitMenu();
 addEventListener("scroll", () => bar.classList.toggle("scrolled", scrollY > 4), { passive: true });
 
 // Change the phone screen by tap, swipe or keyboard.
 const shots = [...document.querySelectorAll(".screen img")], segs = [...document.querySelectorAll(".seg button")];
-const captions = ["Apps and sources to install", "An app, its versions and options", "LiveContainer's apps, opened with JIT in one tap", "Your apps and the days they have left", "What your sources post"];
-let shot = 1;
+const captions = ["Apps and sources to install", "What your sources post", "An app, its versions and options", "Your apps and the days they have left", "LiveContainer's apps, opened with JIT in one tap"];
+let shot = 2;
 function showShot(i) {
   shot = (i + shots.length) % shots.length;
+  for (const b of document.querySelectorAll("[data-shot]"))
+    b.setAttribute("aria-pressed", String(+b.dataset.shot === (shot < 2 ? 0 : shot === 2 ? 2 : 3)));
   shots.forEach((s, k) => { s.classList.toggle("on", k === shot); s.hidden = k !== shot; });
   segs.forEach((b, k) => b.setAttribute("aria-selected", String(k === shot)));
   document.getElementById("caption").textContent = t(captions[shot]);
 }
+for (const b of document.querySelectorAll("[data-shot]")) b.onclick = () => showShot(+b.dataset.shot);
 segs.forEach((b, k) => b.addEventListener("click", () => { showShot(k); }));
 document.querySelector(".seg").addEventListener("keydown", e => {
   if (!["ArrowLeft","ArrowRight"].includes(e.key)) return;
   e.preventDefault();
   showShot(shot + ((e.key === "ArrowRight") === (document.dir !== "rtl") ? 1 : -1));
   segs[shot].focus();
+});
+document.querySelector('a[href="#migration"]').addEventListener("click", () => {
+  document.getElementById("migration").open = true;
 });
 const phone = document.getElementById("phone");
 let x0 = null;

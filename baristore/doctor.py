@@ -1,5 +1,5 @@
 """Options › Help › Log: one block of plain text to paste when something
-fails, with the recent log; "Run checks" adds network, tunnel and sign-in
+fails, with the recent log; "Run checks" adds network, tunnel and Anisette
 checks. Made public by `public` (the log is posted in issues): no password,
 token, key or pairing record, no Apple ID, name, team, device name or UDID,
 certificate name, email address, URL user, query or fragment, home or
@@ -106,13 +106,14 @@ def _report(app, checks):
     add("team", "%s%s" % (team[0] if team else "-", " (%s)" % team[2] if len(team) > 2 else ""))
     if checks:
         chosen = anisette.chosen()
-        servers = [chosen] if chosen else anisette.SERVERS
-        for server in servers:
-            add("anisette", "%-32s %s" % (server, reach(server + "/v3/client_info")))
-        # A made-up account through the first (or the chosen) server: tells
-        # which client Apple takes from this network today.
-        for claim in anisette.CLAIMS:
-            add("sign-in", "as %-12s %s" % (claim, gsa.probe(servers[0], claim)))
+        if not chosen:
+            anisette.refresh(failed=True)
+        for server in anisette.routes():
+            try:
+                anisette.advertised(gsa.http_client(), server)
+                add("anisette", "%-32s v3 OK" % server)
+            except RuntimeError as e:
+                add("anisette", str(e))
         add("github", reach("https://api.github.com/repos/SideStore/SideStore/releases?per_page=1"))
     entries = install.installed()
     add("installed", "%d app(s)" % len(entries))
@@ -164,7 +165,7 @@ def private_words(app):
             words += [c.name, c.team, c.team_name]
     except OSError:         # a 1.3.x certificate not moved: the log is still shown
         pass
-    return sorted({w.strip() for w in words if isinstance(w, str) and len(w.strip()) >= 3
+    return sorted({w.strip() for w in words if isinstance(w, str) and w.strip()
                    and w.strip().lower() not in GENERIC | {"certificate"}}, key=len, reverse=True)
 
 
@@ -179,9 +180,15 @@ def redact(text, words):
 def public(app, text):
     """`text` as it may be posted: the private words, emails, URLs' users,
     queries and fragments, and the home and app-container paths taken out."""
+    def origin(match):
+        try:
+            parsed = urllib.parse.urlsplit(match.group())
+            return parsed.scheme + "://" + (parsed.hostname or "[hidden]") + "/…"
+        except ValueError:
+            return "[hidden]"
+
+    text = re.sub(r"""[a-zA-Z][\w+.-]*://[^\s"'<>]+""", origin, text)
     text = redact(text, private_words(app))
-    text = re.sub(r"(\w+://)[^\s/?#]*@", r"\1", text)
-    text = re.sub(r"(\w+://[^\s?#]*)[?#][^\s\"'<>)]*", "\\1?…", text)
     text = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[email]", text)
     text = re.sub(r"/(?:private/)?var/containers/Bundle/Application/[0-9A-Fa-f-]+", "<app>", text)
     home = os.path.expanduser("~")
@@ -191,7 +198,7 @@ def public(app, text):
     return text
 
 
-def issue(app, kind, title, text, logs, photos=0):
+def issue(app, kind, title, text, logs, photos=0, *, preview=False):
     """A GitHub issue to open (`kind` "bug": Report a problem, "idea":
     Request or suggestion): (its address, the whole report, what the address
     left out: "" nothing, LOG the log's oldest lines, ALL all of it, the text
@@ -199,7 +206,8 @@ def issue(app, kind, title, text, logs, photos=0):
     title is marked as issue #22's was; GitHub takes the labels only from
     those who may set them. `photos`: how many the page copied, to be pasted
     where the issue says."""
-    words = private_words(app)
+    # The preview lets the author review their own wording. Logs are always filtered.
+    words = [] if preview else private_words(app)
     title = redact(" ".join(title.split()) or " ".join(text.split())[:80], words)
     title = ("[Bug] " if kind == "bug" else "[Feature Request] ") + title
     pasted = ("\n\n" + (PHOTO if photos == 1 else PHOTOS % photos)) if photos else ""

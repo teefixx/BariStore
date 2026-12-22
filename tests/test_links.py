@@ -138,6 +138,17 @@ class Parse(unittest.TestCase):
 
 
 class FromUrl(unittest.TestCase):
+    def test_appnest_and_module_links_coexist(self):
+        for command, kind, parts in [
+            ("openlc", "lcstart", ["org.example.guest"]),
+            ("module", "module", ["add", "https://example.org/module.json"]),
+            ("action", "action", ['[{"app":"org.example.guest"}]']),
+        ]:
+            with self.subTest(kind=kind):
+                line = shlex.join(["baristore", command, *parts])
+                address = "ashellmini://" + urllib.parse.quote(line, safe="")
+                self.assertEqual(links.parse(links.from_url(address)), {"kind": kind, "parts": parts})
+
     def test_a_link_as_a_shell_opens_it(self):
         for link, kind, parts in MADE:
             self.assertEqual(links.read(links.from_url(link)), {"kind": kind, "parts": parts}, link)

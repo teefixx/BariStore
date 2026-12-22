@@ -28,12 +28,14 @@ import base64
 import binascii
 import re
 import shlex
+import json
 import urllib.parse
 
 from .log import line as log
 
-KINDS = {"source": ("url",), "app": ("id",), "sourceapp": ("url", "id"), "ipa": ("url",),
-         "certificate": ("url", "url"), "jit": ("id",), "lcjit": ("id",), "lcstart": ("id",)}
+KINDS = {"module": ("id", "id"), "action": ("json",), "source": ("url",), "app": ("id",), "sourceapp": ("url", "id"), "ipa": ("url",),
+         "certificate": ("url", "url"), "jit": ("id",), "lcjit": ("id",)}
+KINDS["lcstart"] = ("id",)  # AppNest guest without JIT
 MOST = 4096
 ID = re.compile(r"[A-Za-z0-9.-]+")
 
@@ -75,6 +77,28 @@ def _unbase64(part):
     return text
 
 
+def steps(kind, parts):
+    if kind == "module":
+        return [{"module": url(parts[1])}] if parts[0] == "add" else [{"command": [identifier(x) for x in parts]}]
+    try:
+        data = json.loads(parts[0])
+        if not isinstance(data, list) or not 1 <= len(data) <= 12:
+            raise ValueError
+        result = []
+        for i, d in enumerate(data):
+            if not isinstance(d, dict) or len(d) != 1:
+                raise ValueError
+            k, v = next(iter(d.items()))
+            if k not in ("module", "source", "ipa", "app") or not isinstance(v, str) or not v:
+                raise ValueError
+            if k in ("ipa", "app") and i != len(data) - 1:
+                raise ValueError
+            result.append({k: identifier(v) if k == "app" else url(v)})
+        return result
+    except (ValueError, RecursionError):
+        raise LinkError("This link cannot be opened.")
+
+
 def parse(args):
     """The link `baristore open ARGS` stands for: {"kind", "parts"}, or
     LinkError."""
@@ -97,6 +121,9 @@ def parse(args):
         raise LinkError("This link has a part too many.")
     if any(len(p) > MOST for p in parts):
         raise LinkError("This link is too long.")
+    if kind in ("module", "action"):
+        steps(kind, parts)
+        return {"kind": kind, "parts": parts}
     parts = [url(p) if w == "url" else identifier(p) for p, w in zip(parts, want)]
     if kind == "certificate" and parts[0] == parts[1]:
         raise LinkError("The certificate and its profile are the same file.")
@@ -156,6 +183,8 @@ def from_url(address):
         return ["lcjit", words[3]]
     if words == ["baristore"]:
         return {"do": "show"}
+    if words[:2] in (["baristore", "module"], ["baristore", "action"]):
+        return words[1:]
     if words[:2] == ["baristore", "open"]:
         return words[2:]
     return None

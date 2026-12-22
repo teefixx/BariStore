@@ -3,7 +3,7 @@
  *  a quick tap too (:active lasts as long as the finger, too short to see on a tap); a press that turns into a
  *  scroll lets go at once. */
 const PRESSABLE = ".btn, .get, .circ, .li.tap, .lock, .hero, .choice, .seg button, .chiprow button, .menu button, .alert .acts button, "
-  + ".back, .sctabs button, .lclink, .banner, .shots .pic, .ncard, .nrow, .textbtn, select.pick, .langpick, .acct, #side .it, "
+  + ".back, .lclink, .banner, .shots .pic, .ncard, .nrow, .textbtn, select.pick, .langpick, .acct, #side .it, "
   + ".viewer .x, .desc .morebtn, .switch, #tabs button, #exit .half";
 let pressed = null;
 function letGo(now) {
@@ -86,6 +86,7 @@ function toast(msg, bad) {
   document.querySelectorAll(".toast").forEach((el) => el.remove());
   const el = document.createElement("div");
   el.className = "toast";
+  el.setAttribute("role", bad ? "alert" : "status");
   el.innerHTML = `<span class="ok${bad ? " bad" : ""}">${ic(bad ? "x" : "check")}</span><span></span>`;
   el.lastChild.textContent = tr(msg);
   document.body.appendChild(el);
@@ -329,16 +330,31 @@ function wantedLanguage() {
   return set && LANGUAGES.some(([c]) => c === set) ? set : languageOf([...(S?.languages || []), ...(navigator.languages || [navigator.language])]);
 }
 /** Loads the catalog of `code` (once it changed) and draws the page again. */
-async function useLanguage(code) {
+let languageRequest = 0, retryLanguage = 0;
+async function useLanguage(code, attempt = 0) {
+  const request = ++languageRequest;
+  clearTimeout(retryLanguage);
   if (code === LANG_CODE) return;
   let catalog = {};
   if (code !== "en") {
-    try { catalog = await (await timed(T + "/lang/" + code + ".json", {}, 10000)).json(); } catch (e) { return; }
+    try {
+      const response = await timed(T + "/lang/" + code + ".json", {}, 10000);
+      if (!response.ok) throw new Error("language");
+      catalog = await response.json();
+      if (!catalog || typeof catalog.Done !== "string") throw new Error("language");
+    }
+    catch (e) {
+      if (request === languageRequest && attempt < 3)
+        retryLanguage = setTimeout(() => useLanguage(wantedLanguage(), attempt + 1), 600 * 2 ** attempt);
+      return;
+    }
   }
+  if (request !== languageRequest || code !== wantedLanguage()) return;
   applyLanguage(code, catalog);
   if (S) render();
 }
 function applyLanguage(code, catalog) {
+  translations.clear();
   LANG = catalog; LANG_CODE = code;
   pluralRules = new Intl.PluralRules(locale());
   LANG_PATTERNS = Object.keys(catalog).filter((k) => /\{\d\}/.test(k)).map((k) => {
@@ -356,11 +372,21 @@ function applyLanguage(code, catalog) {
 }
 function fill(text, args) { return args.length ? text.replace(/\{(\d)\}/g, (m, i) => args[+i] ?? m) : text; }
 function t(text, ...args) {
-  const v = LANG[text];
+  const v = moduleText(text) || LANG[text];
   return fill(typeof v === "string" && v ? v : text, args);
 }
 /** What BariStore says, translated: the whole text, else its pattern, else sentence by sentence. */
+const translations = new Map();
 function tr(text) {
+  if (!text || LANG_CODE === "en" || typeof text !== "string" || text.length < 80 || text.length > 12000)
+    return translateText(text);
+  if (translations.has(text)) return translations.get(text);
+  const translated = translateText(text);
+  if (translations.size >= 128) translations.delete(translations.keys().next().value);
+  translations.set(text, translated);
+  return translated;
+}
+function translateText(text) {
   if (!text || LANG_CODE === "en") return text || "";
   text = String(text);
   const whole = trOne(text);
@@ -379,7 +405,7 @@ function tr(text) {
   return parts.map((p, i) => i % 2 && p === " " && /[。！？]$/.test(parts[i - 1]) ? "" : p).join("");
 }
 function trOne(text) {
-  const v = LANG[text];
+  const v = moduleText(text) || LANG[text];
   if (typeof v === "string" && v) return v;
   for (const p of LANG_PATTERNS) {
     const m = p.re.exec(text);
@@ -456,7 +482,7 @@ function ringIcon(app, left, size = "i44") {
 }
 function toggleRow(id, label, note, on, disabled, icon = "") {
   return `<div class="li">${icon}<div class="grow"><div>${label}</div>${note ? `<div class="muted small">${note}</div>` : ""}</div>
-    <label class="switch"><input type="checkbox" switch data-id="${id}" ${on ? "checked" : ""} ${disabled ? "disabled" : ""}
+    <label class="switch"><input type="checkbox" switch aria-label="${esc(label)}" data-id="${id}" ${on ? "checked" : ""} ${disabled ? "disabled" : ""}
       onchange="toggled(this.dataset.id, this.checked)"><span></span></label></div>`;
 }
 /** A row that opens a page. */
@@ -467,6 +493,7 @@ function navRow(onclick, icon, label, value = "") {
  *  back and forth. */
 const pendingSettings = {};
 function toggled(id, value) {
+  if (id.startsWith("mod:")) return moduleToggle(id.split(":"), value);
   if (id.startsWith("opt:")) { cur().opts[id.slice(4)] = value; render(); return; }
   if (id.startsWith("page:")) { cur()[id.slice(5)] = value; render(); return; }
   if (id.startsWith("draft:")) { cur().draft[id.slice(6)] = value; return; }
@@ -476,13 +503,26 @@ function toggled(id, value) {
   applyTheme();
 }
 /** Settings changed on the page at once, kept over the polls until BariStore has them; put back if it refused. */
+let saving = Promise.resolve(), settingSeq = 0;
+const lastWrite = {};
 function saveSettings(patch) {
+  const seq = ++settingSeq;
   Object.assign(S.settings, patch);
   Object.assign(pendingSettings, patch);
-  return act("settings", { settings: patch }).then((r) => {
-    if (!r.ok) { for (const k in patch) delete pendingSettings[k]; rev = ""; poll(); }
+  for (const k of Object.keys(patch)) lastWrite[k] = seq;
+  saving = saving.then(async () => {
+    const settings = Object.fromEntries(Object.entries(patch).filter(([k]) => lastWrite[k] === seq));
+    if (!Object.keys(settings).length) return { ok: true };
+    const r = await act("settings", { settings }, false);
+    for (const k of Object.keys(settings)) {
+      if (lastWrite[k] === seq) delete pendingSettings[k];
+    }
+    if (!r.ok) toast(r.message, true);
+    rev = "";
+    await poll();
     return r;
   });
+  return saving;
 }
 /** A file picker. Its input stays in the page until it answers: iOS can drop a detached one, and its change event
  *  with it, while it copies a big file out of Files. */

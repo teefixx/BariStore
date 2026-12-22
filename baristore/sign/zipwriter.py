@@ -48,11 +48,21 @@ class _NewEntry:
         out = self.deflate.flush()
         self.csize += len(out)
         self.w.f.write(out)
-        if self.usize >= _MAX32 or self.csize >= _MAX32:
-            raise ValueError("%s is too big for one zip entry" % self.rec.name.decode("utf-8", "replace"))
+        big = self.usize >= _MAX32 or self.csize >= _MAX32
         end = self.w.f.tell()
         self.w.f.seek(self.header_at + 14)
-        self.w.f.write(struct.pack("<III", self.crc, self.csize, self.usize))
+        if big:
+            # The reserved local extra becomes a ZIP64 field. Both local
+            # sizes are sentinels even if only one requires 64 bits.
+            self.rec.version = 45
+            self.w.f.seek(self.header_at + 4)
+            self.w.f.write(struct.pack("<H", 45))
+            self.w.f.seek(self.header_at + 14)
+            self.w.f.write(struct.pack("<III", self.crc, _MAX32, _MAX32))
+            self.w.f.seek(self.header_at + 30 + len(self.rec.name))
+            self.w.f.write(struct.pack("<HHQQ", 1, 16, self.usize, self.csize))
+        else:
+            self.w.f.write(struct.pack("<III", self.crc, self.csize, self.usize))
         self.w.f.seek(end)
         self.rec.crc, self.rec.csize, self.rec.usize = self.crc, self.csize, self.usize
         self.w.records.append(self.rec)
@@ -79,7 +89,8 @@ class ZipWriter:
         raw, flags = self._name(name)
         dostime, dosdate = _dos_time(time.localtime())
         rec = _Record(raw, flags, 8, dostime, dosdate, 0, 0, 0, 0, (0o100000 | (mode & 0o7777)) << 16, 20)
-        self._local(rec)
+        # Reserve a padding extra before streaming an entry of unknown length.
+        self._local(rec, struct.pack("<HHQQ", 0xffff, 16, 0, 0))
         return _NewEntry(self, rec, rec.offset)
 
     def add(self, name, data, mode):
@@ -114,7 +125,10 @@ class ZipWriter:
         rec = _Record(raw, flags | (info.flag_bits & 0x6), info.compress_type, dostime, dosdate, info.CRC,
                       info.compress_size, info.file_size, 0, info.external_attr, 45 if big else 20)
         extra = struct.pack("<HHQQ", 1, 16, info.file_size, info.compress_size) if big else b""
+        if big:
+            rec.csize = rec.usize = _MAX32
         self._local(rec, extra)
+        rec.csize, rec.usize = info.compress_size, info.file_size
         left = info.compress_size
         while left:
             piece = source.read(min(left, 1 << 20))

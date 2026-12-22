@@ -34,6 +34,10 @@ class PortalError(Exception):
 SESSION_EXPIRED = 1100
 
 
+class HeadersUnavailable(PortalError):
+    """No request reached Apple. Other team queries need the same headers."""
+
+
 class SessionEnded(PortalError):
     """The developer services refused the session's token (1100, or HTTP
     401): its account is marked `ended`, and a new token, else a new sign-in,
@@ -168,7 +172,7 @@ class Portal:
         try:
             a = self.gs.portal_headers()
         except (RuntimeError, ValueError, KeyError, TypeError, OSError, http.HttpError) as e:
-            raise PortalError(str(e)) from e
+            raise HeadersUnavailable(str(e)) from e
         h = self.gs.base_headers(False)
         h.update(dict(a.pairs()))
         h["X-Apple-GS-Token"] = self.account.xcode_token
@@ -206,6 +210,8 @@ class Portal:
                     log("portal: %s: HTTP %d; again in %d s" % (endpoint, r.status, waits[0]))
                     time.sleep(waits.pop(0))
                     continue
+                if endpoint == "listTeams" and r.status == 403:
+                    raise PortalError("Apple denied access to the team list (HTTP 403).")
                 message = "developer services answered HTTP %d: %s" % (r.status, text[:160].decode("utf-8", "replace"))
                 if r.status == 401:
                     self.account.ended = True

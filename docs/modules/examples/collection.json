@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "org.example.collection",
+  "author": "Example Workshop",
+  "name": "Collection",
+  "version": "1.0.0",
+  "featured": ["com.kdt.livecontainer", "com.SideStore.SideStore"],
+  "folder": ["com.kdt.livecontainer", "com.SideStore.SideStore"],
+  "news": [{"title": "Welcome", "body": "Open Sources → Module sources → Collection to see matching apps from your sources."}],
+  "settings": {"featured": true, "news": true, "folder": true},
+  "commands": {"news": "news", "browse": "featured"}
+}

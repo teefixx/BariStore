@@ -37,7 +37,19 @@ class InstallError(Exception):
     pass
 
 
+class RegistryError(InstallError):
+    """iOS finished installation. Only the local record needs retrying."""
+
+
+
 LIVECONTAINER_COPIES = ("LiveContainer2", "LiveContainer3")
+
+
+def clean_name(value):
+    if not isinstance(value, str) or len(value) > 80 or any(
+            not ch.isprintable() and ch not in ("\u200d", "\u00a0") for ch in value):
+        raise ValueError("Invalid app name.")
+    return value.strip()
 
 
 class Options:
@@ -55,21 +67,23 @@ class Options:
     keeps the identifier it has)."""
 
     def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
-                 keep_id=False):
+                 keep_id=False, rename="", effects=None):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
+        self.rename = clean_name(rename)
+        self.effects = dict(effects) if isinstance(effects, dict) else {}
         self.copy = copy if copy in LIVECONTAINER_COPIES else ""
         self.main_profile, self.keep_id = main_profile, keep_id
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
-                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id}
+                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id, "rename": self.rename, **({"effects": self.effects} if self.effects else {})}
 
     @classmethod
     def of(cls, d):
         d = d if isinstance(d, dict) else {}
         text = lambda k: d.get(k) if isinstance(d.get(k), str) else ""
         return cls(d.get("remove_extensions") is True, d.get("increased_memory") is True, text("icon"), text("copy"),
-                   d.get("main_profile") is True, d.get("keep_id") is True)
+                   d.get("main_profile") is True, d.get("keep_id") is True, text("rename"), d.get("effects"))
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
@@ -77,7 +91,7 @@ FIELDS = {"bundle_id": "", "original_id": "", "name": "", "version": "", "source
           "team": "", "expires": 0, "installed_at": 0, "icon_url": "", "ids": {}, "increased_memory": False,
           "kind": "", "cert_serial": "", "store_key": "", "origin": "", "channel": "", "custom_icon": "",
           "lc_cert": "", "jit_requests": [], "jit_read": False, "version_date": "", "ipa_version": "",
-          "ipa_build": ""}
+          "ipa_build": "", "ipa_id": "", "profile_groups": {}}
 
 
 class Installed:
@@ -139,7 +153,7 @@ class Installed:
         refresh): its own, and Increased Memory Limit kept once it has it."""
         o = self.options
         return Options(o.remove_extensions, o.increased_memory or self.increased_memory, o.icon, o.copy,
-                       o.main_profile, o.keep_id)
+                       o.main_profile, o.keep_id, o.rename, o.effects)
 
 
 def custom_identifier(typed, team):
@@ -230,7 +244,7 @@ def save_installed(entries):
     try:
         state.write_private(registry_path(), json.dumps([e.json() for e in entries], indent=2))
     except OSError as e:
-        log("install: the list of installed apps was not saved: %s" % (e.strerror or e))
+        raise InstallError("Could not save the app list. Check free space and try again.") from e
 
 
 def now():
@@ -330,6 +344,10 @@ class Context:
         self.udid, self.device_name, self.session, self.ask = udid, device_name, session, ask
         self.reuse, self.previous = reuse or Reuse(), previous
 
+    def authorize(self, kind, bid, serial):
+        if self.ask("Send the signing key and certificate?", bid, ["Allow once", "Cancel"]) != "Allow once":
+            raise InstallError("Cancelled.")
+
 
 class Shared:
     """What every app of one task shares, asked for once: the certificate,
@@ -338,6 +356,8 @@ class Shared:
 
     def __init__(self, cert, app_ids, on_device):
         self.cert, self.app_ids, self.on_device = cert, app_ids, on_device
+        # Signing reserves more identifiers in on_device before iOS sees the package.
+        self.before_signing = frozenset(on_device)
 
 
 def shared(portal, team, udid, device_name, session, ask):
@@ -470,6 +490,7 @@ class Prepared:
         self.path, self.size, self.main_id, self.expires, self.version = path, size, main_id, expires, version
         self.ids, self.increased_memory, self.kind, self.cert_serial = ids, increased_memory, kind, cert_serial
         self.requests = sorted(requests)
+        self.profile_groups = {}
 
 
 INTERMEDIATES = ("AppleWWDRCAG3.cer", "AppleWWDRCAG4.cer", "AppleWWDRCAG5.cer", "AppleWWDRCAG6.cer",
@@ -520,6 +541,11 @@ def read_ipa(ipa_path, opts, team, status, progress):
     if opts.copy:
         bundle.livecontainer_copy(ipa, opts.copy, team)
     main = ipa.main_app()
+    if opts.effects:
+        from . import modules
+        modules.apply_resources(ipa, main, opts)
+    if opts.rename:
+        bundle.rename_app(ipa, main, opts.rename)
     if opts.icon:
         picture = icons.custom_icon(opts.icon)
         if picture is None:
@@ -635,7 +661,16 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
             entitlements.pop(INCREASED_MEMORY, None)
         entitlements["application-identifier"] = "%s.%s" % (team, app_id)
         entitlements["com.apple.developer.team-identifier"] = team
+        if opts.effects and b.dir == main.dir:
+            from . import modules
+            modules.profile_effects(opts, main.id, entitlements)
         plan_bundles[b.dir] = bundle.Signing(ids[b.dir], profile, entitlements)
+    # Bundle names alone are not proof of origin. Before embedding the
+    # private key, let the host check the user's grant for this exact IPA.
+    needs_key = main.id.startswith(("com.SideStore.SideStore", "com.rileytestut.AltStore")) or any(
+        b.kind == bundle.FRAMEWORK and b.id == "com.SideStore.SideStore" for b in bundles)
+    if needs_key and cert.machine_id and cert.serial:
+        ctx.authorize("certificate", ids[main.dir], cert.serial)
     add_files = alt_certificate(bundles, main, cert, ctx.udid, info_edits)
     plan = bundle.Plan(codesign.Identity(cert.der, chain_for(leaf_info), cert.key, team, common_name),
                        plan_bundles, info_edits, add_files)
@@ -648,8 +683,10 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
     status("Packing the app")
     size = ipa.write(packing)
     log("install: signed and packed in %.1f s" % (time.monotonic() - started))
-    return Prepared(signed_path(), size, ids[main.dir], expires or 0, main.version, ids, increased_memory, kind,
-                    cert.serial, packing.requests)
+    prepared = Prepared(signed_path(), size, ids[main.dir], expires or 0, main.version, ids, increased_memory, kind,
+                        cert.serial, packing.requests)
+    prepared.profile_groups = {ids[d]: list(p[2].get(bundle.APP_GROUPS) or []) for d, p in profiles.items()}
+    return prepared
 
 
 def alt_certificate(bundles, main, cert, udid, info_edits):
@@ -704,6 +741,7 @@ def fetch_profiles(portal, team, entries, sh, status):
     is signed or sent. This is its part with Apple: every profile asked for
     at the same time. What install_profiles takes."""
     cert, existing = sh.cert, sh.app_ids
+    required = {}
     plans = []
     for e in entries:
         if not signed_with(e, cert, team):
@@ -714,9 +752,26 @@ def fetch_profiles(portal, team, entries, sh, status):
         apps = []
         for i in wanted_ids:
             a = next((x for x in existing if x.identifier == i), None)
+            if (a is None and e.team == team and e.bundle_id in sh.on_device and e.original_id
+                    and "*" not in i and i and not e.source_url and not os.path.isfile(e.ipa_path)
+                    and (i == e.bundle_id or i.startswith(e.bundle_id + "."))):
+                # A local IPA may be gone. Register only the exact identifier
+                # already signed by this team, never a replacement or a wildcard.
+                try:
+                    name = app_id_name(e.original_id, e.bundle_id, i, e.name, team)
+                    restored = portal.add_app_id(team, i, name)
+                    if restored.identifier == i and restored.id:
+                        existing.append(restored)
+                        a = restored
+                        log("refresh: restored App ID %s without an IPA" % i)
+                except portal_mod.SessionEnded:
+                    raise
+                except portal_mod.PortalError as err:
+                    log("refresh: could not restore %s: %s" % (i, err))
             if a is None:
                 apps = ("its App ID %s expired and is registered again" % i, APP_ID_EXPIRED)
                 break
+            required[a.id] = (e.profile_groups.get(i, []), i == e.bundle_id and e.increased_memory)
             apps.append(a)
         plans.append(apps)
     wanted = {a.id: a for p in plans if isinstance(p, list) for a in p}
@@ -726,8 +781,29 @@ def fetch_profiles(portal, team, entries, sh, status):
 
     def fetch(app):
         try:
+            groups, memory = required[app.id]
             profile = portal.profile(team, app)
             p = bundle.profile_plist(profile)
+            ent = p.get("Entitlements") or {}
+            missing = [g for g in groups if g not in (ent.get(bundle.APP_GROUPS) or [])]
+            increase = memory and not ent.get(INCREASED_MEMORY)
+            if missing or increase:
+                for group in missing:
+                    gid = portal.group_id(team, group)
+                    if not gid or not portal.assign_group(team, app, gid):
+                        return None, "could not restore the app group"
+                if increase:
+                    portal.add_increased_memory(team, app)
+                profile = portal.profile(team, app)
+                p = bundle.profile_plist(profile)
+                ent = p.get("Entitlements") or {}
+            if (ent.get("application-identifier") != team + "." + app.identifier or
+                    der.unix(p.get("ExpirationDate")) <= now() or
+                    any(g not in (ent.get(bundle.APP_GROUPS) or []) for g in groups) or
+                    (memory and not ent.get(INCREASED_MEMORY))):
+                return None, "profile does not match the installed app"
+        except portal_mod.SessionEnded:
+            raise
         except (portal_mod.PortalError, bundle.BundleError) as e:
             return None, str(e)
         if not any(c == cert.der for c in p.get("DeveloperCertificates") or []):
@@ -853,16 +929,34 @@ def signed_path():
     return state.path("signed.ipa")
 
 
-def install_signed(session, signed, entry, status):
+def install_signed(session, signed, entry, status, confirm=None):
     """Installs the signed IPA, removes it, and remembers the app."""
     try:
-        services.install(session, signed, status)
+        try:
+            services.install(session, signed, status)
+        except services.InstallUnconfirmed:
+            # A lost reply is not permission to send the package twice. Only
+            # reconcile a new install when its exact build appeared on device.
+            if confirm is None or not entry.ipa_build or not entry.ipa_version:
+                raise
+            try:
+                found = confirm()
+            except Exception as error:
+                log("install: could not check the new app: %s" % error)
+                found = []
+            if not any(a.get("CFBundleIdentifier") == entry.bundle_id and
+                       a.get("CFBundleVersion") == entry.ipa_build and
+                       a.get("CFBundleShortVersionString") == entry.ipa_version and
+                       a.get("ProfileValidated") is True for a in found):
+                raise
+            log("install: confirmed the new build on device after a lost reply")
     finally:
         try:
             os.remove(signed)
         except OSError:
             pass
-    entries = [e for e in installed() if e.bundle_id != entry.bundle_id]
     entry.installed_at = now()
-    entries.append(entry)
-    save_installed(entries)
+    try:
+        save_installed([e for e in installed() if e.bundle_id != entry.bundle_id] + [entry])
+    except InstallError as e:
+        raise RegistryError("Installed, but the app list could not be saved. Check free space.") from e

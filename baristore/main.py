@@ -249,6 +249,21 @@ def main(argv, restarted=False, kept=None):
     os.makedirs(state.home(), exist_ok=True)
     shortcut = leave_group_folder()
     command = argv[0] if argv else None
+    if command == "--safe-mode":
+        from . import modules
+        modules.safe_mode()
+        running = Running.load()
+        if running:
+            running.ask("api/action", {"action": "modules", "op": "master", "value": False, "safe": True})
+        command = None
+    if command in ("module", "action"):
+        if argv == ["module", "list"]:
+            from . import modules
+            for r in modules.listed():
+                say(r["manifest"]["id"] + " " + r["manifest"]["version"])
+            return 0
+        argv = ["open"] + argv
+        command = "open"
     if command in ("--version", "-V"):
         say("baristore %s" % VERSION)
         return 0
@@ -289,7 +304,7 @@ def main(argv, restarted=False, kept=None):
         progress()
         there, busy = task_store(running)
         if command == "refresh":
-            return refresh(there, busy)
+            return refresh_command(argv[1:], there, busy)
         if argv[1] == "lc":
             return open_jit_lc(argv[2], argv[3] if len(argv) > 3 else None, there, busy)
         return open_jit(argv[1], argv[2] if len(argv) > 2 else None, there, busy)
@@ -498,6 +513,57 @@ def follow_there(r, request, failing):
         task = snapshot.get("task")
         if task and task.get("done"):
             return 0 if ended(task, failing) else 1
+
+
+def refresh_command(args, there, busy):
+    """Optional machine-readable progress and a bounded wait before a Shortcut refresh."""
+    global progress
+    verbose = "--progress" in args
+    seconds = next((a.partition("=")[2] for a in args if a.startswith("--wait-wifi=")), "0")
+    if not verbose and seconds == "0":
+        return refresh(there, busy)
+    if not seconds.isascii() or not seconds.isdigit() or len(seconds) > 3 or int(seconds) > 300:
+        say("Usage: baristore refresh [--progress] [--wait-wifi=0..300]")
+        return 2
+    from .pairing import netinfo
+    original = progress
+    last = None
+
+    def emit(value):
+        if verbose:
+            say("STATUS: " + value)
+
+    def update(task=None):
+        nonlocal last
+        original(task)
+        step = (task or {}).get("step")
+        if step and step != last and not task.get("done"):
+            emit("STEP " + one_line(step))
+            last = step
+
+    progress = update
+    try:
+        emit("STARTED")
+        if netinfo.wifi_joined() is False:
+            emit("NO_WIFI")
+            if int(seconds):
+                end = time.monotonic() + int(seconds)
+                emit("WAITING_FOR_NETWORK")
+                while netinfo.wifi_joined() is not True:
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        say(texts.tr("Not on Wi-Fi. Join Wi-Fi and try again."))
+                        emit("FAILED")
+                        return 1
+                    original({"step": "Not on Wi-Fi. Join Wi-Fi and try again."})
+                    time.sleep(min(1, left))
+                emit("RETRYING")
+                there, busy = task_store(Running.load())
+        result = refresh(there, busy)
+        emit("FAILED" if result else "COMPLETED")
+        return result
+    finally:
+        progress = original
 
 
 def refresh(there, busy):

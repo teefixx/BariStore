@@ -60,6 +60,15 @@ again."). Apps signed with a certificate need no refresh and are counted apart.
 - When Apple asks something only you can answer (a certificate to revoke, an App ID to reuse), the refresh stops
   and says so. Open BariStore and tap **Refresh all** in My Apps.
 
+### Optional progress and Wi-Fi wait
+
+`baristore refresh --progress --wait-wifi=60` waits up to 60 seconds for Wi-Fi before starting.
+The wait accepts 0 to 300 seconds. It never changes network settings. The command emits
+`STATUS: STARTED`, `STATUS: NO_WIFI`, `STATUS: WAITING_FOR_NETWORK`, `STATUS: RETRYING`,
+`STATUS: STEP …` and a final `STATUS: COMPLETED` or `STATUS: FAILED` as applicable.
+Shortcuts may deliver command output only after execution. The wait runs inside BariStore.
+Without either option the command still returns its usual summary.
+
 ## Refresh by itself
 
 Make the Refresh all Shortcut first. Then **Shortcuts › Automation › New Automation**:

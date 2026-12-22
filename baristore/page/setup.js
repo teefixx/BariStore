@@ -14,6 +14,7 @@ function languagePicker() {
     ${LANGUAGES.map(([c, n]) => `<option value="${c}" ${set === c ? "selected" : ""} lang="${c}">${n}</option>`).join("")}</select></label>`;
 }
 async function setLanguage(code) {
+  if (mods.language) await moduleCall("language",{id:""});
   const saved = saveSettings({ language: code });
   useLanguage(wantedLanguage());
   const r = await saved;
@@ -79,7 +80,7 @@ VIEWS.setup = () => {
       <div class="card" style="margin-top:22px"><div class="li status">${sq("wifi", COLOURS.blue)}<div class="grow">${t("Wi-Fi")}</div>
           ${state(offWifi ? false : noVpn ? true : null)}</div>
         <div class="li status">${sq("shield", COLOURS.indigo)}<div class="grow">${t("Loopback VPN")}</div>${offWifi ? "" : state(noVpn ? false : null)}</div>
-        ${navRow("push({kind:'loopback'})", sq("help", COLOURS.grey), t("No loopback VPN? Set one up"))}</div>
+        ${navRow("push({kind:'loopback'})", sq("help", COLOURS.grey), t("Set up loopback VPN"))}</div>
       ${known && !offWifi && !noVpn ? `<div class="notice bad">${esc(tr(vpnMessage))}</div>` : ""}
       <div class="wait" style="margin-top:18px"><span class="dot"></span>${t("BariStore checks every few seconds.")}</div>
       <div class="end"><button class="btn sec" onclick="check(true)" ${checking ? "disabled" : ""}>${checking ? t("Checking…") : t("Check again")}</button>
@@ -87,7 +88,9 @@ VIEWS.setup = () => {
         <button class="textbtn" onclick="openSwitchIn()">${t("Switching from another version?")}</button>${again}</div>`;
   } else if (step === 2) {
     body = `<h1>${t("Pair this device")}</h1>
-      <p class="lead">${t("<b>Developer Mode</b> must be on ({0}; turning it on restarts the device). Not listed there? Start pairing: it appears; turn it on, and after the restart type <b>baristore</b> in {1} and start pairing again. A Picture in Picture keeps BariStore running behind Settings and shows the code.", t("Settings › Privacy & Security › Developer Mode"), APP)}</p>
+      <p class="lead">${t("Enable Developer Mode in {0}. After a restart, run <b>baristore</b> in {1} and pair again.", t("Settings › Privacy & Security › Developer Mode"), APP)}</p>
+      <details><summary>${t("Developer Mode missing?")}</summary>
+        <p>${t("Start pairing to reveal it. The floating window shows the code.")}</p></details>
       ${settingsDrawing()}
       <div class="end"><button class="btn" onclick="startPairing()">${ic("link")}${t("Start pairing")}</button>${again}</div>`;
   } else if (step === 3) {
@@ -123,7 +126,7 @@ VIEWS.setup = () => {
 OPEN.anisette = (p) => Object.assign(p, { mode: S.settings.anisette ? "select" : "auto", adding: "", http: false, busy: "", error: "", errorAt: "" });
 /** The user's own servers (and one chosen before BariStore kept a list of them). */
 function anisetteAdded() {
-  const chosen = S.settings.anisette || "", list = [...(S.settings.anisette_servers || [])];
+  const chosen = S.settings.anisette || "", list = (S.settings.anisette_servers || []).filter((u) => !S.anisette_defaults.includes(u));
   if (chosen && !(S.anisette_defaults || []).includes(chosen) && !list.includes(chosen)) list.push(chosen);
   return list;
 }
@@ -132,34 +135,39 @@ VIEWS.anisette = (p) => {
   const error = (at) => p.error && p.errorAt === at ? `<div class="notice bad">${esc(tr(p.error))}</div>` : "";
   const row = (url, own) => {
     const http = url.startsWith("http://");
-    const note = p.busy === url ? t("Checking the server…") : own ? (http ? t("Added by you · not secure (HTTP)") : t("Added by you")) : t("BariStore's");
-    return `<div class="li tap" data-url="${esc(url)}" onclick="chooseAnisette(this.dataset.url)">
-      <div class="grow"><div class="ell">${esc(url.replace(/^https?:\/\//, ""))}</div><div class="small ${http && own ? "warn" : "muted"}">${note}</div></div>
+    const note = p.busy === url ? t("Checking the server…") : http && own ? t("Added by you · not secure (HTTP)") : "";
+    return `<div class="li tap endpoint"><button class="rowopen" aria-pressed="${chosen === url}" data-url="${esc(url)}" onclick="chooseAnisette(this.dataset.url)">
+      <div class="grow"><div class="ell">${esc(url.replace(/^https?:\/\//, ""))}</div><div class="small ${http && own ? "warn" : "muted"}">${note}</div></div></button>
       ${own ? `<button class="get" data-url="${esc(url)}" onclick="event.stopPropagation();removeAnisette(this.dataset.url)">${t("Remove")}</button>` : ""}
       ${chosen === url ? ic("check", "check") : ""}</div>`;
   };
   const added = anisetteAdded();
-  return pageHtml(t("Anisette server"), `<p class="foot" style="padding-top:0">${t("Apple asks for device-identity data (anisette) at sign-in. A server makes it from a random identifier: it never sees your Apple ID or password.")}</p>
+  const key = select ? "fallback_manual" : "fallback_auto";
+  return pageHtml(t("Anisette server"), `<p class="foot" style="padding-top:0">${t("Anisette provides device data for sign-in. Your Apple ID and password are not sent to the server.")}</p>
     <div class="seg" style="margin-top:14px"><button class="${select ? "" : "on"}" onclick="anisetteMode('auto')">${t("Automatic")}</button>
       <button class="${select ? "on" : ""}" onclick="anisetteMode('select')">${t("Manual")}</button></div>
-    ${!select ? foot(t("BariStore tries its servers in turn until Apple accepts one.")) + error("mode") : `
+    <div class="card" style="margin-top:14px">${toggleRow(key, t("Try other servers"),
+      t("If this server fails, other listed servers may receive your Anisette device data."),
+      select ? S.settings.fallback_manual === true : S.settings.fallback_auto !== false, !!p.busy)}</div>
+    ${!select ? error("mode") : `
       ${chosen ? "" : foot(t("Pick one. Until then BariStore stays on Automatic."))}
-      ${lab(t("BariStore's servers"))}<div class="card">${(S.anisette_defaults || []).map((u) => row(u, false)).join("")}</div>
-      ${added.length ? `${lab(t("Your servers"))}<div class="card">${added.map((u) => row(u, true)).join("")}</div>` : ""}
+      ${lab(t("Servers"))}<div class="card">${(S.anisette_defaults || []).map((u) => row(u, false)).join("")}</div>
+      ${added.length ? `${lab(t("Other servers"))}<div class="card">${added.map((u) => row(u, true)).join("")}</div>` : ""}
       ${error("pick")}
       ${lab(t("Add your own"))}<div class="card"><input class="field" id="anisette" type="url" autocapitalize="none" spellcheck="false"
         placeholder="https://ani.example.com" value="${esc(p.adding)}" oninput="cur().adding=this.value"></div>
       ${p.http ? `<div class="notice">${t("This address uses HTTP, which is not secure: anyone on the network can read and change what the server sends. Use https:// if the server offers it.")}</div>
         <div class="btns"><button class="btn bad" onclick="addAnisette(true)">${t("Add anyway")}</button></div>` : ""}
       ${error("add")}
-      <div class="btns"><button class="btn sec" ${p.busy ? "disabled" : ""} onclick="addAnisette(false)">${p.busy === "add" ? t("Checking the server…") : t("Add server")}</button></div>`}
-    ${S.setup.signed_in ? foot(t("Used from the next sign-in.")) : ""}`);
+      <div class="btns"><button class="btn sec" ${p.busy ? "disabled" : ""} onclick="addAnisette(false)">${p.busy === "add" ? t("Checking the server…") : t("Add server")}</button></div>`}`);
 };
 /** Automatic is saved at once; Manual shows the servers, and the setting changes with the first pick. */
 async function anisetteMode(mode) {
   const p = cur();
+  const changed = p.mode !== mode;
   p.mode = mode; p.error = "";
   render();
+  if (changed) revealSection(mode === "select" ? $(".seg ~ .card") : $(".seg")?.nextElementSibling);
   if (mode !== "auto" || !S.settings.anisette) return;
   const r = await act("anisette", { url: "" });
   if (r.ok) toast(r.message); else { p.error = r.message; p.errorAt = "mode"; render(); }
@@ -246,7 +254,7 @@ VIEWS.loopback = (p) => {
       ${step(t("Add BariStore's profile to Clash Mi."), `<button class="get" onclick="addClashMiProfile()">${t("Add")}</button>`)}
       ${step(t("Choose it in Clash Mi and connect."))}
     </ol></div>
-    <div class="card manual"><button class="li tap" aria-expanded="${!!p.manual}" onclick="cur().manual = !cur().manual; render()">
+    <div class="card manual"><button class="li tap" aria-expanded="${!!p.manual}" onclick="toggleSection(this,'manual')">
       <span class="grow t">${t("Add manually")}</span>${ic("right", "chev turn" + (p.manual ? " on" : ""))}</button>
       ${p.manual ? `<div class="open"><p>${t("In Clash Mi, Add Profile Link:")}</p>
         <div class="cmd"><code dir="ltr">${esc(S.loopback_profile).replace(/([^/])\/(?=[^/])/g, "$1/<wbr>")}</code><button class="get" onclick="copyText(S.loopback_profile)">${t("Copy")}</button></div>

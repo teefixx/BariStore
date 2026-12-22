@@ -42,12 +42,13 @@ select {appearance:auto}
 <label for="kind" data-i="1"></label>
 <select id="kind"><option value="" data-i="2"></option><option value="source" data-i="3"></option>
 <option value="app" data-i="4"></option><option value="sourceapp" data-i="5"></option>
-<option value="ipa" data-i="6"></option><option value="certificate" data-i="7"></option></select>
+<option value="module">Module · Add</option><option value="action">Action · JSON</option><option value="ipa" data-i="6"></option><option value="certificate" data-i="7"></option></select>
 <label for="scheme">a-Shell</label>
 <select id="scheme" dir="ltr"><option value="ashell">ashell://</option><option value="ashellmini">ashellmini:// · a-Shell mini</option><option value="ashellplus">ashellplus:// · a-Shell</option></select>
 <small data-i="13"></small>
 <section id="fields" hidden>
 <label id="label" for="value"></label><input type="url" id="value" dir="ltr" spellcheck="false" autocapitalize="none" autocomplete="off">
+<textarea id="steps" spellcheck="false" rows="11" dir="ltr" hidden></textarea>
 <label id="secondLabel" for="second"></label><input type="url" id="second" dir="ltr" spellcheck="false" autocapitalize="none" autocomplete="off">
 <small id="note"></small>
 <label style="display:flex;gap:9px;align-items:center;font-size:15px"><input type="checkbox" id="encoded" style="width:18px;height:18px;margin:0">Base64url</label>
@@ -57,7 +58,7 @@ select {appearance:auto}
 <details><summary data-i="11"></summary>
 <p data-i="12"></p>
 <code dir="ltr">ashell://baristore%20open%20source%20https%3A%2F%2Fexample.org%2Fapps.json<br>ashell://baristore%20open%20app%20org.example.app<br>ashell://baristore%20open%20sourceapp%20https%3A%2F%2Fexample.org%2Fapps.json%20org.example.app<br>ashell://baristore%20open%20ipa%20https%3A%2F%2Fexample.org%2Fapp.ipa<br>ashell://baristore%20open%20certificate%20https%3A%2F%2Fexample.org%2Fkey.p12%20https%3A%2F%2Fexample.org%2Fprofile.mobileprovision</code></details>
-<footer>BariStore 1.5.0-alpha.3 · a-Shell / a-Shell mini</footer>
+<footer>BariStore 1.6.0 · a-Shell / a-Shell mini</footer>
 </main>
 <script>
 "use strict";
@@ -297,16 +298,27 @@ function literal(value){
     .replaceAll("'","%27");
 }
 function generate(){
-  const kind=el("kind").value, a=el("value").value.trim(), b=el("second").value.trim();
+  const kind=el("kind").value, a=el(kind==="action"?"steps":"value").value.trim(), b=el("second").value.trim();
   el("copy").textContent=L[9];el("note").textContent=kind==="certificate"?L[17]:"";
   try{
     if(!kind)throw Error();
-    const parts=[kind==="app"?bundle(a):url(a)];
+    const parts=[kind==="action"?JSON.stringify(JSON.parse(a)):kind==="app"?bundle(a):url(a)];
+    if(kind==="action"){
+      const list=JSON.parse(a);
+      if(!Array.isArray(list)||list.length<1||list.length>12)throw Error();
+      list.forEach((step,i)=>{
+        const [key,v]=Object.entries(step)[0];
+        if(Object.keys(step).length!==1||!["source","module","app","ipa"].includes(key)||typeof v!=="string")throw Error();
+        if(["app","ipa"].includes(key)&&i!==list.length-1)throw Error();
+        if(key==="app")bundle(v);else url(v);
+      });
+    }
+    if(kind==="module")parts.unshift("add");
     if(kind==="sourceapp")parts.push(bundle(b));
     if(kind==="certificate"){if(url(b)===parts[0])throw Error();parts.push(url(b));}
     const legacy=parts.map(encode);
-    const target=el("encoded").checked ? [kind,...legacy].join(".") : [kind,...parts.map(literal)].join("%20");
-    const link=el("scheme").value+"://baristore%20open%20"+target;
+    const target=kind==="action"||el("encoded").checked ? [kind,...legacy].join(".") : [kind,...parts.map(literal)].join("%20");
+    const link=el("scheme").value+"://baristore%20"+(kind==="module"&&!el("encoded").checked?"":"open%20")+target;
     el("output").value=link;el("open").href=link;el("copy").disabled=el("open").hidden=false;
   }catch{
     el("output").value="";el("copy").disabled=el("open").hidden=true;el("open").removeAttribute("href");
@@ -316,11 +328,17 @@ function generate(){
 function destination(clear){
   const k=el("kind").value,cert=k==="certificate",id=k==="app";
   el("fields").hidden=!k;
-  el("label").textContent=id?"Bundle ID":cert?".p12 · HTTPS":k==="ipa"?"IPA · HTTPS":L[14];
+  el("steps").hidden=k!=="action";
+  el("value").hidden=k==="action";
+  el("label").htmlFor=k==="action"?"steps":"value";
+  el("encoded").disabled=k==="action";
+  if(k==="action")el("encoded").checked=true;
+  if(clear&&k==="action")el("steps").value=JSON.stringify([{module:"https://example.org/module.bsm"},{source:"https://example.org/apps.json"},{app:"com.example.app"}],null,2);
+  el("label").textContent=k==="module"?".bsm · HTTPS":k==="action"?el("kind").selectedOptions[0].textContent:id?"Bundle ID":cert?".p12 · HTTPS":k==="ipa"?"IPA · HTTPS":L[14];
   el("secondLabel").textContent=cert?".mobileprovision · HTTPS":"Bundle ID";
   el("secondLabel").hidden=el("second").hidden=!cert&&k!=="sourceapp";
-  el("value").type=id?"text":"url";el("second").type=cert?"url":"text";
-  el("value").placeholder=id?"com.example.app":cert?"https://example.org/sign.p12":k==="ipa"?"https://example.org/app.ipa":"https://example.org/apps.json";
+  el("value").type=k==="action"||id?"text":"url";el("second").type=cert?"url":"text";
+  el("value").placeholder=k==="module"?"https://example.org/module.bsm":k==="action"?'[{"source":"https://example.org/apps.json"},{"app":"com.example.app"}]':id?"com.example.app":cert?"https://example.org/sign.p12":k==="ipa"?"https://example.org/app.ipa":"https://example.org/apps.json";
   el("second").placeholder=cert?"https://example.org/app.mobileprovision":"com.example.app";
   if(clear)el("value").value=el("second").value="";
   generate();
@@ -330,6 +348,12 @@ function language(code){
   document.documentElement.lang=code;
   document.documentElement.dir=code==="ar"?"rtl":"ltr";
   el("lang").value=code;
+  const names={en:["Add module","Actions"],tr:["Modül ekle","İşlemler"],es:["Añadir módulo","Acciones"],
+    fr:["Ajouter un module","Actions"],pt:["Adicionar módulo","Ações"],ru:["Добавить модуль","Действия"],
+    ar:["إضافة وحدة","الإجراءات"],ja:["モジュールを追加","操作"],zh:["添加模块","操作"],"zh-Hant":["加入模組","動作"]};
+  const pair=names[code]||names.en;
+  document.querySelector('option[value="module"]').textContent=pair[0];
+  document.querySelector('option[value="action"]').textContent=pair[1]+" · JSON";
   document.title=L[0]+" · BariStore";
   for(const node of document.querySelectorAll("[data-i]"))node.textContent=L[+node.dataset.i];
   destination(false);
@@ -338,7 +362,7 @@ for(const [value,name] of LANGUAGES)el("lang").add(new Option(name,value));
 el("lang").onchange=()=>{language(el("lang").value);try{localStorage.setItem("lang",el("lang").value)}catch{}};
 el("scheme").onchange=el("encoded").onchange=generate;
 el("kind").onchange=()=>destination(true);
-el("value").oninput=el("second").oninput=generate;
+el("steps").oninput=el("value").oninput=el("second").oninput=generate;
 el("copy").onclick=async()=>{
   try{await navigator.clipboard.writeText(el("output").value);el("copy").textContent=L[15]}
   catch{el("output").select();if(document.execCommand("copy"))el("copy").textContent=L[15]}

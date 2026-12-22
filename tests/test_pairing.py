@@ -144,9 +144,21 @@ class Pairing(unittest.TestCase):
         self.responder.stop = True
         self.responder.sock.close()
 
+    def test_wifi_address_changed_while_announcing(self):
+        self.assertTrue(self.a.start())
+        old = self.a.ann.port, self.a.identity.identifier
+        self.a.info = {"wifi": {"addr": "127.0.0.2", "ifindex": 1}}
+        self.a._rebind()
+        self.assertEqual(self.a.ann.addresses, ["127.0.0.2"])
+        self.assertEqual((self.a.ann.port, self.a.identity.identifier), old)
+        self.assertEqual(self.a.ways[1].sock.getsockname()[0], "127.0.0.2")
+        self.a.info = {"wifi": None}
+        self.a._rebind()
+        self.assertEqual(self.a.ann.addresses, ["127.0.0.2"])
+
     def test_announce_tap_pair(self):
         self.assertTrue(self.a.start())
-        self.assertEqual([w.id for w in self.a.ways], ["uni-wifi", "bc-subnet"])   # no IPv6 here
+        self.assertEqual([w.id for w in self.a.ways], ["uni-wifi", "bound-wifi", "bc-subnet"])   # no IPv6 here
         wait(lambda: 120 in self.responder.ttls("BariStore"), "the announcement")
         port = self.a.ann.port
         result = mock_device.pair("127.0.0.1", port, lambda: wait(lambda: self.a.code, "the code") or self.a.code)

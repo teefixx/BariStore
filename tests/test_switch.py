@@ -119,6 +119,9 @@ class Open(unittest.TestCase):
 class Store(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Each parallel suite owns its own simulated Documents folder.
+        cls.previous_home = state.home()
+        os.environ["BARISTORE_HOME"] = os.path.join(cls.previous_home, ".baristore")
         os.makedirs(state.home(), exist_ok=True)
         cls.app = app_mod.App()
         with socket.socket() as s:
@@ -130,6 +133,7 @@ class Store(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.web.stop()
+        os.environ["BARISTORE_HOME"] = cls.previous_home
 
     def post(self, route, body):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)

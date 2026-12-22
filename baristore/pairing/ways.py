@@ -24,10 +24,11 @@ import socket
 
 from . import mdns
 
-# What BariStore announces through: one name, three independent paths, so
+# What BariStore announces through: one name, four independent paths, so
 # one that a network refuses does not matter.
 WAYS = {
     "uni-wifi": dict(family=4, dest="wifi"),            # unicast to this device's Wi-Fi IPv4 address
+    "bound-wifi": dict(family=4, dest="wifi", bind=True),
     "bc-subnet": dict(family=4, dest="subnet"),         # the Wi-Fi subnet's broadcast address
     "uni6": dict(family=6, dest="v6-link"),             # unicast to the Wi-Fi interface's IPv6 link-local address
 }
@@ -77,6 +78,12 @@ class Way:
             raise ValueError("no destination on this network")
         s = socket.socket(socket.AF_INET6 if self.spec["family"] == 6 else socket.AF_INET, socket.SOCK_DGRAM)
         self.sock = s
+        if self.spec.get("bind"):
+            try:
+                s.bind((self.net.ip, 0))
+            except OSError:
+                self.close()
+                raise
         if self.spec["dest"] == "subnet":
             try:
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)

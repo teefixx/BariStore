@@ -692,6 +692,11 @@ def enable(session, open_own, bundle_id, name, progress, script, arguments=(), j
     script's (title, text, whether the device has TXM), run as StikDebug
     runs it (jsjit.py), which attaches by itself. The task ends once the app
     runs (owner, 1.2.4-alpha.2: "JIT aktifleştirilsin yeter")."""
+    # Geode checks JIT in the process that runs the game. Starting its
+    # menu and then relaunching loses the debugger attached to the first PID.
+    if script == GEODE_JS and not arguments and (_plain(name) == "geode" or
+                                                bundle_id.lower().startswith("com.geode.launcher.")):
+        arguments = ("-selected", "com.robtop.geometryjump.app", "-selectedContainer", "GeometryDash")
     log("jit: %s with %s" % (bundle_id, js[0] + ".js" if js else script))
     served = js is not None or script != DETACH
     own = None
@@ -722,6 +727,8 @@ def enable(session, open_own, bundle_id, name, progress, script, arguments=(), j
             raise JitError("debugserver did not answer")
         if attach.startswith("E"):
             raise JitError("debugserver could not attach (%s)." % attach)
+        if not js and not re.match(r"^[TS][0-9a-fA-F]{2}", attach):
+            raise JitError("debugserver did not confirm attachment to pid %d" % pid)
         if not served:
             # All JIT takes without TXM (StikDebug runs no script there): the
             # app is marked as debugged and makes its pages itself.

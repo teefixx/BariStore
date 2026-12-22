@@ -179,7 +179,12 @@ let alertBox = null, menu = null, viewer = null, adding = null;
 function ask(a) { alertBox = a; renderOverlay(); }
 /** An alert with one button (it only tells). */
 function inform(a) { alertBox = { ok: "OK", ...a, only: true }; renderOverlay(); }
-function closeAlert() { alertBox = null; renderOverlay(); }
+function closeAlert() {
+  alertBox = null;
+  renderOverlay();
+  // Wait for the closing button's action before opening any queued link.
+  setTimeout(checkLink, 0);
+}
 /** Cancel: the alert's own `cancel` too (a link's question lets its link go). */
 function cancelAlert() {
   const a = alertBox;
@@ -270,12 +275,18 @@ function taskRing(task, px, inner) {
     <circle class="vl" cx="${px / 2}" cy="${px / 2}" r="${r}" stroke-width="3.5" stroke="var(--acc)" stroke-dasharray="${c.toFixed(1)}"
       stroke-dashoffset="${(c * (known ? 1 - pct / 100 : .72)).toFixed(1)}"/></svg>${inner}</div>`;
 }
+function elapsedTime(start) {
+  const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000));
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
 /** The task, in a square in the middle: the app's icon in a ring that turns (or fills), or the ring alone for a
  *  task about no app (owner, 1.4.0-alpha.1: a picture for signing in said nothing), and what BariStore does now
  *  (its percent is in it: it showed twice). Done: a tick or a cross, its title as it ended, what it said, what comes
  *  next. */
 function hudHtml(task) {
   const app = taskApp(task);
+  const measured = task.progress != null && !/%$/.test(task.step || "");
+  const percent = measured ? new Intl.NumberFormat(locale(), { style: "percent" }).format(task.progress / 100) : "";
   const offerPip = pipKind() && !inPip() && (!pipWanted || pipSeen || Date.now() - pipSince > 4000);
   if (task.done) {
     const share = task.next?.share;
@@ -288,7 +299,8 @@ function hudHtml(task) {
         <button class="btn ${task.error && task.retry || task.next ? "sec" : ""}" onclick="act('dismiss')">${task.error ? t("Close") : t("Done")}</button></div></div>`;
   }
   return `<div class="hud">${app ? taskRing(task, 96, iconHtml(app, "i64")) : taskRing(task, 56, "")}<b dir="auto">${esc(tr(task.title))}</b>
-    <div class="msg${task.wait ? " pulse" : ""}">${esc(tr(task.step || "Working…"))}</div>
+    <div role="status" class="msg${task.wait ? " pulse" : ""}">${esc(tr(task.step || "Working…"))}</div>
+    ${task.started_ms && !task.wait ? `<div class="elapsed">${percent ? `<bdi>${percent}</bdi> · ` : ""}<span dir="ltr" role="timer" aria-live="off">${elapsedTime(task.started_ms)}</span></div>` : ""}
     ${task.note ? `<div class="msg">${esc(tr(task.note))}</div>` : ""}
     ${task.wait ? `<div class="acts"><button class="btn" onclick="act('wait_check')">${t("Check")}</button></div>` : ""}
     ${offerPip ? `<div class="acts"><button class="btn sec" onclick="startPip(pipKind())">${t("Show Picture in Picture")}</button>
@@ -315,9 +327,9 @@ function settingsDrawing() {
   return `<div class="illu"><div class="scr">
       <div class="top2">${ic("left")}<span>${t("Back")}</span><b>${t("Developer Mode")}</b></div>
       <div class="grp"><div class="r">${t("Developer Mode")}<span class="msw"></span></div></div>
-      <div class="grp"><div class="r"><span class="hl">${t("Pair with BariStore")}</span></div></div>
-      <div class="cap">${t("Enter the code BariStore shows.")}</div><span class="tap"></span></div>
-    <div class="path"><span>${t("Settings")}</span>›<span>${t("Privacy & Security")}</span>›<span>${t("Developer Mode")}</span></div></div>`;
+      <div class="grp"><div class="r"><span class="hl">${t("Pair with BariStore")}</span><span class="tap"></span></div></div>
+      <div class="cap">${t("Enter the code BariStore shows.")}</div></div>
+    </div>`;
 }
 /** An IPA on its way into BariStore: picked (Files copies it out first), then sent. */
 function addingHtml(a) {
@@ -367,12 +379,31 @@ function overlayParts() {
   if (viewer) return { key: "v", cls: "", html: viewerHtml(viewer) };
   return null;
 }
+let previousFocus = null;
+document.addEventListener("keydown", (event) => {
+  const box = exitOpen ? $("#exit") : document.querySelector("#ovl > :not(.out)");
+  if (!box || event.key !== "Tab") return;
+  const items = [...box.querySelectorAll("button, input, select, textarea, [tabindex]")].filter(
+    (el) => !el.disabled && !el.closest("[inert]") && el.tabIndex >= 0 && el.getClientRects().length);
+  const n = items.indexOf(document.activeElement);
+  if (n < 0 || (event.shiftKey ? n === 0 : n === items.length - 1)) {
+    event.preventDefault();
+    (items[event.shiftKey ? items.length - 1 : 0] || box).focus();
+  }
+});
 function renderOverlay() {
   // The exit screen is over all of it (a task's square too: it says the task would be cancelled).
   const box = $("#ovl"), p = exitOpen || closed ? null : overlayParts();
   let el = box.firstElementChild;
   document.body.classList.toggle("locked", !!p && p.cls !== "ctx");
+  const app = document.getElementById("app");
+  if (p && !app.inert) previousFocus = document.activeElement;
+  app.inert = !!p || exitOpen || closed;
   if (!p) {
+    if (el && !el.inert && !exitOpen && !closed) setTimeout(checkLink, 0);
+    if (el) el.inert = true;
+    if (previousFocus?.isConnected && !exitOpen && !closed) previousFocus.focus({ preventScroll: true });
+    previousFocus = null;
     if (el && !el.classList.contains("out")) {
       el.classList.add("out");
       setTimeout(() => { if (el.classList.contains("out")) el.remove(); }, 200);
@@ -387,6 +418,14 @@ function renderOverlay() {
   if (fresh) { el = document.createElement("div"); el.dataset.key = p.key; box.appendChild(el); }
   el.className = p.cls;
   if (drawn.get(el) !== p.html) morph(el, p.html);
+  if (fresh) {
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", el.querySelector("h3,b")?.textContent || "BariStore");
+    el.tabIndex = -1;
+    const safe = el.querySelector('button[onclick="cancelAlert()"]');
+    (safe || el).focus({ preventScroll: true });
+  }
   if (fresh && p.key.startsWith("q")) setTimeout(() => $("#answer")?.focus(), 60);
   if (fresh && p.cls === "ov") el.addEventListener("click", (e) => { if (e.target === el && alertBox && !alertBox.only && p.key.startsWith("a:")) cancelAlert(); });
   if (fresh && p.cls === "ctx") el.addEventListener("click", (e) => { if (e.target === el) closeMenu(); });
@@ -407,9 +446,13 @@ async function cancelTask() {
 function retry() {
   const r = S?.task?.retry;
   if (!r) return;
+  if (r.action === "update_all" && r.offers) {
+    const remaining = new Set((S.updates || []).map((u) => u.bundle_id));
+    r.offers = Object.fromEntries(Object.entries(r.offers).filter(([id]) => remaining.has(id)));
+  }
   const kind = PIP_ACTIONS[r.action];
   if (kind) startPip(kind);         // still inside the tap
-  act("dismiss").then(() => act(r.action, r)).then((j) => { if (kind && !j.ok) { stopPip(); toast(j.message, true); } });
+  act("dismiss").then(() => actShown(r.action, r)).then((j) => { if (kind && !j.ok) stopPip(); });
 }
 /** The share sheet for a file from BariStore (Save to Files, AirDrop, another app). Called straight from a tap: iOS
  *  shows the sheet only during one. Without one (a-Shell's web view may give none, and takes no downloads),

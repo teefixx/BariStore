@@ -1,0 +1,23 @@
+{
+  "apiVersion": 1,
+  "id": "org.example.sandbox",
+  "author": "Example Workshop",
+  "name": "Memory check",
+  "version": "1.0.0",
+  "wasm": "AGFzbQEAAAABBgFgAX8BfwMCAQAHCgEGYWNjZXB0AAAKBgEEAEEBCw==",
+  "targets": [
+    "org.example.notes"
+  ],
+  "installOptions": [
+    {
+      "id": "large",
+      "title": "Large notebooks",
+      "default": false,
+      "changes": {
+        "entitlements": {
+          "com.apple.developer.kernel.increased-memory-limit": true
+        }
+      }
+    }
+  ]
+}

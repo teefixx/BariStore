@@ -76,7 +76,7 @@ class Enterprise(Profile):
 
     def json(self):
         ends = [x for x in [self.expires, self.info.not_after] + [p.expires for p in self.extensions] if x]
-        return {"serial": self.serial, "name": self.name, "team": self.team, "team_name": self.team_name, "app_id": self.app_id,
+        return {"memory": self.entitlements.get("com.apple.developer.kernel.increased-memory-limit") is True, "serial": self.serial, "name": self.name, "team": self.team, "team_name": self.team_name, "app_id": self.app_id,
                 # The first of them to end: the certificate, its profile or an extension profile (feature 12).
                 "expires": min(ends) if self.expires and ends else 0,
                 "extensions": [{"app_id": p.app_id, "name": p.name, "expires": p.expires} for p in self.extensions]}
@@ -278,6 +278,9 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
             entitlements["application-identifier"] = "%s.%s" % (ent.team, ent.app_id if ent.one_app() else ids[b.dir])
             profile = ent.data
         entitlements["com.apple.developer.team-identifier"] = ent.team
+        if opts.effects and b.dir == main.dir:
+            from . import modules
+            modules.profile_effects(opts, main.id, entitlements)
         plan_bundles[b.dir] = bundle.Signing(ids[b.dir], profile, entitlements)
     try:
         chain = install.chain_for(ent.info)

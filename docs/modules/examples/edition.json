@@ -1,0 +1,27 @@
+{
+  "apiVersion": 1,
+  "id": "org.example.edition",
+  "name": "Notes Edition",
+  "author": "Example",
+  "version": "1.0.0",
+  "targets": [
+    "org.demo.notes"
+  ],
+  "commands": {
+    "guide": "run"
+  },
+  "runtime": {
+    "abi": "json-1",
+    "outputs": [
+      "resources"
+    ]
+  },
+  "installOptions": [
+    {
+      "id": "edition",
+      "title": "Notes Edition",
+      "changes": {}
+    }
+  ],
+  "wasm": "AGFzbQEAAAABBgFgAX8BfwMCAQAFBAEBAQEHEAIGbWVtb3J5AgADcnVuAAAKLQErAEEKLQAAQeMARgR/QQBBgIACQTL8CgAAQTIFQQBB6IECQTn8CgAAQTkLCwt6AgBBgIACCzJ7Im1lc3NhZ2UiOiJDaG9vc2UgTm90ZXMgRWRpdGlvbiB1bmRlciBBZHZhbmNlZC4ifQBB6IECCzl7ImNoYW5nZXMiOnsicmVzb3VyY2VzIjp7ImVkaXRpb24udHh0IjoiTm90ZXMgRWRpdGlvbiJ9fX0="
+}
