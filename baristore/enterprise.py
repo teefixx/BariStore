@@ -74,6 +74,13 @@ class Enterprise(Profile):
                 return p
         return None
 
+    def until(self, main, ids):
+        """When an app signed now, `main` with the identifiers `ids` of its
+        bundles, would end (0: no end)."""
+        own = [self.for_extension(i) for i in ids if i != main]
+        return min([x for x in [self.expires, self.info.not_after] + [p.expires for p in own if p] if x]) \
+            if self.expires else 0
+
     def json(self):
         ends = [x for x in [self.expires, self.info.not_after] + [p.expires for p in self.extensions] if x]
         return {"memory": self.entitlements.get("com.apple.developer.kernel.increased-memory-limit") is True, "serial": self.serial, "name": self.name, "team": self.team, "team_name": self.team_name, "app_id": self.app_id,
@@ -196,7 +203,7 @@ def save(p12_data, password, profile, udid):
     os.makedirs(folder, exist_ok=True)
     for name, data in zip(FILES, (cert, crypto.rsa_to_der(key), profile)):
         state.write_private(os.path.join(folder, name), data)
-    log("enterprise: %s (team %s, App ID %s) added" % (ent.name, ent.team, ent.app_id))
+    log("enterprise: a certificate added, for %s" % ("one App ID" if ent.one_app() else "any App ID"))
     return ent
 
 
@@ -217,7 +224,7 @@ def add_extension_profile(serial, data, udid):
     folder = os.path.join(state.path(DIR), serial, EXTENSIONS)
     os.makedirs(folder, exist_ok=True)
     state.write_private(os.path.join(folder, _file_of(p.app_id)), data)
-    log("enterprise: an extension profile for %s added to %s" % (p.app_id, ent.name))
+    log("enterprise: an extension profile for %s added" % p.app_id)
     return p
 
 

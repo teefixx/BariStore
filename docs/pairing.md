@@ -245,7 +245,7 @@ Where apps read it: AGENTS.md of the Rust build, tag `v1.2.4` ("SideStore nightl
 | **Goodbyes through every way at the end; `live.json` withdrawn at the next start** (`Announcer.sweep`) | An entry left by a closed or suspended a-Shell pointed at a closed port until its TTL ran out ("close a-Shell and Settings and wait"). |
 | **One way that is refused does not stop the others** | – (three ways, each opened on its own). |
 | **The code is made at M1**, a wrong one replaced at the next try (three tries) | BariStore's rule since Open Minis: the code exists only while the device asks for it. |
-| **a-Shell kept running: Picture in Picture**, and a second that took over 3.5 s is logged as a suspension | A suspended a-Shell announces nothing and accepts no connection: the entry is missing, or a tap does nothing. |
+| **a-Shell kept running: Picture in Picture**; after a second that took over 3.5 s (a suspension) the sockets and the listener are opened again on the same port, the announcement starts over, and silent audio is held until this pairing ends | A suspended a-Shell announces nothing and accepts no connection: the entry is missing, or a tap does nothing. iOS takes a suspended app's sockets for good: before 1.6.4 every later announcement failed with "Broken pipe" and only a new start helped (issue 95). |
 | **Wi-Fi addresses only** in the A record | Loopback ways list but cannot be connected to (§4). |
 
 ## 9. Picture in Picture, and keeping a-Shell running
@@ -304,7 +304,9 @@ the device sends M1. How it must be done, and why:
    the page plays it again on `pause`, on leaving the front and every second
    while it is in Picture in Picture (never outside it). Back in a-Shell, iOS
    may close the Picture in Picture: the task's square then offers **Show Picture
-   in Picture**, a tap that starts it again.
+   in Picture**, a tap that starts it again. Where iOS keeps it paused, its play
+   button starts it (setup says so); a-Shell suspended meanwhile goes on as §8
+   says (untested on device).
 10. **Its look.** BariStore's blue, its logo and name at the top left, the system
     font; before the code, where to go in Settings.
 

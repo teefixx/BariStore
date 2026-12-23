@@ -83,7 +83,11 @@ def archive(path):
     """The IPA's zip directory. Python's zipfile looks for it in the last
     64 KB only, so a file that is no zip is refused at once."""
     try:
-        return zipfile.ZipFile(path)
+        try:
+            # Some archivers leave out the flag that says a name is UTF-8.
+            return zipfile.ZipFile(path, metadata_encoding="utf-8")
+        except UnicodeDecodeError:
+            return zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError, ValueError):
         raise BundleError("This file is not an IPA.")
 
@@ -101,22 +105,32 @@ def _plist(data):
     return v if isinstance(v, dict) else None
 
 
+def _table(d, key):
+    return d[key] if isinstance(d.get(key), dict) else {}
+
+
 def names(path):
     with archive(path) as z:
         return z.namelist()
 
 
+# What Remove extensions takes out of an app: its extensions, and its watch
+# app with them. iOS refuses a watch app with a Siri extension beside an app
+# without one, and each of its bundles takes an App ID.
+REMOVABLE = ("PlugIns/", "Extensions/", "Watch/", "WatchKit/", "com.apple.WatchPlaceholder/")
+
+
 def extension_counts(file_names):
     """From an IPA's file names: how many bundles besides the app need an App
     ID of their own (extensions, a watch app), and how many of them Remove
-    extensions takes out (the app's PlugIns/ and Extensions/)."""
+    extensions takes out (REMOVABLE)."""
     dirs = sorted({n[:-len("/Info.plist")] for n in file_names if n.endswith("/Info.plist")
                    and n.startswith("Payload/") and bundle_kind(n[:-len("/Info.plist")].rsplit("/", 1)[-1])
                    in (APP, EXTENSION)})
     main = next((d for d in dirs if d.count("/") == 1), None)
     if main is None:
         return 0, 0
-    removable = sum(1 for d in dirs if d.startswith(main + "/PlugIns/") or d.startswith(main + "/Extensions/"))
+    removable = sum(1 for d in dirs if d.startswith(tuple(main + "/" + r for r in REMOVABLE)))
     return len(dirs) - 1, removable
 
 
@@ -284,7 +298,7 @@ class Packing:
     in its code (codesign.jit_requests)."""
 
     def __init__(self, out_path, source_path):
-        self.reader = zipfile.ZipFile(source_path)
+        self.reader = archive(source_path)
         self.source = open(source_path, "rb")
         try:
             self.zip = ZipWriter(out_path)
@@ -355,8 +369,8 @@ class Ipa:
         mode = _mode(info)
         symlink = mode & 0o170000 == 0o120000
         with z.open(info) as f:
-            head = codesign.read_exact(f, 4)
-            if not symlink and codesign.is_thin(head):
+            head = codesign.read_exact(f, 16)
+            if not symlink and codesign.is_macho(head) and codesign.is_thin(head):
                 first = codesign.read_head(f, info.file_size, head)
                 return Entry(first, mode, raw=info, streamed=info.file_size)
             name = info.filename
@@ -401,9 +415,44 @@ class Ipa:
         return next(b for b in self.bundles() if b.kind == APP and b.depth() == 1)
 
     def drop_extensions(self):
-        """Removes app extensions (PlugIns/ and Extensions/) of the main app."""
+        """Removes the main app's extensions and watch app (REMOVABLE); how
+        many files."""
         app = self.main_app()
-        prefixes = (app.dir + "/PlugIns/", app.dir + "/Extensions/")
+        return self._drop(tuple(app.dir + "/" + r for r in REMOVABLE))
+
+    def drop_unmatched_watch_siri(self):
+        """Takes out of a watch app the Siri intents its app does not have too
+        (an IPA whose maker removed the app's own Siri extension): iOS refuses
+        the install else (IntentsAppexIntentsSupportedNotASubset; MIExecutableBundle's
+        validatePluginKitMetadataWithError). The folders of those changed."""
+        bundles, app = self.bundles(), self.main_app()
+
+        def siri(b):
+            """The bundle's Siri extensions, and its intents as iOS counts them (None: it has none)."""
+            found = [e for e in bundles if e.dir.startswith((b.dir + "/PlugIns/", b.dir + "/Extensions/")) and
+                     e.depth() == b.depth() + 2 and _table(e.info, "NSExtension").get(
+                         "NSExtensionPointIdentifier") == "com.apple.intents-service"]
+            lists = [_table(_table(e.info, "NSExtension"), "NSExtensionAttributes").get("IntentsSupported")
+                     for e in found]
+            own = b.info.get("INIntentsSupported")
+            if not found and not isinstance(own, list):
+                return found, None
+            return found, {i for l in lists + [own] if isinstance(l, list) for i in l if isinstance(i, str)}
+
+        has, changed = siri(app)[1], []
+        for watch in bundles:
+            if watch.kind != APP or not watch.dir.startswith(app.dir + "/Watch/"):
+                continue
+            extensions, wants = siri(watch)
+            if wants is None or has is not None and wants <= has:
+                continue
+            self._drop(tuple(e.dir + "/" for e in extensions))
+            if "INIntentsSupported" in watch.info:
+                self.write_info(watch.dir, {k: v for k, v in watch.info.items() if k != "INIntentsSupported"})
+            changed.append(watch.dir)
+        return changed
+
+    def _drop(self, prefixes):
         before = len(self.files)
         self.files = {p: e for p, e in self.files.items() if not p.startswith(prefixes)}
         self.order = [p for p in self.order if not p.startswith(prefixes)]
@@ -477,7 +526,7 @@ class Ipa:
         came signed with, else the first extension that has some: their own
         identifiers, in their order."""
         bundles = sorted((b for b in self.bundles() if b.kind != FRAMEWORK), key=lambda b: b.depth())
-        with zipfile.ZipFile(self.path) as reader:
+        with archive(self.path) as reader:
             for b in bundles:
                 groups = self.signed_entitlements(b.dir + "/" + b.executable, reader).get(APP_GROUPS)
                 found = [g for g in groups if isinstance(g, str) and g.startswith("group.") and len(g) > 6] \
@@ -714,9 +763,12 @@ def _sign(ipa, plan, packing, progress):
             info["CFBundleIdentifier"] = s.new_id
             tasks = info.get("BGTaskSchedulerPermittedIdentifiers")
             if isinstance(tasks, list):
-                info["BGTaskSchedulerPermittedIdentifiers"] = [
-                    t.replace(b.id, s.new_id, 1) if isinstance(t, str) else t for t in tasks]
+                # An app names its tasks by a fixed text or by its identifier now: both are permitted.
+                info["BGTaskSchedulerPermittedIdentifiers"] = tasks + [
+                    t.replace(b.id, s.new_id, 1) for t in tasks if isinstance(t, str) and b.id in t]
             b.id = s.new_id
+            changed = True
+        if _follow_watch(b, info, {d: s.new_id for d, s in plan.bundles.items()}):
             changed = True
         edits = plan.info_edits.get(b.dir)
         if edits:
@@ -778,6 +830,27 @@ def _sign(ipa, plan, packing, progress):
         done += len(level)
         progress(done, total)
     verify(ipa)
+
+
+def _follow_watch(b, info, new_ids):
+    """A watch app names its iPhone app (WKCompanionAppBundleIdentifier) and
+    its extension names the watch app (NSExtensionAttributes'
+    WKAppBundleIdentifier): both get the identifier the app around them has
+    now (`new_ids` by folder), or iOS refuses the install (pull request 93).
+    Told from the folders, so an IPA signed before with old names is put
+    right too. Whether `info` changed."""
+    around = [d for d in new_ids if b.dir.startswith(d + "/") and bundle_kind(d) == APP]
+    if not around:
+        return False
+    extension = info.get("NSExtension")
+    attributes = extension.get("NSExtensionAttributes") if isinstance(extension, dict) else None
+    changed = False
+    for holder, key, app in ((info, "WKCompanionAppBundleIdentifier", min(around, key=len)),
+                             (attributes, "WKAppBundleIdentifier", max(around, key=len))):
+        if isinstance(holder, dict) and isinstance(holder.get(key), str) and holder[key] != new_ids[app]:
+            holder[key] = new_ids[app]
+            changed = True
+    return changed
 
 
 def _with_own_keychain_groups(entitlements, own):

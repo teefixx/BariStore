@@ -309,6 +309,8 @@ body.sliding .loading::after { display: none; }
    fit (owner, 1.4.3: "Update" in words left "Update: 3…" of the version). */
 .get.iconbtn { min-width: 0; width: 38px; padding: 0; margin-inline-end: -4px; }
 .get.iconbtn svg.i { width: 18px; height: 18px; }
+.get.danger { color: var(--bad); }
+.get.danger:disabled { opacity: .5; }
 .li .vers { overflow-wrap: anywhere; }
 /* Time left: a ring around the icon, full when the app was just signed. */
 .ring { position: relative; flex: none; display: grid; place-items: center; }

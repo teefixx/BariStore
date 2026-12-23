@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -192,6 +193,15 @@ class Web(unittest.TestCase):
         task = self.app.snapshot()["task"]
         self.action(action="dismiss")
         return task
+
+    def test_an_error_a_new_sign_in_helps_says_so(self):
+        from baristore.apple import gsa, portal
+        for error, signin in ((gsa.SignInLost("refused"), True), (portal.SessionEnded(gsa.SIGN_IN_LOST), True),
+                              (portal.PortalError("developer services: no answer"), False)):
+            for action, name in (("app_ids", "load_app_ids"), ("certificates", "certificates")):
+                with patch.object(self.app, name, side_effect=error):
+                    r = self.action(action=action)
+                self.assertEqual((r["ok"], r["message"], r.get("signin", False)), (False, str(error), signin))
 
     def test_sources(self):
         """Sources' actions: added once read, turned off and on, imported

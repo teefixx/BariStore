@@ -90,7 +90,7 @@ VIEWS.setup = () => {
     body = `<h1>${t("Pair this device")}</h1>
       <p class="lead">${t("Enable Developer Mode in {0}. After a restart, run <b>baristore</b> in {1} and pair again.", t("Settings › Privacy & Security › Developer Mode"), APP)}</p>
       <details><summary>${t("Developer Mode missing?")}</summary>
-        <p>${t("Start pairing to reveal it. The floating window shows the code.")}</p></details>
+        <p>${t("Start pairing to reveal it. The floating window shows the code.")} ${t("If the floating window pauses, tap its play button.")}</p></details>
       ${settingsDrawing()}
       <div class="end"><button class="btn" onclick="startPairing()">${ic("link")}${t("Start pairing")}</button>${again}</div>`;
   } else if (step === 3) {

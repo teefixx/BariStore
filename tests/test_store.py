@@ -152,7 +152,7 @@ class Store(unittest.TestCase):
             at, size = found[-2], found[-1]
             names = store.directory_names(data[at:at + size])
             self.assertEqual(len(names), 6)
-            self.assertEqual(bundle.extension_counts(names), (2, 1))
+            self.assertEqual(bundle.extension_counts(names), (2, 2))
             if not comment:
                 self.assertIsNone(store.zip_directory(data[:-1]))
 
@@ -861,7 +861,7 @@ class MainProfile(unittest.TestCase):
             sh.app_ids.clear()
             self.assertEqual(refresh()[2], install.APP_ID_EXPIRED)
             with self.assertRaisesRegex(app_mod.TaskError, "Add IPA"):
-                app_mod.App().resign(None, entry)
+                app_mod.App().resign(app_mod.Job(None, None, None, "", ""), entry)
 
     def test_restore_local_id_without_ipa(self):
         from unittest.mock import patch
@@ -1259,17 +1259,351 @@ class Small(unittest.TestCase):
         c = http.Client(timeout=10)
         self.assertEqual(c.get("http://127.0.0.1:%d/a" % port).text(), "1")
         for _ in range(50):
-            if len(accepted) == 1 and http._dropped(c._idle[("http", "127.0.0.1", port)][0][0]):
+            if len(accepted) == 1 and http._dropped(c._idle[("http", "127.0.0.1", port, None)][0][0]):
                 break
             time.sleep(0.05)
-        self.assertTrue(http._dropped(c._idle[("http", "127.0.0.1", port)][0][0]))
+        self.assertTrue(http._dropped(c._idle[("http", "127.0.0.1", port, None)][0][0]))
         self.assertEqual(c.get("http://127.0.0.1:%d/b" % port).text(), "2")
-        self.assertFalse(http._dropped(c._idle[("http", "127.0.0.1", port)][0][0]))
+        self.assertFalse(http._dropped(c._idle[("http", "127.0.0.1", port, None)][0][0]))
         helpers.done(c)
         done.set()
         t.join(5)
         listener.close()
 
+
+
+class Http(unittest.TestCase):
+    """What the client does with answers and proxies that are not as they should be."""
+
+    def server(self, *answers):
+        """Its port and the heads it is sent; each connection gets the next answer, then its end."""
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        heads = []
+
+        def serve():
+            for answer in answers:
+                conn, _ = listener.accept()
+                with conn, conn.makefile("rb") as f:
+                    head = b""
+                    while not head.endswith(b"\r\n\r\n"):
+                        head += f.readline()
+                    heads.append(head.decode())
+                    conn.sendall(answer)
+        threading.Thread(target=serve, daemon=True).start()
+        return listener.getsockname()[1], heads
+
+    def test_an_answer_cut_short_is_no_answer(self):
+        import gzip
+        packed = gzip.compress(b"x" * 1000)
+        cut = (b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf",
+               b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n" + packed[:-9])
+        port, _ = self.server(*cut, b"HTTP/1.1 200 OK\r\n\r\nwhole")
+        c = http.Client(timeout=5)
+        for _ in cut:
+            with self.assertRaisesRegex(http.HttpError, "broke off"):
+                c.get("http://127.0.0.1:%d/" % port).read()
+        self.assertEqual(c.get("http://127.0.0.1:%d/" % port).read(), b"whole", "no length: the end is the end")
+
+    def test_addresses(self):
+        port, heads = self.server(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+            b"HTTP/1.1 302 Found\r\nLocation: /\xc4\xb1 b\r\nContent-Length: 0\r\n\r\n",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+            b"HTTP/1.1 302 Found\r\nLocation: https://host:99999/\r\nContent-Length: 0\r\n\r\n")
+        c, at = http.Client(timeout=5, fresh=True), "http://127.0.0.1:%d" % port
+        c.get(at + "/My App-ı%20.ipa?a=b&c").read()
+        c.get(at + "/moved").read()
+        self.assertEqual([h.split()[1] for h in heads], ["/My%20App-%C4%B1%20.ipa?a=b&c", "/moved", "/%C4%B1%20b"])
+        for url in (at + "/bad", "https://host:99999/", "https://[bad", "https://host:8a/x"):
+            with self.assertRaisesRegex(http.HttpError, "not a web address"):
+                c.get(url)
+
+    def test_one_bad_address_does_not_stop_the_others(self):
+        from unittest.mock import patch
+        self.addCleanup(store.save_sources, store.sources())
+        store.save_sources([store.source("https://[bad/a.json", "Bad")])
+        with patch.object(store, "client", lambda: http.Client(timeout=5)):
+            store.refresh()
+        self.assertEqual([s["error"] for s in store.with_errors(store.sources())], ["It could not be reached."])
+
+    def test_a_proxy(self):
+        from unittest.mock import patch
+        self.assertEqual(http.proxy_address("192.168.1.5:7890"), ("http", "192.168.1.5", 7890, None, None))
+        self.assertEqual(http.proxy_address("http://me:p%40ss@host.example:1/"), ("http", "host.example", 1, "me", "p@ss"))
+        self.assertEqual(http.proxy_address("socks5h://[::1]"), ("socks5", "::1", 1080, None, None))
+        for bad in ("socks4://127.0.0.1:1", "https://host:1", "host:port", "http://", "a b:1", "host:1/path",
+                    "socks5://%s:x@host" % ("u" * 256)):
+            with self.assertRaises(ValueError):
+                http.proxy_address(bad)
+        self.addCleanup(state.save_settings, {"proxy": "", "proxy_on": False})
+        port, heads = self.server(*[b"HTTP/1.1 407 No\r\n\r\n"] * 2)
+        with patch.dict(os.environ, {"https_proxy": "http://127.0.0.1:1"}):
+            state.save_settings({"proxy": "me:pw@127.0.0.1:%d" % port, "proxy_on": True})     # before the environment's
+            with self.assertRaisesRegex(http.ProxyError, "it refused: HTTP/1.1 407") as e:
+                http.Client(timeout=5).get("https://source.example/")
+            with self.assertRaisesRegex(http.ProxyError, "it refused"):
+                http.websocket("wss://source.example/", 5)
+            self.assertEqual(store.why(e.exception), http.PROXY_USER)
+            for head in heads:
+                self.assertTrue(head.startswith("CONNECT source.example:443 "))
+                self.assertIn("Proxy-Authorization: Basic bWU6cHc=\r\n", head)
+            self.assertIsNone(http.proxy_for("http", "127.0.0.1"), "the running store is asked straight")
+            state.save_settings({"proxy_on": False})
+            self.assertEqual(http.proxy_for("https", "source.example"), ("http", "127.0.0.1", 1, None, None))
+        with patch.dict(os.environ, {"all_proxy": "socks5://127.0.0.1:2"}):
+            self.assertEqual(http.proxy_for("https", "source.example"), ("socks5", "127.0.0.1", 2, None, None))
+
+    def test_through_a_proxy(self):
+        """A whole request through each kind, the server's name left to the proxy; a SOCKS5 one with a password."""
+        self.addCleanup(state.save_settings, {"proxy": "", "proxy_on": False})
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        asked = []
+
+        def serve():
+            for kind in ("http", "socks", "socks+password", "socks refused"):
+                conn, _ = listener.accept()
+                with conn, conn.makefile("rb") as f:
+                    head = lambda: b"".join(iter(f.readline, b"\r\n"))
+                    if kind == "http":
+                        asked.append(head().split(b"\r\n")[0])
+                        conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    else:
+                        asked.append(f.read(2 + f.peek(2)[1]))
+                        if kind == "socks+password":
+                            conn.sendall(b"\5\2")
+                            asked.append(f.read(len(b"\1\2me\3p:w")))
+                            conn.sendall(b"\1\0")
+                        else:
+                            conn.sendall(b"\5\0")
+                        asked.append(f.read(5 + len("source.example") + 2))
+                        if kind == "socks refused":
+                            conn.sendall(b"\5\4\0\1" + bytes(6))
+                            continue
+                        conn.sendall(b"\5\0\0\3\3abc" + bytes(2))
+                    asked.append(head().split(b"\r\n")[0])
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi")
+        threading.Thread(target=serve, daemon=True).start()
+        at, c = "127.0.0.1:%d" % listener.getsockname()[1], http.Client(timeout=5)
+        to, get = b"\5\1\0\3\x0esource.example\0\x50", b"GET /a HTTP/1.1"
+        for proxy in (at, "socks5://" + at, "socks5://me:p%3Aw@" + at):
+            state.save_settings({"proxy": proxy, "proxy_on": True})
+            self.assertEqual(c.get("http://source.example/a").read(), b"hi")
+        with self.assertRaisesRegex(http.HttpError, "it refused: host unreachable"):
+            c.get("http://source.example/a")
+        self.assertEqual(asked, [b"CONNECT source.example:80 HTTP/1.1", get, b"\5\1\0", to, get,
+                                 b"\5\2\0\2", b"\1\2me\3p:w", to, get, b"\5\2\0\2", to])
+
+    def test_set_in_options(self):
+        from unittest.mock import patch
+        a = app_mod.App()
+        a.refresh_catalog = lambda: None
+        self.addCleanup(state.save_settings, {"proxy": "", "proxy_on": False})
+        kept = lambda: (state.settings()["proxy"], state.settings()["proxy_on"])
+        invalid = "Enter an HTTP or SOCKS5 proxy"
+        with patch.object(http, "try_proxy", return_value=[True, True]) as tried:
+            self.assertEqual(a.set_proxy("http", " 10.0.0.2:8080 ", "", ""), "The proxy is connected.")
+            tried.assert_called_once_with("http://10.0.0.2:8080")
+            self.assertEqual(kept(), ("http://10.0.0.2:8080", True))
+            a.set_proxy("socks5", "10.0.0.2:1080", "me", "p:w@")
+            self.assertEqual(kept()[0], "socks5://me:p%3Aw%40@10.0.0.2:1080")
+            self.assertEqual(a.snapshot()["settings"]["proxy"],
+                             {"on": True, "kind": "socks5", "server": "10.0.0.2:1080", "user": "me"})
+            a.set_proxy("http", "socks5://you:pw@[fd00::1]:9", "", "")  # a whole address
+            self.assertEqual(kept()[0], "socks5://you:pw@[fd00::1]:9")
+            for bad in ("", "12345678", "10.0.0.2", "https://10.0.0.2:8080", "10.0.0.2:x"):
+                with self.assertRaisesRegex(app_mod.TaskError, invalid):
+                    a.set_proxy("http", bad, "", "")
+            a.turn_proxy(False)
+            self.assertEqual(kept(), ("socks5://you:pw@[fd00::1]:9", False))
+            self.assertIsNone(http.proxy_for("https", "source.example"))
+            a.turn_proxy(True)
+            self.assertTrue(kept()[1])
+            tried.return_value = [False, True]
+            self.assertIn("GitHub does not answer", a.turn_proxy(True))
+            # Turned off while it was tried: it stays off.
+            def off(address):
+                self.assertEqual((a.i["proxy_check"]["busy"], a.i["proxy_check"]["server"]), (True, "[fd00::1]:9"))
+                a.turn_proxy(False)
+                return [True, True]
+            tried.side_effect = off
+            with self.assertRaisesRegex(app_mod.TaskError, "Cancelled"):
+                a.turn_proxy(True)
+            self.assertFalse(kept()[1])
+            self.assertIsNone(a.i["proxy_check"])
+        # One that does not connect changes nothing.
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            closed = "127.0.0.1:%d" % s.getsockname()[1]
+        with self.assertRaisesRegex(app_mod.TaskError, "The proxy could not be reached"):
+            a.set_proxy("http", closed, "me", "s3cr3t")
+        self.assertEqual(kept(), ("socks5://you:pw@[fd00::1]:9", False))
+        # Kept for the page opened again; its password is not.
+        self.assertEqual(a.snapshot()["proxy_check"], {"on": True, "kind": "http", "server": closed, "user": "me",
+                                                       "busy": False, "error": http.PROXY_GONE})
+        a.turn_proxy(False, forget=True)
+        self.assertEqual((kept(), a.snapshot()["settings"]["proxy"]), (("", False), None))
+
+    def test_a_proxy_is_tried_first(self):
+        """Only a TLS answer from the real server counts; what is wrong is said."""
+        self.assertEqual(len(http.PROXY_TRIED), 2)
+        for answer, said in ((b"HTTP/1.1 407 Who\r\n\r\n", http.PROXY_USER), (b"HTTP/1.1 404 Not Found\r\n\r\n", http.PROXY_KIND),
+                             (b"HTTP/1.1 502 Bad\r\n\r\n", http.PROXY_CLOSED), (b"", http.PROXY_KIND),
+                             (b"SSH-2.0-x\r\n\r\n", http.PROXY_KIND), (b"HTTP/1.1 200 OK\r\n\r\nnot TLS", http.PROXY_CLOSED)):
+            port, heads = self.server(answer, answer)
+            with self.assertRaises(http.ProxyError) as e:
+                http.try_proxy("http://127.0.0.1:%d" % port, 5)
+            self.assertEqual(e.exception.said, said, answer)
+            self.assertEqual(sorted(h.split()[1] for h in heads), ["gsa.apple.com:443", "raw.githubusercontent.com:443"])
+        listener = socket.create_server(("127.0.0.1", 0))       # accepts and says nothing
+        self.addCleanup(listener.close)
+        with self.assertRaises(http.ProxyError) as e:
+            http.try_proxy("socks5://127.0.0.1:%d" % listener.getsockname()[1], 0.3)
+        self.assertEqual(e.exception.said, "It did not answer in time.")
+
+    def test_only_the_real_server_counts(self):
+        """TLS through the proxy: a certificate that is not trusted is no
+        connection; one of the two hosts is enough, and which one is told."""
+        import ssl
+        import subprocess
+        from unittest.mock import patch
+        d = helpers.scratch("tls")
+        key, cert = os.path.join(d, "k.pem"), os.path.join(d, "c.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=Test", "-days", "1",
+                        "-addext", "subjectAltName=" + ",".join("DNS:" + h for h in http.PROXY_TRIED),
+                        "-keyout", key, "-out", cert], check=True, capture_output=True)
+        served = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        served.load_cert_chain(cert, key)
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(helpers.stop, listener)
+        blocked = set()
+
+        def one(conn):
+            with conn:
+                head = b""
+                while not head.endswith(b"\r\n\r\n"):
+                    head += conn.recv(1)
+                if head.split()[1].decode().split(":")[0] in blocked:
+                    conn.sendall(b"HTTP/1.1 502 No\r\n\r\n")
+                    return
+                conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+                try:
+                    with served.wrap_socket(conn, server_side=True) as tls:
+                        tls.recv(1)
+                except OSError:
+                    pass        # refused by the other side
+
+        def serve():
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                threading.Thread(target=one, args=(conn,), daemon=True).start()
+        threading.Thread(target=serve, daemon=True).start()
+        at = "http://127.0.0.1:%d" % listener.getsockname()[1]
+        with self.assertRaises(http.ProxyError) as e:
+            http.try_proxy(at, 10)
+        self.assertEqual(e.exception.said, http.PROXY_CLOSED)
+        with patch.object(http, "tls_context", return_value=ssl.create_default_context(cafile=cert)):
+            self.assertEqual(http.try_proxy(at, 10), [True, True])
+            for n, host in enumerate(http.PROXY_TRIED):
+                blocked.add(host)
+                self.assertEqual(http.try_proxy(at, 10), [n != 0, n != 1])
+                blocked.clear()
+
+    def test_a_kept_connection_is_not_used_after_the_proxy_changed(self):
+        """What was asked through one proxy is not asked through it again
+        once another is used, or none; what it kept open is closed."""
+        self.addCleanup(state.save_settings, {"proxy": "", "proxy_on": False})
+        ended = threading.Semaphore(0)
+
+        def proxy():
+            listener, heads = socket.create_server(("127.0.0.1", 0)), []
+            self.addCleanup(helpers.stop, listener)
+
+            def serve():
+                conn, _ = listener.accept()
+                with conn, conn.makefile("rb") as f:
+                    while head := b"".join(iter(f.readline, b"\r\n")) if f.peek(1) else b"":
+                        heads.append(head.split()[0])
+                        conn.sendall(b"HTTP/1.1 200 OK\r\n" + (b"" if heads[-1] == b"CONNECT" else
+                                                             b"Content-Length: 2\r\n") + b"\r\n" +
+                                     (b"" if heads[-1] == b"CONNECT" else b"hi"))
+                ended.release()
+            threading.Thread(target=serve, daemon=True).start()
+            return "http://127.0.0.1:%d" % listener.getsockname()[1], heads
+        (first, one), (second, two) = proxy(), proxy()
+        c = http.Client(timeout=5)
+        for address in (first, first, second):
+            state.save_settings({"proxy": address, "proxy_on": True})
+            self.assertEqual(c.get("http://source.example/").read(), b"hi")
+        self.assertEqual((one, two), ([b"CONNECT", b"GET", b"GET"], [b"CONNECT", b"GET"]))
+        self.assertTrue(ended.acquire(timeout=5), "the first one's connection is still open")
+        state.save_settings({"proxy_on": False})
+        from unittest.mock import patch
+        with patch.object(http.socket, "create_connection", side_effect=OSError("straight")) as dialled:
+            with self.assertRaisesRegex(http.HttpError, "straight"):
+                c.get("http://source.example/")
+            self.assertEqual(dialled.call_args.args[0], ("source.example", 80))
+        self.assertTrue(ended.acquire(timeout=5), "the second one's connection is still open")
+        self.assertEqual(len(two), 2)
+
+    def test_a_socks_proxy_that_ends_the_connection(self):
+        """Once it answered as one, its end is not the wrong kind of proxy."""
+        for answers, said in (((b"",), http.PROXY_KIND), ((b"\5\0", b""), http.PROXY_CLOSED),
+                              ((b"\5\2", b""), http.PROXY_USER), ((b"\5\2", b"\1\0", b""), http.PROXY_CLOSED)):
+            ours, theirs = socket.socketpair()
+            with ours, theirs:
+                theirs.sendall(b"".join(answers))
+                theirs.shutdown(socket.SHUT_WR)
+                with self.assertRaises(http.ProxyError) as e:
+                    http._socks_tunnel(ours, "source.example", 80, "me", "pw")
+                self.assertEqual(e.exception.said, said, answers)
+
+    def test_what_is_wrong_at_the_proxy_is_said(self):
+        """Whatever was asked through it, and however that was told on."""
+        a = app_mod.App()
+        wrong = http.ProxyError(http.PROXY_GONE, "connection refused")
+        try:
+            try:
+                raise wrong
+            except http.HttpError as e:
+                raise RuntimeError("gsa.apple.com: %s" % e) from e
+        except RuntimeError as e:
+            told = e
+        for error in (wrong, told):
+            self.assertEqual(app_mod.said(error), http.PROXY_GONE)
+        # One server a working proxy does not reach is that server's trouble.
+        self.addCleanup(state.save_settings, {"proxy": "", "proxy_on": False})
+        for answer in (b"HTTP/1.1 503 No\r\n\r\n", b"HTTP/1.1 404 No such domain\r\n\r\n"):
+            port, _ = self.server(*[answer] * 4)        # asked again (store.get)
+            state.save_settings({"proxy": "http://127.0.0.1:%d" % port, "proxy_on": True})
+            with self.assertRaisesRegex(store.SourceError, r"\AIt could not be reached\.\Z"):
+                store.read_source("https://dead.example/apps.json", http.Client(timeout=5))
+        self.assertEqual(app_mod.said(http.ProxyError(http.PROXY_CLOSED, "it refused")), "It could not be reached.")
+
+        def job(_):
+            raise wrong
+        self.assertTrue(a.spawn("Pairing file", None, job, renew=False))
+        end = time.monotonic() + 10
+        while not (a.i["task"] or {}).get("done") and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertEqual(a.i["task"]["error"], http.PROXY_GONE)
+
+    def test_a_code_apple_did_not_look_at(self):
+        from unittest.mock import Mock, patch
+        gs = Mock()
+        for way, method, status, body, right in (
+                (gsa.DEVICES, "get", 503, b"<html>", None), (("phone", 1, False), "post", 503, b"<html>", None),
+                (("phone", 1, False), "post", 401, b"{}", False), (("phone", 1, False), "post", 200, b"{}", True)):
+            getattr(gs.http, method).return_value = Mock(status=status, read=lambda body=body: body)
+            with patch.object(gsa, "_second_factor_headers", return_value={}):
+                if right is None:
+                    with self.assertRaisesRegex(gsa.Other, "HTTP 503"):
+                        gsa.check_code(gs, {}, way, "123456")
+                else:
+                    self.assertIs(gsa.check_code(gs, {}, way, "123456"), right)
 
 
 class Newer(unittest.TestCase):
@@ -1441,7 +1775,8 @@ class Refreshes(unittest.TestCase):
         saved = texts.language
         texts.language = lambda: "en"
         self.addCleanup(setattr, texts, "language", saved)
-        ent = type("Ent", (), {"serial": "E1"})()
+        ends = [0]
+        ent = type("Ent", (), {"serial": "E1", "until": lambda self, main, ids: ends[0]})()
         entries = install.installed()
         entries[1].cert_serial = entries[2].cert_serial = "E1"
         install.save_installed(entries)
@@ -1453,6 +1788,20 @@ class Refreshes(unittest.TestCase):
         texts.language = lambda: "tr"
         self.assertEqual(self.run_task(lambda a: a.refresh_all())["step"],
                          "1 uygulama yenilendi, 6 gün geçerli. Sertifikalı 2 uygulama yenileme gerektirmez.")
+        # Its profile renewed for longer (the certificate added again): signed again with it.
+        texts.language, ends[0], signed = lambda: "en", int(time.time()) + 90 * self.DAY, []
+        self.app.resign = lambda job, e: signed.append(e.bundle_id)
+        self.assertIn("(its certificate's profile was renewed)", self.run_task(lambda a: a.refresh_all())["step"])
+        self.assertEqual(signed, ["b.TEAM", "c.TEAM"])
+        # One deleted on the device is forgotten, not installed again; another signer's record is not touched by it.
+        signed.clear()
+        saved_apps = app_mod.services.installed_apps
+        self.addCleanup(setattr, app_mod.services, "installed_apps", saved_apps)
+        app_mod.services.installed_apps = lambda session: [{"CFBundleIdentifier": "c.TEAM"}]
+        jobs["E1"].versions, report = None, app_mod.Report()
+        self.app.refresh_enterprise(jobs["E1"], [e for e in install.installed() if e.cert_serial == "E1"], report)
+        self.assertEqual((signed, report.gone), (["c.TEAM"], ["B"]))
+        self.assertEqual([e.bundle_id for e in install.installed()], ["a.TEAM", "c.TEAM"])
         self.assertEqual(texts.clauses("تم تجديد تطبيق واحد.", "مدة الصلاحية: يومان.", "ar"),
                          "تم تجديد تطبيق واحد، مدة الصلاحية: يومان.")
         self.assertEqual(texts.clauses("1個のAppを更新しました。", "有効期間は1日です。", "ja"), "1個のAppを更新しました、有効期間は1日です。")

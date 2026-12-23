@@ -4,13 +4,15 @@ connect. The code is made when the device asks for it (after "Pair with
 BariStore" and the passcode), as Open Minis and rootshell did, and shown in
 the page's Picture in Picture over Settings: a-Shell posts no notifications,
 and the Picture in Picture is also what keeps a-Shell running behind
-Settings. Up to three tries, each with a new code."""
+Settings. Where it does not (iOS paused it: issue 95), silent audio does from
+the first suspension until this pairing ends. Up to three tries, each with a
+new code."""
 
 import os
 import threading
 import time
 
-from .. import ashell, state
+from .. import ashell, awake, state
 from ..log import line as log
 from . import announcer, identity
 
@@ -61,14 +63,20 @@ class Failed(Exception):
 
 def run(on_event, cancelled=None):
     """Pairs; the PairingRecord. `on_event(kind, value)`: ("waiting", None),
+    ("suspended", None),
     ("code", (code, attempt)), ("wrong", tries_left), ("paired", name).
     `cancelled` (an Event): the page's Cancel, within a second."""
     done = threading.Event()
     seen = {"wrong": 0}
+    held = []
 
     def on_state(st, text):
         if st == "announcing":
             on_event("waiting", None)
+        elif st == "suspended":
+            if not held:
+                held.append(awake.hold())
+            on_event("suspended", None)
         elif st == "code":
             on_event("code", (text, ann.tries))
         elif st == "wrong":
@@ -104,6 +112,8 @@ def run(on_event, cancelled=None):
         raise Failed(_why(ann.error) if ann.error else "pairing stopped")
     finally:
         ann.stop()
+        for release in held:
+            release()
 
 
 def _why(error):

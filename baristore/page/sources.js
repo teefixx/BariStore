@@ -36,6 +36,13 @@ function srcList(p) {
       ${foot(t("A disabled source stays here: it is not read and its apps are not shown. + enables it again."))}` : ""}
     ${suggested ? `${lab(t("Suggested"))}<div class="card ics">${suggested}</div>` : ""}`;
 }
+/** Why no source could be read, each reason once with the sources it is for. */
+function srcErrors() {
+  if (offlineNow()) return offlineText();
+  const by = new Map();
+  for (const s of C.sources) if (!s.off && s.error) by.set(s.error, [...(by.get(s.error) || []), s.name]);
+  return [...by].map(([error, names]) => `${names.map(esc).join(", ")}: ${esc(tr(error))}`).join("<br>");
+}
 VIEWS.sources = (p) => pageHtml(t("Sources"), `
     ${C.sources.length + activeModules("featured").length > 1 ? `<label class="searchbox">${ic("search")}<input type="search" autocomplete="off" autocorrect="off" spellcheck="false"
       placeholder="${t("Search sources")}" value="${esc(p.q || "")}" oninput="cur().q = this.value; morph($('#srclist'), srcList(cur()))"></label>` : ""}

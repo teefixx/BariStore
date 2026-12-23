@@ -206,6 +206,54 @@ class Availability(unittest.TestCase):
             self.assertEqual(gs.portal_headers().machine_id, "m")
             self.assertEqual(gs.http.post.call_count, 10)
 
+    def test_an_identity_no_server_takes(self):
+        """Issues 82, 83, 86, 100: the server that made it is gone, the
+        others answer and refuse it. No answer at all says nothing of it."""
+        self.cache_list()
+        own, other = self.servers
+        a = ani.Anisette(own, {"client_info": "test"})
+        a.adi_pb = b"existing"
+        gone, refused = RuntimeError("HTTP 404"), {"result": "GetHeadersError", "message": "-45054"}
+        cases = (([gone, refused], ani.IdentityLost, False), ([refused, refused], ani.IdentityLost, True),
+                 ([refused, gone], ani.IdentityLost, True), ([gone, gone], RuntimeError, None))
+        with patch.object(ani, "refresh"):
+            for answers, kind, by_own in cases:
+                with patch.object(a, "_get_headers", side_effect=answers), self.assertRaises(RuntimeError) as e:
+                    a.headers(None, None)
+                self.assertIs(type(e.exception), kind)
+                self.assertEqual(getattr(e.exception, "own", None), by_own)
+                self.assertEqual(a.adi_pb, b"existing")
+            state.save_settings({"anisette": other})        # the only one asked
+            for answers, kind in (([refused], ani.IdentityLost), ([gone], RuntimeError)):
+                with patch.object(a, "_get_headers", side_effect=answers), self.assertRaises(RuntimeError) as e:
+                    a.headers(None, None)
+                self.assertIs(type(e.exception), kind)
+
+    def test_a_sign_in_makes_a_refused_identity_anew_once(self):
+        self.cache_list()
+        adv = {"client_info": "<MacBookPro18,3> <Mac OS X;26.6;25F84>", "user_agent": "akd/1.0"}
+        for refusals, own, tries, forgotten in ((1, True, 3, 2), (9, True, 8, 4), (9, False, 4, 0)):
+            left, made = [refusals], []
+
+            def on(gs, email, password, ask):
+                left[0] -= 1
+                if left[0] >= 0 or gs.claim != ani.CLAIMS[0]:
+                    raise gsa.IdentityLost("refused", own)
+                return "account"
+
+            def grand_slam(server, adv, claim):
+                made.append(Mock(claim=claim, info=adv, anisette_lock=threading.Lock()))
+                return made[-1]
+            with patch.object(ani, "advertised", return_value=adv), patch.object(ani, "refresh"), \
+                    patch.object(gsa, "GrandSlam", grand_slam), patch.object(gsa, "login_on", on):
+                if refusals == 1:
+                    self.assertEqual(gsa.login("a@example.com", "p", None, lambda s: None)[1], "account")
+                else:
+                    with self.assertRaisesRegex(gsa.Other, "^refused$"):
+                        gsa.login("a@example.com", "p", None, lambda s: None)
+            self.assertEqual(len(made), tries)
+            self.assertEqual(sum(g.anisette.forget.call_count for g in made), forgotten)
+
     def test_retry_after_does_not_trigger_an_early_retry(self):
         gs = object.__new__(gsa.GrandSlam)
         gs.http, gs.base_headers = Mock(), Mock()

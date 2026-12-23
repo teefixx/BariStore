@@ -39,6 +39,7 @@ VIEWS.home_options = () => {
       ${navRow("push({kind:'enterprises'})", sq("cert", COLOURS.purple), t("Added certificates"), st.enterprise.length || "")}
       ${navRow("push({kind:'install'})", sq("sliders", COLOURS.orange), t("Install options"))}
       ${navRow("push({kind:'loopback'})", sq("shield", COLOURS.blue), t("Loopback VPN"))}
+      ${navRow("push({kind:'proxy'})", sq("server", COLOURS.slate), t("Proxy"), set.proxy ? set.proxy.on ? `<bdi dir="ltr">${esc(set.proxy.server)}</bdi>` : t("Off") : "")}
       ${navRow("push({kind:'scripts'})", sq("code", COLOURS.red), t("JIT scripts"), (S.scripts || []).length || "")}</div>
     <div class="card ics">
       ${navRow("push({kind:'appearance'})", sq("moon", COLOURS.indigo), t("Appearance"), t(THEMES[set.theme || "system"]))}
@@ -50,6 +51,53 @@ VIEWS.home_options = () => {
       ${navRow("push({kind:'about'})", sq("info", COLOURS.brand), t("About"), ver(S.version))}</div>
     ${foot(t("MIT licence. No tracking. Optional features contact their configured services."))}`;
 };
+/** Options › Proxy: for a network where servers cannot be reached straight (issue 98). The form while there is none;
+ *  one that connected is shown instead, with its switch, until it is removed. `S.proxy_check`: the one being tried, or
+ *  the last that did not connect, also when the page was left and opened again meanwhile. */
+const proxyBusy = (p) => p.busy || !!S.proxy_check?.busy;
+VIEWS.proxy = (p) => {
+  const set = S.settings.proxy, check = S.proxy_check, trying = proxyBusy(p), busy = trying ? "disabled" : "";
+  const wrong = trying ? "" : p.error || check?.error;
+  const error = wrong ? `<div class="notice bad">${esc(tr(wrong))}</div>` : "";
+  const about = foot(t("Sources, modules, downloads and Apple are reached through it."));
+  if (set) return pageHtml(t("Proxy"), `<div class="card ics"><div class="li">${sq("server", COLOURS.slate)}
+      <div class="grow"><div class="ell"><bdi dir="ltr">${esc(set.server)}</bdi></div>
+      <div class="muted small ell">${set.kind === "http" ? "HTTP" : "SOCKS5"}${set.user ? ` · <bdi>${esc(set.user)}</bdi>` : ""}</div></div>
+      <button class="get iconbtn danger" aria-label="${t("Remove")}" ${busy} onclick="askProxy('proxy_on', { on: false, forget: true })">${ic("trash")}</button></div>
+      ${toggleRow("proxy", trying ? t("Checking…") : t("Use a proxy"), "", p.on ?? (trying || set.on), trying)}</div>${about}${error}`);
+  const kind = p.proxy || check?.kind || "http";
+  const field = (id, more) => `<input class="field" id="proxy${id}" autocapitalize="none" autocorrect="off" spellcheck="false"
+      ${busy} ${more} onkeydown="if(event.key==='Enter')saveProxy()">`;
+  return pageHtml(t("Proxy"), `<div class="seg">${[["http", "HTTP"], ["socks5", "SOCKS5"]].map(([v, l]) =>
+      `<button class="${kind === v ? "on" : ""}" data-v="${v}" ${busy} onclick="cur().proxy = this.dataset.v; render()">${l}</button>`).join("")}</div>
+    <div class="card" style="margin-top:16px">
+      ${field("server", `inputmode="url" dir="ltr" placeholder="192.168.1.5:7890" aria-label="${t("Proxy")}" value="${esc(p.server ?? check?.server ?? "")}" oninput="cur().server = this.value"`)}
+      ${field("user", `autocomplete="off" placeholder="${t("User name (optional)")}" value="${esc(p.user ?? check?.user ?? "")}" oninput="cur().user = this.value"`)}
+      ${field("password", `type="password" autocomplete="off" placeholder="${t("Password (optional)")}"`)}</div>
+    ${about}${error}
+    <div class="btns"><button class="btn" ${busy} onclick="saveProxy()">${trying ? t("Checking…") : t("Connect")}</button></div>`);
+};
+function saveProxy() {
+  if (proxyBusy(cur())) return;
+  letFocusGo();
+  askProxy("proxy", { kind: cur().proxy || S.proxy_check?.kind || "http", server: $("#proxyserver").value, user: $("#proxyuser").value,
+    password: $("#proxypassword").value });
+}
+/** Off and removed at once; on, or a new one, once BariStore reached the internet through it. */
+async function askProxy(action, what) {
+  const p = cur();
+  p.on = what.on;
+  p.busy = true;
+  p.error = "";
+  render();
+  const r = await act(action, what);
+  p.busy = false;
+  p.on = undefined;
+  if (r.ok) p.proxy = p.server = p.user = undefined;
+  else p.error = r.message;
+  if (r.message && (r.ok || cur().kind !== "proxy")) toast(r.message, !r.ok);
+  render();
+}
 VIEWS.account = () => {
   const st = S.setup, set = S.settings;
   const anisette = navRow("push({kind:'anisette'})", sq("server", COLOURS.grey), t("Anisette server"),
@@ -122,7 +170,7 @@ async function exportPairing() {
 VIEWS.install = () => {
   const set = S.settings;
   return pageHtml(t("Install options"), `<div class="card ics install-options">
-    ${toggleRow("remove_extensions", t("Remove extensions"), t("Removing extensions saves App IDs but disables widgets and sharing extensions."), set.remove_extensions, false, sq("puzzle", COLOURS.purple))}
+    ${toggleRow("remove_extensions", t("Remove extensions"), t("Removing extensions saves App IDs but disables widgets, sharing extensions and Apple Watch apps."), set.remove_extensions, false, sq("puzzle", COLOURS.purple))}
     ${!S.setup.signed_in ? "" : toggleRow("install_main_profile", t("Use main profile"), t("The app and its extensions share one App ID. On by default for free accounts."), mainProfileOn(), false, sq("idc", COLOURS.blue))}
     ${toggleRow("increased_memory", t("Raise memory limit"), t("More memory for emulators and LiveContainer, where the device supports it."), set.increased_memory, false, sq("cpu", COLOURS.orange))}
     ${!S.setup.enterprise.length ? "" : toggleRow("keep_id", t("Keep original ID"), t("The original ID may be needed for notifications. The App Store copy cannot coexist."), set.keep_id !== false, false, sq("bell", COLOURS.red))}</div>
@@ -257,18 +305,18 @@ async function openShortcuts() {
 // ---------------------------------------------------------------- certificates
 // The list Apple gave last shows at once (off Wi-Fi too, as long as it takes Apple to answer); Apple's answer replaces it.
 OPEN.certs = (p) => {
-  p.list = null; p.error = ""; p.at = 0;
+  p.list = null; p.error = ""; p.at = 0; p.fresh = p.signin = false;
   act("kept_certificates").then((r) => { if (r.ok && r.list && !p.fresh) { p.list = r.list; p.at = r.at; render(); } });
-  act("certificates").then((r) => { if (r.ok) Object.assign(p, { list: r.list, at: 0, fresh: true }); else p.error = r.message; render(); });
+  act("certificates").then((r) => { if (r.ok) Object.assign(p, { list: r.list, at: 0, fresh: true }); else { p.error = signInError(r); p.signin = !!r.signin; } render(); });
 };
 VIEWS.certs = (p) => {
   const rows = (p.list || []).map((c) => `<div class="li">${sq("cert", c.current ? COLOURS.purple : COLOURS.grey)}<div class="grow"><div class="ell" dir="auto">${esc(c.name)}</div>
       <div class="muted small">${c.expires ? esc(t("until {0}", dateText(c.expires, true))) : ""}${c.current ? `${c.expires ? " · " : ""}${t("BariStore signs with it")}` : ""}</div></div>
       <button class="get" data-serial="${esc(c.serial)}" data-name="${esc(c.name)}" onclick="revokeCert(this.dataset.serial, this.dataset.name)">${t("Revoke")}</button></div>`).join("");
   return pageHtml(t("Apple certificates"), `<p class="foot" style="padding-top:0">${t("Your Apple ID's development certificates. It has room for only a few: when an install says it is full, revoke one you no longer use here.")}</p>
-    <div class="card ics" style="margin-top:14px">${p.error && !p.list ? `<div class="empty">${esc(tr(p.error))}</div>` : !p.list ? `<div class="empty">${t("Loading…")}</div>`
+    <div class="card ics" style="margin-top:14px">${p.error && !p.list ? `<div class="empty">${esc(tr(p.error))}${p.signin ? `<br>${SIGN_IN_AGAIN()}` : ""}</div>` : !p.list ? `<div class="empty">${t("Loading…")}</div>`
       : rows || `<div class="empty">${t("None yet: BariStore makes one with the first install.")}</div>`}</div>
-    ${p.list && p.at ? foot(p.error ? `${esc(t("As Apple listed them on {0}.", dateText(p.at, true)))} ${esc(tr(p.error))}` : t("Asking Apple…")) : ""}
+    ${p.list && p.at ? foot(p.error ? `${esc(t("As Apple listed them on {0}.", dateText(p.at, true)))} ${esc(tr(p.error))}${p.signin ? ` ${SIGN_IN_AGAIN()}` : ""}` : t("Asking Apple…")) : ""}
     <div class="card ics" style="margin-top:22px">
       <button class="li tap act" onclick="act('export_certificate',{bscert:true})">${sq("share", COLOURS.blue)}<span class="grow t">${t("Export to BariStore on another device")}</span></button>
       <button class="li tap act" onclick="act('export_certificate')">${sq("share", COLOURS.indigo)}<span class="grow t">${t("Export BariStore's certificate")}</span></button>

@@ -21,7 +21,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, links, state, store, switch
-from .apple import anisette
+from .apple import anisette, gsa, portal
 from .device import session as session_mod
 from .log import line as log
 from .sign import bundle
@@ -652,7 +652,7 @@ def switch_in(app, r):
 
 def action(app, r, web):
     from . import doctor
-    from .app import TaskError
+    from .app import TaskError, said
     name = _s(r, "action")
     ok = lambda message="": {"ok": True, "message": message}
     if name not in QUIET and name != "modules":
@@ -881,6 +881,10 @@ def action(app, r, web):
             return {"ok": True, "info": app.ipa_info(_s(r, "key"), _int(r, "version"), _s(r, "offer"))}
         if name == "set_channel":
             return ok(app.set_channel(_s(r, "bundle_id"), _s(r, "channel")))
+        if name == "proxy":
+            return ok(app.set_proxy(_s(r, "kind"), _s(r, "server"), _s(r, "user"), _s(r, "password")))
+        if name == "proxy_on":
+            return ok(app.turn_proxy(r.get("on") is True, r.get("forget") is True))
         if name == "anisette":
             return ok(app.set_anisette(_s(r, "url")))
         if name == "anisette_add":
@@ -926,7 +930,7 @@ def action(app, r, web):
             return started("Certificate for LiveContainer", lambda a: a.lc_certificate())
         if name == "settings":
             patch = r.get("settings") if isinstance(r.get("settings"), dict) else {}
-            state.save_settings(patch)
+            state.save_settings({k: v for k, v in patch.items() if not k.startswith("proxy")})      # tried first (_use_proxy)
             if "theme" in patch:
                 # BariStore's own view follows, from a thread of its own: the page has its answer first.
                 threading.Thread(target=bridge_follows, args=(web,), daemon=True, name="bridge-setting").start()
@@ -1004,4 +1008,7 @@ def action(app, r, web):
     except Exception as e:
         if not isinstance(e, (TaskError, ValueError, RuntimeError, OSError, session_mod.Searching)):
             log("page: %s failed: %r" % (name, e))
-        return {"ok": False, "message": str(e) or type(e).__name__}
+        failed = {"ok": False, "message": said(e)}
+        if isinstance(e, (gsa.SessionEnded, portal.SessionEnded)):
+            failed["signin"] = True     # the page offers Sign in again with it
+        return failed

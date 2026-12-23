@@ -153,8 +153,17 @@ LocalDevVPN did only this; it left the App Store on 2026-12-10 (who has it keeps
 for `10.7.0.1`: [Clash Mi](https://apps.apple.com/app/id6744321968) (free, open source, the mihomo core) with
 BariStore's profile, [`docs/loopback.yaml`](loopback.yaml): mihomo's `tun.loopback-address`, which hands back TCP
 for `10.7.0.1`, and no proxy (BariStore's page and website add it with Clash Mi's `clashmi://install-config` link).
-Karing and sing-box have the same `loopback-address`; Surge, Loon, Shadowrocket and Quantumult X reflect every
+Karing and sing-box have the same `loopback-address`; Surge, Shadowrocket and Quantumult X reflect every
 packet. Clash, which BariStore used before, took its loopback out on 2026-12-11.
+
+**The reflector need not run on the device.** What counts is that the packet itself comes back into iOS's own network
+stack: sent to `10.7.0.1`, returned with source and destination swapped (or, as the device's pairing service
+refuses its own address as a source, with the destination changed to the device's address and the source to
+another one). A router can do that, and so can another machine behind a VPN that carries packets as they are, such as
+Tailscale's or WireGuard's own app ([a GL.iNet router](https://github.com/PatrickPro/glinet-app-sidestore-loopback) and
+[a small server](https://github.com/huchunju1/baristore-loopback) are such setups by others). A proxy app that ends the TCP
+connection in a stack of its own and opens another one from there cannot: the device never sees the packet. Loon
+does so with a remote node, and without its IP rewrite.
 
 Before each connection BariStore checks both: Wi-Fi from `ifconfig` (an `en` interface with an IPv4 address: usually
 en0, on some devices en2; a-Shell can run it at any time, so joining Wi-Fi later needs no restart), then, at once,
@@ -302,6 +311,13 @@ A free Apple ID's profiles last 7 days. **Refresh all** (My Apps, `baristore ref
   yet); an IPA you added is served to LiveContainer from BariStore's port, at an address made for that one file,
   while the Picture in Picture keeps a-Shell running.
 
+**Options › Proxy** is for networks where these servers cannot be reached straight: an HTTP or a SOCKS5 proxy, with a
+user name and password or without. It is kept only once GitHub or Apple answered through it (`http.try_proxy`), and its
+switch turns it off without forgetting it. Sources, modules, downloads and Apple go through it (`http.dial`), the device
+never does. The proxy is given the server's name, so a blocked DNS does not matter (a module's server is looked up here
+as well: only public addresses are allowed). The password is kept in `settings.json` and not sent back to the page. With
+none on, `https_proxy` or `all_proxy` set in a-Shell is used, as `curl` does for the install line.
+
 ## Links
 
 A link opens something in BariStore from Safari, Notes or a message. The website's [link page](links.html) makes
@@ -337,7 +353,7 @@ closes the new one. The `test` branch alone has a page of test links, `docs/dev/
 3. debugserver attaches. Without TXM (before iOS 26, and older devices on iOS 26) that is all JIT needs: it
    detaches at once and the app makes its pages itself. With TXM the app asks the debugger for every region of
    JIT memory, as it starts and later (a game it opens), and goes on only once it is answered: BariStore serves
-   it as StikDebug's scripts do, on a thread and a tunnel of its own, answering the device's heartbeat, and keeps
+   it as StikDebug's scripts do, on a thread and a tunnel of its own, and keeps
    a-Shell running behind the app with silent audio, mixed with the app's own sound, only while it serves. The
    task ends once the app runs; keep a-Shell open in the background until you are done with the app.
    - **universal**: `brk #0xf00d` with a command in x16 (1: make a region executable, writing a byte to each of

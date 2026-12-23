@@ -581,7 +581,7 @@ const KEPT = { app: ["key", "v", "offer"], category: ["cat", "filter"], search: 
   srcimport: ["text", "sent", "invalid", "already"], addipa: ["url"], local: ["ipa"], enterprises: [], enterprise: [], certificate: ["serial"],
   updates: [], appids: [], news: [], story: ["id", "src"], newssources: [],
   installed: ["id"], account: [], pairing: [], install: [], appearance: [], language: [], shortcuts: [], help: [], storage: [],
-  about: [], certs: [], anisette: [], log: [], home: [], lcapps: [], lcapp: ["id"], scripts: [], loopback: [], donate: [] };
+  about: [], certs: [], anisette: [], proxy: [], log: [], home: [], lcapps: [], lcapp: ["id"], scripts: [], loopback: [], donate: [] };
 function saveNav() {
   if (closed) return;
   const keep = (s) => s.filter((p) => p.kind in KEPT).map((p) => ({
@@ -665,7 +665,7 @@ const TITLES = {
   search: () => t("Search"), sources: () => t("Sources"), srcimport: () => t("Import sources"), updates: () => t("Updates"), appids: () => t("App IDs"), local: () => t("Add IPA"), addipa: () => t("Add IPA"), news: () => t("News"),
   account: () => t("Apple ID"), pairing: () => t("Pairing"), install: () => t("Install options"), appearance: () => t("Appearance"),
   language: () => t("Language"), shortcuts: () => t("Shortcuts"), help: () => t("Help"), storage: () => t("Storage"), about: () => t("About"),
-  newssources: () => t("News sources"), lcapps: () => t("In LiveContainer"), scripts: () => t("JIT scripts"), enterprises: () => t("Added certificates"), certs: () => t("Apple certificates"), anisette: () => t("Anisette server"), log: () => t("Log"), reuse: () => t("Reuse an App ID"),
+  newssources: () => t("News sources"), lcapps: () => t("In LiveContainer"), scripts: () => t("JIT scripts"), enterprises: () => t("Added certificates"), certs: () => t("Apple certificates"), anisette: () => t("Anisette server"), proxy: () => t("Proxy"), log: () => t("Log"), reuse: () => t("Reuse an App ID"),
   enterprise: () => t("Add a certificate"), certificate: (p) => S.setup.enterprise.find((c) => c.serial === p.serial)?.team_name || t("Certificates"), switchin: () => t("Switching to {0}", APP),
   report: (p) => p.type === "bug" ? t("Report a problem") : t("Request or suggestion"),
   loopback: () => t("Loopback VPN"), donate: () => t("Support BariStore"),

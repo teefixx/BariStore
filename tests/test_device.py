@@ -159,11 +159,10 @@ class Serve(unittest.TestCase):
 
     def test_served_on_its_own_thread(self):
         # JIT's task ends once the app runs: its requests are answered on a thread of its own, on a tunnel of its
-        # own, that ends with the app's detach (the heartbeat and the silent audio with it).
+        # own, that ends with the app's detach (the silent audio with it).
         closed = []
         conn = type("C", (), {"close": lambda self: closed.append("conn")})()
-        own = type("Own", (), {"close": lambda self: closed.append("own"),
-                               "connect": lambda self, names: (_ for _ in ()).throw(OSError("no heartbeat here"))})()
+        own = type("Own", (), {"close": lambda self: closed.append("own")})()
         gdb = FakeGdb([stop(0x100, 0, 0x4000, 1), stop(0x200, x16=0)], {0x100: BRK(0xF00D), 0x200: BRK(0xF00D)})
         t = threading.Thread(target=jit._serve_on, args=(own, conn, "App", lambda: jit._served(gdb, jit.UNIVERSAL_JS)))
         with jit._serving_lock:
@@ -479,20 +478,61 @@ class Requests(unittest.TestCase):
         self.assertEqual(int.from_bytes(codesign.JIT_REQUESTS[1][0], "little"), BRK(0x69))
 
 
-class ServiceMessages(unittest.TestCase):
-    def test_a_short_wait_covers_the_length_alone(self):
-        # The heartbeat waits 3 s for a message; once its length is read the body is waited for as long as any,
-        # or a slow body would leave the stream in the middle of a message.
-        body = plistlib.dumps({"Interval": 10}, fmt=plistlib.FMT_XML)
-        timeouts = []
+class DiskImage(unittest.TestCase):
+    def test_kept_only_whole(self):
+        """The image's files are kept only as the manifest signs them; a damaged one, or one of a newer image than
+        the manifest kept, is downloaded again."""
+        import hashlib
+        from baristore import http, state
 
-        class Conn:
-            def read_exact(self, n, timeout):
-                timeouts.append(timeout)
-                return struct.pack(">I", len(body)) if n == 4 else body
+        def image(version):
+            payloads = {"%s.%d" % (key[-4:], version): b"%s %d" % (key.encode(), version) for key in jit.PAYLOADS}
+            return dict(payloads, **{jit.MANIFEST: plistlib.dumps({"BuildIdentities": [{
+                "Info": {"Variant": "Developer Disk Image Cryptex"},
+                "Manifest": {key: {"Info": {"Path": n.split(".")[0]}, "Digest": hashlib.sha384(d).digest()}
+                             for key, (n, d) in zip(jit.PAYLOADS, payloads.items())}}]})})
+        served, asked = {}, []
 
-        self.assertEqual(services.ServiceConn(Conn()).recv(3), {"Interval": 10})
-        self.assertEqual(timeouts, [3, 60])
+        def serve(version):
+            served.clear()
+            served.update({n.split(".")[0] if n != jit.MANIFEST else n: d for n, d in image(version).items()})
+
+        class Client:
+            def get(self, url, timeout=None):
+                name = url.rsplit("/", 1)[1]
+                asked.append(name)
+                if served[name] is None:
+                    raise http.HttpError("the answer broke off")
+                return type("R", (), {"ok": True, "read": lambda self: served[name]})()
+
+        def forget():
+            state.remove_tree(state.path("ddi"))
+        forget()
+        self.addCleanup(forget)
+        serve(1)
+        self.assertFalse(jit.ddi_kept())
+        payloads = jit.ddi_files(Client(), lambda m: None)[1]
+        self.assertEqual(payloads, [b"%s 1" % k.encode() for k in jit.PAYLOADS])
+        self.assertTrue(jit.ddi_kept())
+        asked.clear()
+        jit.ddi_files(Client(), lambda m: None)
+        self.assertEqual(asked, [], "downloaded once")
+        # One cut short by an older BariStore, while a newer image is out.
+        name = [n for n in served if n != jit.MANIFEST][0]
+        with open(os.path.join(state.path("ddi"), name), "wb") as f:
+            f.write(b"Cry")
+        self.assertFalse(jit.ddi_kept())
+        serve(2)
+        self.assertEqual(jit.ddi_files(Client(), lambda m: None)[1], [b"%s 2" % k.encode() for k in jit.PAYLOADS])
+        self.assertTrue(jit.ddi_kept())
+        # A manifest cut short is no manifest; files that never match are said so.
+        with open(os.path.join(state.path("ddi"), jit.MANIFEST), "wb") as f:
+            f.write(served[jit.MANIFEST][:300])
+        self.assertFalse(jit.ddi_kept())
+        served[name] = b"other"
+        with self.assertRaisesRegex(jit.JitError, "do not match"):
+            state.remove_tree(state.path("ddi"))
+            jit.ddi_files(Client(), lambda m: None)
 
 
 class Awake(unittest.TestCase):
@@ -914,39 +954,20 @@ class Tunnel(unittest.TestCase):
 
 
 class InstallResponse(unittest.TestCase):
-    def test_install_keeps_answering_until_complete(self):
-        from unittest.mock import Mock, patch
-        from baristore.device.tcp import TcpError
-        session = Mock(services={services.HEARTBEAT[0]: 1})
-        beat, proxy = Mock(), Mock()
-        beat.recv.side_effect = [{"Command": "Marco"}, {"Interval": 15}, {"Command": "SleepyTime"}]
-        answered = threading.Event()
-        beat.close.side_effect = answered.set
-        def reply(timeout):
-            # Model a peer that drops the service after two missed 15 s intervals.
-            if not answered.wait(3) or beat.send.call_count != 2:
-                raise TcpError("the device reset the connection")
-            return {"Status": "Complete"}
-        proxy.recv.side_effect = reply
-        with patch.object(services.Afc, "open"), patch.object(services.ServiceConn, "open",
-                side_effect=lambda s, names: beat if names == services.HEARTBEAT else proxy):
-            services.install(session, __file__, lambda *args: None)
-            proxy.send.assert_called_once()
-            self.assertEqual([c.args[0] for c in beat.send.call_args_list], [{"Command": "Polo"}] * 2)
-
     def test_lost_reply_checks_the_build_without_reinstalling(self):
         from unittest.mock import Mock, patch
         from baristore import install
         entry = install.Installed(bundle_id="a", ipa_version="1.0", ipa_build="5")
         app = {"CFBundleIdentifier": "a", "CFBundleVersion": "5", "CFBundleShortVersionString": "1.0",
-               "ProfileValidated": True}
+               "ProfileValidated": True, "Path": "/2"}
+        for changes, before, came in (({}, [], True), ({"CFBundleVersion": "4"}, [], False),
+                                      ({"ProfileValidated": False}, [], False), ({}, [dict(app, Path="/1")], True),
+                                      ({}, [app], False), ({"Path": ""}, [dict(app, Path="/1")], False)):
+            self.assertIs(install.landed(entry, before, [dict(app, **changes)]), came, (changes, before))
         with patch.object(services, "install", side_effect=services.InstallUnconfirmed()) as send, \
-                patch.object(services, "installed_apps", return_value=[app]), \
                 patch.object(install, "installed", return_value=[]), patch.object(install, "save_installed") as save:
-            for absent, build in ((False, "5"), (True, "4"), (True, "5")):
-                confirm = (lambda: services.installed_apps(None)) if absent else None
-                app["CFBundleVersion"] = build
-                if absent and build == "5":
+            for confirm in (None, lambda: False, lambda: True):
+                if confirm and confirm():
                     install.install_signed(None, os.path.join(helpers.scratch("lost-reply"), "test.ipa"), entry, Mock(), confirm)
                 else:
                     with self.assertRaises(services.InstallUnconfirmed):
@@ -1003,6 +1024,26 @@ class InstallResponse(unittest.TestCase):
                 services.install(None, __file__, lambda *args: progress.append(args))
             service.send.assert_called_once()
             self.assertEqual(progress, [("Installing", None)])
+
+    def test_the_package_stays_while_ios_may_read_it(self):
+        """A lost answer leaves it in the staging folder, which used to be emptied under iOS's hands; the next install
+        empties it, of what an earlier run left too, and of nothing that is not BariStore's."""
+        from unittest.mock import patch
+        from baristore.device.tcp import TcpError
+        folder = {"baristore-old.ipa", "other.ipa"}
+        with patch.object(services.Afc, "open") as afc, patch.object(services.ServiceConn, "open") as conn:
+            afc.return_value.read_dir.side_effect = lambda path: sorted(folder)
+            afc.return_value.remove.side_effect = lambda path: folder.remove(path.split("/")[-1])
+            afc.return_value.write_file.side_effect = lambda path, *rest: folder.add(path.split("/")[-1])
+            conn.return_value.recv.side_effect = TcpError("the device reset the connection")
+            with self.assertRaises(services.InstallUnconfirmed):
+                services.install(None, __file__, lambda *args: None)
+            left = folder - {"other.ipa"}
+            self.assertEqual(len(left), 1)
+            self.assertNotIn("baristore-old.ipa", folder)
+            conn.return_value.recv.side_effect = [{"Status": "Complete"}]
+            services.install(None, __file__, lambda *args: None)
+            self.assertEqual(folder, {"other.ipa"})
 
 
 if __name__ == "__main__":

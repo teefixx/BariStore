@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -145,7 +146,9 @@ class Pairing(unittest.TestCase):
         self.responder.sock.close()
 
     def test_wifi_address_changed_while_announcing(self):
+        self.a._loop = lambda: None         # the loop rebinds between its sends: never beside them, as here
         self.assertTrue(self.a.start())
+        self.addCleanup(self.a._close)
         old = self.a.ann.port, self.a.identity.identifier
         self.a.info = {"wifi": {"addr": "127.0.0.2", "ifindex": 1}}
         self.a._rebind()
@@ -155,6 +158,30 @@ class Pairing(unittest.TestCase):
         self.a.info = {"wifi": None}
         self.a._rebind()
         self.assertEqual(self.a.ann.addresses, ["127.0.0.2"])
+
+    def test_goes_on_after_a_suspension(self):
+        """iOS suspends a-Shell behind Settings and takes its sockets (issue 95: every send EPIPE from then on, and no
+        tap reached the listener): back again, the same name is announced on new ones, at the same port, every second."""
+        self.assertTrue(self.a.start())
+        wait(lambda: 120 in self.responder.ttls("BariStore"), "the announcement")
+        port, identifier = self.a.ann.port, self.a.identity.identifier
+        real, slept = time.time, [0]
+        with mock.patch.object(time, "time", lambda: real() + slept[0]):
+            for s in [w.sock for w in self.a.ways] + [self.a.listener]:
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass            # not connected: shut down all the same
+            with self.assertRaises(BrokenPipeError):
+                self.a.ways[0].sock.sendto(b"x", ("127.0.0.1", 9))
+            slept[0] = 60
+            wait(lambda: self.a.fast_since > real() + 30, "its sockets opened again")
+            self.responder.heard.clear()
+            wait(lambda: 120 in self.responder.ttls("BariStore"), "the announcement again")
+            self.assertEqual((self.a.ann.port, self.a.identity.identifier), (port, identifier))
+            self.assertIn(("suspended", ""), self.states)
+            mock_device.pair("127.0.0.1", port, lambda: wait(lambda: self.a.code, "the code") or self.a.code)
+            wait(lambda: self.a.state == "paired", "paired")
 
     def test_announce_tap_pair(self):
         self.assertTrue(self.a.start())

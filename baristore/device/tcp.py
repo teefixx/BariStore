@@ -24,8 +24,8 @@ DEFAULT_MSS = 1220          # before the SYN-ACK names one: IPv6's minimum MTU m
 TICK = 0.05
 
 
-class TcpError(Exception):
-    pass
+class TcpError(OSError):
+    """A connection to the device, or its tunnel, that ended."""
 
 
 def _lt(a, b):
@@ -296,9 +296,11 @@ class Stack:
                 if c.closing is not None and not len(c.out):
                     self._close(c)
                     return
-            need_ack = False
+            # A segment from before what is awaited is answered too (RFC 9293 3.10.7.4), an empty one as well: it is
+            # iOS's keepalive probe, or a SYN-ACK or FIN whose answer was lost. Unanswered, iOS reset a connection
+            # that was silent for 30 s, an install it was still busy with above all (issues 87 and 94).
+            need_ack = bool(payload) or _lt(seq, c.rcv_nxt)
             if payload:
-                need_ack = True
                 if seq == c.rcv_nxt:
                     c.rcv_nxt = (c.rcv_nxt + len(payload)) & 0xFFFFFFFF
                     c.incoming += payload

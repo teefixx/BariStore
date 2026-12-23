@@ -20,6 +20,8 @@ import urllib.parse
 import zipfile
 
 from . import links, state
+from .http import dial, proxy_for
+from .log import line as log
 
 LIMIT = 512 << 10
 ID = r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+){1,12}"
@@ -61,13 +63,13 @@ def address(s):
 
 
 def download(url, limit=LIMIT):
-    """HTTPS, public addresses only, with DNS pinned for this request."""
+    """HTTPS, public addresses only, with DNS pinned for this request, through the proxy too."""
     for _ in range(5):
         u = urllib.parse.urlsplit(address(url))
         ips = socket.getaddrinfo(u.hostname, 443, type=socket.SOCK_STREAM)
         require(ips and all(ipaddress.ip_address(a[4][0]).is_global for a in ips))
         c = http.client.HTTPSConnection(u.hostname, timeout=10, context=ssl.create_default_context())
-        c._create_connection = lambda *args, **kw: socket.create_connection((ips[0][4][0], 443), 10)
+        c._create_connection = lambda *args, **kw: dial(u.hostname, 443, 10, proxy_for("https", u.hostname), ips[0][4][0])
         try:
             c.request("GET", urllib.parse.urlunsplit(("", "", u.path or "/", u.query, "")),
                       headers={"User-Agent": "BariStore", "Accept-Encoding": "identity"})
@@ -310,7 +312,8 @@ def validate(m):
             require(k in ("Featured", "My Apps", "Options", "News", "Search", "Sources", "Updates", "All apps",
                           "Shortcuts", "Settings", "Language", "About", "See all", "Recommended", "Back", "Games"))
             label(v, 48)
-            require(not set("<>&") & set(v))
+            # The page puts these into its HTML and its attributes as they are: a quote would end one.
+            require(not set('<>&"') & set(v))
     if "preferences" in m:
         prefs = m["preferences"]
         require("runtime" in m and isinstance(prefs, dict) and 1 <= len(prefs) <= 16)
@@ -581,17 +584,29 @@ class Manager:
             self.change()
 
     def update_all(self):
+        """Every module's automatic update; one that fails keeps none of the others from theirs."""
+        failed = None
+        on = {r["manifest"]["id"] for r in listed() if r["enabled"]}
         for mid, item in list(self.updates.items()):
-            if not item["auto"]:
+            if not item["auto"] or mid not in on:
                 continue
-            with LOCK:
-                old = active(mid)
-                require(old["key"] and old["hash"] == item["old"])
-            data = download(old["manifest"]["updateURL"])
-            with LOCK:
-                require(active(mid) == old)
-                result = self.preview(data, mid, item["hash"])
-                self.commit(result["token"])
+            try:
+                self.update_one(mid, item)
+            except Exception as e:
+                log("modules: %s was not updated: %s" % (mid, e))
+                failed = failed or e
+        if failed:
+            raise failed
+
+    def update_one(self, mid, item):
+        with LOCK:
+            old = active(mid)
+            require(old["key"] and old["hash"] == item["old"])
+        data = download(old["manifest"]["updateURL"])
+        with LOCK:
+            require(active(mid) == old)
+            result = self.preview(data, mid, item["hash"])
+            self.commit(result["token"])
 
     def request(self, app, req):
         op, mid = req.get("op"), req.get("id", "")
@@ -865,7 +880,7 @@ def private_download(app, key, v):
             payload["remember"] = True
     grant = None
     c = http.client.HTTPSConnection(u.hostname, timeout=60, context=ssl.create_default_context())
-    c._create_connection = lambda *args, **kw: socket.create_connection((ips[0][4][0], 443), 60)
+    c._create_connection = lambda *args, **kw: dial(u.hostname, 443, 60, proxy_for("https", u.hostname), ips[0][4][0])
     directory = state.path("ipas")
     os.makedirs(directory, exist_ok=True)
     progress = app.downloading()

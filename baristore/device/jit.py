@@ -15,9 +15,10 @@ the way StikDebug does it over the same pairing and loopback VPN:
    detached at once, which is all JIT needs there.
 
 Protocols read from jkcoxson/idevice (MIT): cryptexd, tss, core_device
-app_service, debug_proxy, heartbeat. Script behaviour from StikDebug (AGPL), not code."""
+app_service, debug_proxy. Script behaviour from StikDebug (AGPL), not code."""
 
 import base64
+import hashlib
 import json
 import os
 import plistlib
@@ -26,10 +27,10 @@ import threading
 import time
 import unicodedata
 import uuid
+from xml.parsers.expat import ExpatError
 
 from .. import ashell, awake, http, state
 from ..log import line as log
-from . import services
 from .xpc import I64, FileTransfer, RemoteXpc
 
 DDI_BASE = ("https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/main/PersonalizedImages/"
@@ -114,33 +115,54 @@ def _number(v, key):
     raise JitError("the cryptex identity has no %s" % key)
 
 
-def _manifest(client):
-    path = os.path.join(state.path("ddi"), "BuildManifest.plist")
+MANIFEST = "BuildManifest.plist"
+
+
+def _kept(name, digest=None):
+    """A disk image file kept in ~/.baristore/ddi, else None; a payload only
+    while it is what the manifest signs (`digest`, SHA-384): a download cut
+    short was kept for good before 1.6.4, and JIT failed at every try."""
     try:
-        with open(path, "rb") as f:
+        with open(os.path.join(state.path("ddi"), name), "rb") as f:
             data = f.read()
-        if data:
-            return plistlib.loads(data)
-    except (OSError, plistlib.InvalidFileException):
-        pass
-    return plistlib.loads(_fetch(client, "BuildManifest.plist"))
+    except OSError:
+        return None
+    return data if digest is None or hashlib.sha384(data).digest() == digest else None
+
+
+def _kept_identity():
+    """The cryptex identity of the manifest kept, None without a whole one."""
+    try:
+        return cryptex_identity(plistlib.loads(_kept(MANIFEST) or b""))
+    except (ValueError, ExpatError, JitError):
+        return None
+
+
+def _new_identity(client):
+    data = _fetch(client, MANIFEST)
+    try:
+        return cryptex_identity(plistlib.loads(data))
+    except (ValueError, ExpatError) as e:
+        raise JitError("the disk image's BuildManifest cannot be read: %s" % e) from e
+
+
+def _payloads(identity):
+    """[(file name, SHA-384)] of the image's PAYLOADS."""
+    out = []
+    for key in PAYLOADS:
+        name, digest = _payload_name(identity, key), _d(identity, "Manifest", key, "Digest")
+        if not name or not isinstance(digest, bytes):
+            raise JitError("the manifest names no file for %s" % key)
+        out.append((name, digest))
+    return out
 
 
 def ddi_download_size(client):
     """How many bytes the disk image still needs to download (0 when it is
     kept already): the manifest, then the size each payload's server gives."""
-    d = state.path("ddi")
-    try:
-        identity = cryptex_identity(_manifest(client))
-    except (http.HttpError, plistlib.InvalidFileException) as e:
-        raise JitError("disk image: %s" % e) from e
     total = 0
-    for key in PAYLOADS:
-        name = _payload_name(identity, key)
-        if not name:
-            continue
-        p = os.path.join(d, name)
-        if os.path.exists(p) and os.path.getsize(p) > 0:
+    for name, digest in _payloads(_kept_identity() or _new_identity(client)):
+        if _kept(name, digest) is not None:
             continue
         try:
             r = client.head("%s/%s" % (DDI_BASE, name))
@@ -152,19 +174,11 @@ def ddi_download_size(client):
 
 
 def _fetch(client, name):
-    """A disk image file, downloaded once and kept in ~/.baristore/ddi."""
-    d = state.path("ddi")
-    os.makedirs(d, exist_ok=True)
-    path = os.path.join(d, name)
+    """A disk image file downloaded, and kept in ~/.baristore/ddi."""
+    path = os.path.join(state.path("ddi"), name)
+    os.makedirs(state.path("ddi"), exist_ok=True)
     try:
-        with open(path, "rb") as f:
-            data = f.read()
-        if data:
-            return data
-    except OSError:
-        pass
-    try:
-        r = client.get("%s/%s" % (DDI_BASE, name), timeout=900)
+        r = client.get("%s/%s" % (DDI_BASE, name), timeout=60)
         if not r.ok:
             r.read()
             raise JitError("disk image download failed: HTTP %d" % r.status)
@@ -181,27 +195,31 @@ def _fetch(client, name):
 def ddi_kept():
     """Whether the disk image's files are all downloaded already (kept in
     ~/.baristore/ddi): nothing more is downloaded for them."""
-    d = state.path("ddi")
-    try:
-        with open(os.path.join(d, "BuildManifest.plist"), "rb") as f:
-            identity = cryptex_identity(plistlib.loads(f.read()))
-    except (OSError, plistlib.InvalidFileException, JitError):
-        return False
-    names = [_payload_name(identity, key) for key in PAYLOADS]
-    return all(n and os.path.exists(os.path.join(d, n)) and os.path.getsize(os.path.join(d, n)) > 0 for n in names)
+    identity = _kept_identity()
+    return identity is not None and all(_kept(*p) is not None for p in _payloads(identity))
 
 
 def ddi_files(client, progress):
-    """The disk image's cryptex identity and payloads (downloaded once)."""
+    """The disk image's cryptex identity and payloads (downloaded once). A
+    payload that is not the kept manifest's (a newer image is out): the
+    manifest again, once."""
     progress("Downloading the developer disk image")
-    identity = cryptex_identity(plistlib.loads(_fetch(client, "BuildManifest.plist")))
-    payloads = []
-    for key in PAYLOADS:
-        name = _payload_name(identity, key)
-        if not name:
-            raise JitError("the manifest names no file for %s" % key)
-        payloads.append(_fetch(client, name))
-    return identity, payloads
+    identity = _kept_identity()
+    for fresh in ((False, True) if identity else (True,)):
+        if fresh:
+            identity = _new_identity(client)
+        payloads = []
+        for name, digest in _payloads(identity):
+            data = _kept(name, digest)
+            if data is None:
+                data = _fetch(client, name)
+                if hashlib.sha384(data).digest() != digest:
+                    log("jit: %s is not the manifest's" % name)
+                    break
+            payloads.append(data)
+        else:
+            return identity, payloads
+    raise JitError("The disk image's files do not match. Try again later.")
 
 
 def cryptex_ticket(client, identity, chip, nonce):
@@ -656,12 +674,10 @@ def _served(gdb, script):
 
 def _serve_on(own, conn, name, serving):
     """Serves on the app's own tunnel (`own`), with what StikDebug keeps for a
-    debug session: the device's heartbeat answered, and a-Shell kept running
+    debug session: a-Shell kept running
     behind the app (silent audio): a request that comes while a-Shell is
     stopped is never answered. `serving()` answers until the app is let go
     of; "detached" or "ended"."""
-    beating = threading.Event()
-    threading.Thread(target=_heartbeat, args=(own, beating), daemon=True, name="heartbeat").start()
     release = awake.hold()
     try:
         how = serving()
@@ -671,17 +687,9 @@ def _serve_on(own, conn, name, serving):
         # app runs on with what it was given.
         log("jit: serving %s ended: %s" % (name, e))
     finally:
-        beating.set()
         release()
         conn.close()
         own.close()
-
-
-def _heartbeat(own, done):
-    try:
-        services.heartbeat(own, done)
-    except Exception as e:
-        log("jit: heartbeat: %s" % e)
 
 
 def enable(session, open_own, bundle_id, name, progress, script, arguments=(), js=None):

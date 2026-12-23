@@ -153,7 +153,7 @@ const chev = () => ic("right", "chev");
 /** A coloured square with an icon, as Settings has by each row. */
 const sq = (name, colour) => `<span class="sq" style="background:${colour}">${ic(name)}</span>`;
 const COLOURS = { blue: "#0A84FF", green: "#30B158", orange: "#FF9500", red: "#FF3B30", purple: "#AF52DE", indigo: "#5856D6",
-  pink: "#FF2D55", teal: "#30A8C2", yellow: "#F2B300", grey: "#8E8E93", brand: "#15337F", mint: "#00C7BE", brown: "#A2845E" };
+  pink: "#FF2D55", teal: "#30A8C2", yellow: "#F2B300", grey: "#8E8E93", brand: "#15337F", mint: "#00C7BE", brown: "#A2845E", slate: "#4F6D8A" };
 
 // ---------------------------------------------------------------- helpers
 function applyTheme() {
@@ -407,6 +407,7 @@ function translateText(text) {
 function trOne(text) {
   const v = moduleText(text) || LANG[text];
   if (typeof v === "string" && v) return v;
+  if (text.length > 1000) return null;      // no message of BariStore's: a source's text, slow to try every pattern on
   for (const p of LANG_PATTERNS) {
     const m = p.re.exec(text);
     const to = LANG[p.key];
@@ -493,6 +494,7 @@ function navRow(onclick, icon, label, value = "") {
  *  back and forth. */
 const pendingSettings = {};
 function toggled(id, value) {
+  if (id === "proxy") return askProxy("proxy_on", { on: value });
   if (id.startsWith("mod:")) return moduleToggle(id.split(":"), value);
   if (id.startsWith("opt:")) { cur().opts[id.slice(4)] = value; render(); return; }
   if (id.startsWith("page:")) { cur()[id.slice(5)] = value; render(); return; }

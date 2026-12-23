@@ -117,11 +117,12 @@ def read_text(name, default=""):
 # Keep the original identifier for a certificate's installs, issue 57),
 # whether setup is done, the anisette server chosen in Options ("" =
 # automatic), the anisette servers the user added, the sources whose news
-# is off.
+# is off, the proxy kept and whether it is used (else the environment's, if any;
+# off for one kept by 1.6.4-alpha.1 or 2, which did not try it).
 DEFAULTS = {"theme": "system", "language": "", "oled": True, "increased_memory": False,
             "remove_extensions": False, "install_main_profile": "", "keep_id": True, "setup_done": False,
             "anisette": "", "anisette_servers": [], "fallback_auto": True, "fallback_manual": False,
-            "jit_scripts": {}, "news_off": []}
+            "jit_scripts": {}, "news_off": [], "proxy": "", "proxy_on": False}
 
 _settings_lock = threading.Lock()
 

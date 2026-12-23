@@ -236,6 +236,125 @@ class Bundles(unittest.TestCase):
                 self.assertEqual(res["files2"]["SC_Info/Manifest.plist"]["hash2"], hashlib.sha256(data).digest())
         helpers.rmtree(d)
 
+    def sign_files(self, files, new=None, change=lambda z: None):
+        """The signed IPA of `files` as a ZipFile; `new`: identifiers by folder."""
+        d = scratch("one")
+        self.addCleanup(helpers.rmtree, d)
+        src, out = os.path.join(d, "in.ipa"), os.path.join(d, "out.ipa")
+        make_ipa(src, files)
+        change(src)
+        ipa = bundle.Ipa(src)
+        ipa.write(bundle.sign(ipa, bundle.Plan(self.id, {
+            k: bundle.Signing(v, b"profile", {"application-identifier": "T." + v})
+            for k, v in (new or {"Payload/A.app": "com.a.T"}).items()}), out))
+        z = zipfile.ZipFile(out)
+        self.addCleanup(z.close)
+        return z
+
+    def test_watch_apps_follow_the_new_identifiers(self):
+        """Pull request 93: a watch app names its iPhone app and its extension names the watch app, by the
+        identifiers they have now, also in an IPA another tool signed and left with the old ones."""
+        app, watch = "Payload/A.app", "Payload/A.app/Watch/W.app"
+        ext, widget = watch + "/PlugIns/E.appex", app + "/PlugIns/P.appex"
+        new = {app: "com.a.T", watch: "com.a.T.watch", ext: "com.a.T.watch.ext", widget: "com.a.T.widget"}
+        for named in ("com.a", "com.older"):
+            extra = {app: {}, widget: {"NSExtension": {"NSExtensionAttributes": {"Kind": "x"}}},
+                     watch: {"WKWatchKitApp": True, "WKCompanionAppBundleIdentifier": named},
+                     ext: {"NSExtension": {"NSExtensionAttributes": {"WKAppBundleIdentifier": named + ".watch"}}}}
+            files = []
+            for d, more in extra.items():
+                files += [(d + "/Info.plist", info(new[d].replace(".T", ""), "X", more), 0o644), (d + "/X", macho(0x8000), 0o755)]
+            z = self.sign_files(files, new)
+            read = {d: plistlib.loads(z.read(d + "/Info.plist")) for d in extra}
+            self.assertEqual({d: p["CFBundleIdentifier"] for d, p in read.items()}, new)
+            self.assertEqual(read[watch]["WKCompanionAppBundleIdentifier"], "com.a.T")
+            self.assertEqual(read[ext]["NSExtension"]["NSExtensionAttributes"], {"WKAppBundleIdentifier": "com.a.T.watch"})
+            self.assertEqual(read[widget]["NSExtension"], extra[widget]["NSExtension"])
+            self.assertNotIn("WKCompanionAppBundleIdentifier", read[app])
+            sealed = plistlib.loads(z.read(ext + "/_CodeSignature/CodeResources"))
+            self.assertEqual(sealed["files"]["Info.plist"], hashlib.sha1(z.read(ext + "/Info.plist")).digest())
+
+    def test_a_watch_app_iOS_would_refuse(self):
+        """EeveeSpotify, 1.6.4: Remove extensions left the watch app, whose Siri extension iOS refuses beside an
+        app without one."""
+        app, watch = "Payload/A.app", "Payload/A.app/Watch/W.app"
+        siri = lambda *i: {"NSExtension": {"NSExtensionPointIdentifier": "com.apple.intents-service",
+                                           "NSExtensionAttributes": {"IntentsSupported": list(i)}}}
+        widget = {"NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}}
+
+        def ipa(more):
+            files = []
+            for i, (d, extra) in enumerate(more.items()):
+                files += [(d + "/Info.plist", info("com.a.%d" % i, "X", extra), 0o644), (d + "/X", macho(0x8000), 0o755)]
+            d = scratch("watch")
+            self.addCleanup(helpers.rmtree, d)
+            make_ipa(os.path.join(d, "in.ipa"), files)
+            return bundle.Ipa(os.path.join(d, "in.ipa"))
+        dirs = lambda i: {b.dir for b in i.bundles()}
+        mine, theirs, clock = app + "/PlugIns/S.appex", watch + "/PlugIns/S.appex", watch + "/PlugIns/C.appex"
+        full = {app: {}, mine: siri("Play", "Add"), watch: {}, theirs: siri("Play"), clock: widget}
+        one = ipa(dict(full, **{app + "/com.apple.WatchPlaceholder/P.app": {}}))
+        self.assertEqual(bundle.extension_counts(list(one.files)), (5, 5))
+        self.assertEqual(one.drop_extensions(), 10)
+        self.assertEqual((dirs(one), set(one.files)), ({app}, {app + "/Info.plist", app + "/X"}))
+        self.assertEqual(one.drop_unmatched_watch_siri(), [])
+        # Kept, and iOS takes it as it is: a subset, by an extension or the app's own list, or no Siri at all.
+        for more in (full, {app: {"INIntentsSupported": ["Play"]}, watch: {}, theirs: siri("Play")},
+                     {app: {}, watch: {}, clock: widget}):
+            one = ipa(more)
+            self.assertEqual((one.drop_unmatched_watch_siri(), dirs(one)), ([], set(more)))
+        # The app's Siri extension gone, or without one of the intents: the watch app stays without its own.
+        for more in ({k: v for k, v in full.items() if k != mine}, dict(full, **{theirs: siri("Play", "Call")}),
+                     dict(full, **{mine: widget, theirs: siri()})):
+            one = ipa(more)
+            self.assertEqual((one.drop_unmatched_watch_siri(), dirs(one)), ([watch], set(more) - {theirs}))
+        one = ipa({app: {}, watch: {"INIntentsSupported": ["Play"], "WKWatchKitApp": True}})
+        self.assertEqual(one.drop_unmatched_watch_siri(), [watch])
+        kept = next(b for b in one.bundles() if b.dir == watch).info
+        self.assertEqual(("INIntentsSupported" in kept, kept["WKWatchKitApp"]), (False, True))
+
+    def test_background_tasks_keep_their_names(self):
+        tasks = ["com.a.refresh", "com.a-sync", "my.com.a", "com.a", "other"]
+        z = self.sign_files([("Payload/A.app/Info.plist", info("com.a", "A", {"BGTaskSchedulerPermittedIdentifiers": tasks}), 0o644),
+                             ("Payload/A.app/A", macho(0x8000), 0o755)])
+        self.assertEqual(plistlib.loads(z.read("Payload/A.app/Info.plist"))["BGTaskSchedulerPermittedIdentifiers"],
+                         tasks + ["com.a.T.refresh", "com.a.T-sync", "my.com.a.T", "com.a.T"])
+
+    def test_files_that_only_look_like_code(self):
+        """A Java class, an object file and a dSYM's are sealed as any other file; no file is left without a mode;
+        names in UTF-8 whose flag was left out are read as UTF-8."""
+        obj = bytearray(macho(0x8000))
+        obj[12:16] = struct.pack("<I", 1)
+        odd = {"Main.class": b"\xca\xfe\xba\xbe\0\0\0\x34" + b"j" * 40, "x.o": bytes(obj), "Şarkı.txt": b"song"}
+
+        def unflag(src):
+            with open(src, "rb") as f:
+                data = bytearray(f.read())
+            name = "Payload/A.app/Şarkı.txt".encode()
+            for sig, flags, at in ((b"PK\x03\x04", 6, 30), (b"PK\x01\x02", 8, 46)):
+                k = data.index(name)
+                while data[k - at:k - at + 4] != sig:
+                    k = data.index(name, k + 1)
+                data[k - at + flags + 1] &= ~8
+                if at == 46:
+                    data[k - at + 38:k - at + 42] = bytes(4)      # and packed without modes
+            with open(src, "wb") as f:
+                f.write(data)
+        z = self.sign_files([("Payload/A.app/Info.plist", info("com.a", "A"), 0o644), ("Payload/A.app/A", macho(0x8000), 0o755)]
+                            + [("Payload/A.app/" + n, d, 0o644) for n, d in odd.items()], change=unflag)
+        sealed = plistlib.loads(z.read("Payload/A.app/_CodeSignature/CodeResources"))["files"]
+        for n, d in odd.items():
+            self.assertEqual(z.read("Payload/A.app/" + n), d, n)
+            self.assertEqual(sealed[n], hashlib.sha1(d).digest(), n)
+            self.assertEqual(z.getinfo("Payload/A.app/" + n).external_attr >> 16 & 0o777, 0o644, n)
+
+    def test_extensions_never_share_an_identifier(self):
+        from baristore import install
+        b = lambda d, i: bundle.Bundle(d, bundle.APP, i, "", "", "", {})
+        main = b("A.app", "com.new")
+        ids = install.identifiers([main, b("A.app/a", "com.old.share.ui"), b("A.app/b", "com.old.action.ui")], main, "com.new.T")
+        self.assertEqual(sorted(ids.values()), ["com.new.T", "com.new.T.ui", "com.new.T.ui2"])
+
     def test_own_keychain_groups(self):
         """The keychain access groups a bundle came signed with join the
         profile's under this team, after them, those the profile allows
@@ -286,7 +405,7 @@ class Bundles(unittest.TestCase):
             ("Payload/A.app/Frameworks/F.framework/Info.plist", info("com.f", "F"), 0o644),
         ])
         p = bundle.peek(path)
-        self.assertEqual((p.name, p.id, p.version, p.extensions, p.removable), ("Ä", "com.a", "2.1", 2, 1))
+        self.assertEqual((p.name, p.id, p.version, p.extensions, p.removable), ("Ä", "com.a", "2.1", 2, 2))
         junk = os.path.join(d, "junk.ipa")
         with open(junk, "wb") as f:
             f.write(os.urandom(300000))

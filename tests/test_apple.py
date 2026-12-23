@@ -520,6 +520,11 @@ class AnisetteFallback(unittest.TestCase):
         with self.assertRaises(RuntimeError) as e:
             anisette.advertised_for(client, self.down, anisette.ADVERTISED)
         self.assertIn(self.down, str(e.exception))
+        self.assertIsInstance(e.exception, anisette.IdentityLost)       # ok_url answered, for another Mac
+        anisette.SERVERS = [self.down]
+        with self.assertRaises(RuntimeError) as e:
+            anisette.advertised_for(client, self.down, anisette.ADVERTISED)
+        self.assertNotIsInstance(e.exception, anisette.IdentityLost)
 
     def test_a_sign_in_without_apple_s_url_bag_says_so(self):
         gsa.URL_BAG, anisette.SERVER_LIST = closed_port(self) + "/lookup", closed_port(self) + "/servers.json"
@@ -566,6 +571,7 @@ class SavedSession(unittest.TestCase):
                              (gsa.WrongPassword("-22406 Your Apple ID or password was entered incorrectly."), True),
                              (gsa.IdentityRefused("-80045"), True),
                              (gsa.Refused("app token refused: {}"), True),
+                             (gsa.IdentityLost("No compatible anisette server answered", False), True),
                              (gsa.Other("https://ani3.stikstore.app: it did not answer in time"), False),
                              (gsa.Stop("Apple locked this Apple Account"), False),
                              (gsa.ServiceRefused("HTTP 503"), False)):
@@ -575,6 +581,7 @@ class SavedSession(unittest.TestCase):
             with self.assertRaises(gsa.SessionEnded if ended else RuntimeError) as e:
                 gsa.resume()
             self.assertEqual(isinstance(e.exception, gsa.SessionEnded), ended, error)
+            self.assertEqual(isinstance(e.exception, gsa.SignInLost), isinstance(error, gsa.IdentityLost), error)
         self.assertEqual(made[0], ("https://down.example", MAC, anisette.CURRENT_MAC))
 
     def test_saved_token_transient_and_persistent_503(self):
@@ -628,10 +635,41 @@ class SavedSession(unittest.TestCase):
         self.assertNotIsInstance(e.exception, portal.SessionEnded)
         self.assertFalse(account.ended)
 
-    def store(self, answer, renews):
+    def test_no_anisette_server_taking_its_identity(self):
+        def refused():
+            raise anisette.IdentityLost("No compatible anisette server answered")
+        account = gsa.Account.load()
+        gs = type("Gs", (), {"portal_headers": staticmethod(refused), "http": gsa.http_client()})()
+        with self.assertRaises(portal.SessionEnded) as e:
+            portal.Portal(gs, account).call("listTeams")
+        self.assertEqual(str(e.exception), gsa.SIGN_IN_LOST)
+        self.assertTrue(account.ended)
+
+    def test_a_lost_identity_asks_the_servers_again_then_for_the_password(self):
+        def job(a):
+            self.runs.append(1)
+            if len(self.runs) == 1:
+                raise gsa.SignInLost("refused")
+            return "Done."
+        store = self.store(None, renews=True)       # a server takes it this time
+        self.assertEqual((store.run_job(job), self.asked), ("Done.", []))
+        for answer in ("password", None):
+            store = self.store(answer, renews=False, error=gsa.SignInLost("refused"))
+            store.apple_pair = None                 # as App.apple leaves it
+            if answer:
+                self.assertEqual(store.run_job(job), "Done.")
+                self.assertEqual(self.signed, [("someone@example.com", "password", True)])
+            else:
+                with self.assertRaises(app_mod.TaskError) as e:
+                    store.run_job(job)
+                self.assertEqual(str(e.exception), gsa.SIGN_IN_LOST)
+            self.assertEqual(self.asked, [("password", "The saved sign-in of someone@example.com no longer works. "
+                                                       "Enter its password to sign in again.")])
+
+    def store(self, answer, renews, error=None):
         """A store whose session the developer services refuse at a task's
         first run; `renews`: whether Apple gives the saved session a new
-        token. What it asked and whom it signed in are recorded."""
+        token (else `error`). What it asked and whom it signed in are recorded."""
         store, self.asked, self.signed, self.runs = app_mod.App(), [], [], []
         store.i["setup"]["email"] = "someone@example.com"
         store.apple_pair = (None, fresh_account())
@@ -643,7 +681,7 @@ class SavedSession(unittest.TestCase):
 
         def resume():
             if not renews:
-                raise gsa.SessionEnded("-22406")
+                raise error or gsa.SessionEnded("-22406")
             return None, fresh_account()
         gsa.resume = resume
         store.login = lambda email, password, again=False: (

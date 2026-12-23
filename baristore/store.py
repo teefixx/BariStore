@@ -551,6 +551,8 @@ def offline():
 
 def why(e):
     """A sentence for what went wrong reaching a source; the log keeps the cause."""
+    if isinstance(e, http.ProxyError) and e.own:
+        return e.said
     text = str(e)
     if text.startswith("DNS lookup failed"):
         return NOT_FOUND
@@ -1028,7 +1030,7 @@ def download(v, progress):
     if os.path.exists(path) and (not v["sha256"] or file_sha256(path) == v["sha256"].lower()) and whole_zip(path):
         return path
     try:
-        r = client().get(v["url"], timeout=1800)
+        r = client().get(v["url"])
     except http.HttpError as e:
         log("store: %s: %s" % (v["url"], e))
         raise RuntimeError("The IPA could not be downloaded. %s" % why(e)) from e

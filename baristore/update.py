@@ -74,7 +74,7 @@ def download_and_replace(step):
         raise RuntimeError("BariStore runs from %s, not from its install: update that copy itself." % here)
     step("Downloading BariStore %s" % version)
     try:
-        r = store.client().get(TARBALL_URL, timeout=300)
+        r = store.client().get(TARBALL_URL)
         if not r.ok:
             r.read()
             raise RuntimeError("BariStore could not be downloaded. It answered HTTP %d." % r.status)

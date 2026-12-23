@@ -1,11 +1,10 @@
 """Lockdown-style services reached through RSD ("*.shim.remote"): u32 BE
 length + XML plist, opened with the RSDCheckin exchange. On top: AFC,
-installation_proxy, house_arrest, misagent, heartbeat and lockdown GetValue."""
+installation_proxy, house_arrest, misagent and lockdown GetValue."""
 
 import os
 import plistlib
 import struct
-import threading
 import time
 import uuid
 
@@ -17,7 +16,6 @@ AFC = ("com.apple.afc.shim.remote",)
 INSTALL = ("com.apple.mobile.installation_proxy.shim.remote",)
 HOUSE_ARREST = ("com.apple.mobile.house_arrest.shim.remote",)
 MISAGENT = ("com.apple.misagent.shim.remote",)
-HEARTBEAT = ("com.apple.mobile.heartbeat.shim.remote",)
 
 
 class ServiceError(Exception):
@@ -25,7 +23,8 @@ class ServiceError(Exception):
 
 
 class InstallUnconfirmed(ServiceError):
-    """The install was submitted, but its final reply was lost."""
+    """The install was submitted, but its final reply was lost: iOS may still be at it, reading the package, which
+    is left where it is (`clear_staging` once that is known)."""
 
 
 class ServiceConn:
@@ -62,9 +61,7 @@ class ServiceConn:
         if n == 0 or n > 64 << 20:
             raise ServiceError("bad plist length %d" % n)
         try:
-            # The length is read: the body is read whole, whatever `timeout` (heartbeat's is short), or the
-            # next message would start in the middle of this one.
-            d = plistlib.loads(self.conn.read_exact(n, max(timeout, 60)))
+            d = plistlib.loads(self.conn.read_exact(n, timeout))
         except plistlib.InvalidFileException as e:
             raise ServiceError(str(e)) from e
         if not isinstance(d, dict):
@@ -74,29 +71,6 @@ class ServiceConn:
     def request(self, value):
         self.send(value)
         return self.recv()
-
-
-# --- heartbeat -------------------------------------------------------------------
-
-def heartbeat(session, done):
-    """Answers the device's heartbeat ("Marco", then "Polo") until `done` is
-    set or the device goes to sleep: iOS closes the service connections of a
-    host that stops answering it (jkcoxson/idevice heartbeat.rs), and
-    StikDebug keeps it answered for as long as a debug session lasts."""
-    s = ServiceConn.open(session, HEARTBEAT)
-    try:
-        while not done.is_set():
-            try:
-                d = s.recv(3)
-            except TimeoutError:
-                continue
-            if d.get("Command") == "SleepyTime":
-                log("heartbeat: the device goes to sleep")
-                return
-            if "Interval" in d or d.get("Command") == "Marco":
-                s.send({"Command": "Polo"})
-    finally:
-        s.close()
 
 
 # --- lockdown ------------------------------------------------------------------
@@ -218,35 +192,35 @@ class Afc:
 
 # --- installation_proxy -----------------------------------------------------------
 
-def install(session, ipa, progress):
-    """Keep the device's service connections alive through upload and verification."""
-    done = threading.Event()
+STAGING = "/PublicStaging"
 
-    def keep_alive():
-        try:
-            heartbeat(session, done)
-        except Exception as error:
-            if not done.is_set():
-                log("install: heartbeat unavailable: %s" % error)
 
-    if HEARTBEAT[0] in getattr(session, "services", {}):
-        threading.Thread(target=keep_alive, daemon=True, name="install-heartbeat").start()
+def clear_staging(session):
+    """Deletes the packages BariStore left in the device's staging folder: the one just installed, and those of an
+    install a-Shell was closed in the middle of, which took their whole size for good."""
     try:
-        _install(session, ipa, progress)
-    finally:
-        done.set()
+        afc = Afc.open(session)
+        try:
+            for name in afc.read_dir(STAGING):
+                if name.startswith("baristore-") and name.endswith(".ipa"):
+                    afc.remove(STAGING + "/" + name)
+        finally:
+            afc.close()
+    except Exception as e:
+        log("install: staging folder not cleared: %s" % e)
 
 
-def _install(session, ipa, progress):
+def install(session, ipa, progress):
     """Uploads the IPA at `ipa` (read from the file a piece at a time) to
     /PublicStaging and installs it as a developer package."""
-    remote = "/PublicStaging/baristore-%s.ipa" % uuid.uuid4().hex[:12]
+    clear_staging(session)
+    remote = STAGING + "/baristore-%s.ipa" % uuid.uuid4().hex[:12]
     started = time.monotonic()
     size = os.path.getsize(ipa)
     afc = Afc.open(session)
     try:
         try:
-            afc.mkdir("/PublicStaging")
+            afc.mkdir(STAGING)
         except ServiceError:
             pass
         def sent(done, total):
@@ -261,6 +235,7 @@ def _install(session, ipa, progress):
         afc.close()
     secs = max(time.monotonic() - started, 0.001)
     log("install: sent %d MB in %.1f s (%.1f MB/s)" % (size // 1000000, secs, size / 1e6 / secs))
+    unconfirmed = False
     try:
         s = ServiceConn.open(session, INSTALL)
         try:
@@ -273,6 +248,7 @@ def _install(session, ipa, progress):
                 try:
                     reply = s.recv(timeout=300)
                 except (TcpError, TimeoutError) as e:
+                    unconfirmed = True
                     log("install: lost installation_proxy reply after %.1f s: %s" % (time.monotonic() - started, e))
                     raise InstallUnconfirmed("Could not confirm installation. Check the device before retrying.") from e
                 if "Error" in reply:
@@ -306,14 +282,8 @@ def _install(session, ipa, progress):
         finally:
             s.close()
     finally:
-        try:
-            afc = Afc.open(session)
-            try:
-                afc.remove(remote)
-            finally:
-                afc.close()
-        except Exception:
-            pass
+        if not unconfirmed:
+            clear_staging(session)
 
 
 def uninstall(session, bundle_id):
@@ -342,6 +312,18 @@ def install_profile(session, profile):
     status = reply.get("Status")
     if status != 0:
         raise ServiceError("the device refused the profile (status %r)" % (status,))
+
+
+def installed_profiles(session):
+    """Every provisioning profile on the device, whoever installed it."""
+    s = ServiceConn.open(session, MISAGENT)
+    try:
+        reply = s.request({"MessageType": "CopyAll", "ProfileType": "Provisioning"})
+    finally:
+        s.close()
+    if reply.get("Status") != 0 or not isinstance(reply.get("Payload"), list):
+        raise ServiceError("the device did not list its profiles (status %r)" % (reply.get("Status"),))
+    return [p for p in reply["Payload"] if isinstance(p, bytes)]
 
 
 def installed_apps(session):

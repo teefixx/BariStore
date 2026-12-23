@@ -487,6 +487,7 @@ def follow_there(r, request, failing):
     """A task of the running store (in front, or in this process): started
     there, its answer here; its page shows a question it asks. A store that
     stops answering (a-Shell left meanwhile) is waited for 20 s, not 85."""
+    since = int(time.time() * 1000)
     # A command's task (a Shortcut's) asks for Wi-Fi, never for mobile data (S27).
     reply = r.ask("api/action", dict(request, command=True), timeout=8) or {}
     if reply.get("ok") is not True:
@@ -495,7 +496,7 @@ def follow_there(r, request, failing):
         else:
             say(texts.sentences(failing, "BariStore did not answer."))
         return 1
-    lost, asked = 0, False
+    lost, asked, mine = 0, False, None
     while True:
         time.sleep(0.5)
         snapshot = r.ask("api/state?hidden", timeout=4)
@@ -506,11 +507,17 @@ def follow_there(r, request, failing):
                 return 1
             continue
         lost = 0
-        progress(snapshot.get("task"))
+        # The page may have closed the task's square meanwhile, or started another task.
+        tasks = [t for t in (snapshot.get("task"), snapshot.get("dismissed")) if t and t["started_ms"] >= since]
+        task = next((t for t in tasks if mine in (None, t["started_ms"])), None)
+        if task is None and mine is not None:
+            say(texts.sentences(failing, "BariStore stopped answering."))
+            return 1
+        mine = task and task["started_ms"]
+        progress(task)
         if snapshot.get("question") and not asked:
             asked = True
             show_again(r)
-        task = snapshot.get("task")
         if task and task.get("done"):
             return 0 if ended(task, failing) else 1
 

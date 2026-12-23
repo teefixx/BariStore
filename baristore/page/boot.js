@@ -37,6 +37,8 @@ async function poll() {
     if (s.app_name) APP = s.app_name;
     const want = wantedLanguage();
     if (want !== LANG_CODE) await useLanguage(want);
+    const was = before?.task;
+    if (s.task ? s.task.done && !(was?.done && was.started_ms === s.task.started_ms) : was && !was.done) retrySignIn();
     if (wasSetup && !needsSetup()) { stacks.setup = [{ kind: "setup" }]; motion = "tab"; }
     // Only what shows over the page changed (a task's step, its progress): that alone is drawn again (M15).
     if (booted && before && !motion && overOnly(before, s)) { renderOverlay(); if (exitOpen) drawExit(); return; }

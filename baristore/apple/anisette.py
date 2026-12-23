@@ -40,6 +40,16 @@ _feed_lock = threading.Lock()
 _last_attempt = None
 
 
+class IdentityLost(RuntimeError):
+    """The servers answer and none takes the identity the sign-in was made
+    with: only a new sign-in, which makes another, helps. `own`: the server
+    that made it is one that refused it."""
+
+    def __init__(self, message, own=False):
+        super().__init__(message)
+        self.own = own
+
+
 def valid_feed(data, now):
     if not isinstance(data, dict) or type(data.get("schema")) is not int or data["schema"] != 1:
         return False
@@ -243,7 +253,7 @@ def advertised_for(client, server, claim):
     kept it; when it does not answer, what a fallback advertises if `claim`
     with it gives an identity `server` made here."""
     refresh_routes()
-    first = None
+    first, answered = None, False
     for other in attempts(server):
         try:
             adv = advertised(client, other)
@@ -254,7 +264,10 @@ def advertised_for(client, server, claim):
         if fits(adv, claim) and Anisette(server, claim_info(claim, adv)).adi_pb is not None:
             return adv
         # A live endpoint may now advertise a different identity.
+        answered = True
         first = first or RuntimeError("%s: saved anisette identity unavailable" % other)
+    if answered:
+        raise IdentityLost(str(first)) from first
     raise first or RuntimeError("no anisette server answered")
 
 
@@ -334,7 +347,7 @@ class Anisette:
         for _ in range(3):
             if self.adi_pb is None:
                 if self.server not in routes(self.server):
-                    raise RuntimeError("no anisette server answered")
+                    raise IdentityLost("%s made the identity and is no longer used" % self.server)
                 self._provision(gs)
             body = {"identifier": base64.b64encode(self.keychain_id).decode(),
                     "adi_pb": base64.b64encode(self.adi_pb).decode()}
@@ -357,8 +370,9 @@ class Anisette:
         own server, else of a fallback, which stays the one asked (kept with
         the identity, so the next run asks it first). Only the identity's own
         server can say it is lost (-45061): another that refuses it (a
-        different ADI) is passed over."""
-        first = None
+        different ADI) is passed over. IdentityLost when one refused it and
+        none took it."""
+        first, refused, own = None, False, False
         failures = {}
         for server in attempts(self.via):
             try:
@@ -374,6 +388,7 @@ class Anisette:
                 if server == self.server and "-45061" in str(reply.get("message") or ""):
                     return reply
                 code = re.search(r"(?<![0-9])-\d{4,6}(?![0-9])", str(reply.get("message") or ""))
+                refused, own = True, own or server == self.server
                 kind = "no headers" + (" (" + code.group() + ")" if code else "")
                 log("anisette: %s %s" % (server, kind))
                 failures[kind] = failures.get(kind, 0) + 1
@@ -386,12 +401,12 @@ class Anisette:
                     self._save()
             return reply
         selected, allow = policy()
-        if selected and not allow and first:
+        if selected and not allow and first and not refused:
             raise RuntimeError("%s. Try Auto in Options → Anisette server." % first) from first
         if first:
             summary = ", ".join("%s × %d" % item for item in failures.items())
-            raise RuntimeError("No compatible anisette server answered (%s). First error: %s" %
-                               (summary, first)) from first
+            message = "No compatible anisette server answered (%s). First error: %s" % (summary, first)
+            raise (IdentityLost(message, own) if refused else RuntimeError(message)) from first
         raise RuntimeError("no anisette server answered")
 
     def _get_headers(self, client, server, body):

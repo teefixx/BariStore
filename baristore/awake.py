@@ -1,5 +1,6 @@
-"""Silent audio that keeps a-Shell running behind an app whose JIT requests
-BariStore answers (device/jit.py): a request that comes while a-Shell is
+"""Silent audio that keeps a-Shell running behind Settings while pairing, once
+its Picture in Picture did not (pairing/flow.py), and behind an app whose JIT
+requests BariStore answers (device/jit.py): a request that comes while a-Shell is
 stopped is never answered, and on a device with TXM the app cannot go on
 without it (owner, 1.3.3-alpha.1: "yalnızca gerekliyse", only then). As
 StikDebug's BackgroundAudioManager does: the playback category mixed with
@@ -147,7 +148,7 @@ def _keep(done):
     except Exception as e:
         log("awake: no silent audio: %s" % e)
         return
-    log("awake: silent audio on (BariStore JIT)")
+    log("awake: silent audio on")
     try:
         while not done.wait(2):
             try:

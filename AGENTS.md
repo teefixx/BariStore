@@ -16,14 +16,14 @@ setup's **Switching from another version?** takes here (`switch.py`).
 ## Rules
 
 - This file is the instructions of both agents the owner works with, Claude Code and Codex, one or the other
-  (owner, 2026-12-13): CLAUDE.md only imports this file (`@AGENTS.md`) and adds Claude Code's delegation to its
-  agents in `.claude/agents/` (owner, 2026-12-16), and what an agent must know of the project is written here. Codex reads only
-  the first 32 KiB unless told more: keep this file under that, Rules and Layout first. One agent on a branch at
-  a time: pull before, push after. The owner writes Turkish; code, comments and commits are English.
+  (owner, 2026-12-13): what an agent must know of the project is written here. Codex reads only the first 32 KiB
+  unless told more: keep this file under that, Rules and Layout first. Work locally, one agent on a branch at a
+  time: always pull before, push after, and look at what changed meanwhile (owner, 2026-12-23). The owner writes
+  Turkish; code, comments and commits are English.
 - Every test passes on Linux, with a-Shell's `cryptography` 3.4.8 too:
   `for t in tests/test_*.py; do python3 -I "$t"; done`, as `test.yml` runs them (each file puts `tests/` on its path
-  and imports `helpers`; `python3 -m unittest discover -s tests` does not show a file that misses it); Debian or
-  Ubuntu: `python3-cryptography python3-pil`, and `libjavascriptcoregtk-4.1-0` for the imported JIT scripts,
+  and imports `helpers`; `python3 -m unittest discover -s tests` does not show a file that misses it); Debian:
+  `python3-cryptography python3-pil`, and `libjavascriptcoregtk-4.1-0` for the imported JIT scripts,
   whose tests skip without it. They open sockets on 127.0.0.1. No test may depend on timing it does not wait
   for. Optional peers: `ORACLE=<binary>` checks SRP, SipHash and OPACK against the Rust build's code
   (`mkdir -p tests/peers/oracle/main-src && for f in srp.rs siphash.rs pairing/opack.rs; do git show v1.2.4:src/$f > tests/peers/oracle/main-src/$(basename $f); done && (cd tests/peers/oracle && cargo build --release)`),
@@ -43,18 +43,17 @@ setup's **Switching from another version?** takes here (`switch.py`).
   their branch's `__init__.py` says.
 - Say "untested on device" until the owner confirms. Device tests come in batches the owner runs; keep their
   effort low.
-- Commits are the owner's (author `barismd <76644603+barismd@users.noreply.github.com>`) with the agent as
-  co-author: the message ends with its `Co-Authored-By` line and nothing after it. **No chat or session links in
-  commits** (owner, 2026-12-01: "bi daha da koyulmasın"): never a `Claude-Session:` line.
+- Commits are the owner's alone (author `barismd <76644603+barismd@users.noreply.github.com>`): **no agent as
+  co-author** (owner, 2026-12-23), no chat or session links. Someone whose pull request was taken is credited.
 - Branches: `main` holds the stable releases (`v<VERSION>` tags, `.github/workflows/release.yml` publishes them);
   `test` the alphas (`X.Y.Z-alpha.N`), which the owner runs; `altsource` BariStore's source (below). A release
   is its own commit on main, not a merge of test, so the two histories differ (owner, 2026-12-14: leave them so):
   compare their content, not their commits. Test's own files: `BRANCH = "test"` in `baristore/__init__.py`, its
   tarball in `docs/install.sh`, `.github/workflows/test.yml` (the tests on every push to test) and `docs/dev/`
   (the link test page). Its install line:
-  `curl -fsSL https://raw.githubusercontent.com/barismd/BariStore/test/docs/install.sh | sh`. Push to test or
-  main only when the owner says so; ask first.
-- GitHub issues are the owner's: write nothing on GitHub unless asked.
+  `curl -fsSL https://raw.githubusercontent.com/barismd/BariStore/test/docs/install.sh | sh`. Push to
+  main only when the owner says so; ask first (a push there publishes a release when `VERSION` is new).
+- GitHub issues and pull requests are the owner's: write there only when asked, in the owner's name, in English, never inviting to an alpha.
 
 ## Layout
 
@@ -92,7 +91,8 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 - **No audio** but for JIT: pairing and Install to LiveContainer of an added IPA run behind another app with a
   Picture in Picture (a canvas played as a muted video, asked for inside the tap; the page plays it again when
   WebKit pauses it); serving JIT on a TXM device keeps a-Shell running with silent audio named "BariStore JIT",
-  only while an app is served (`awake.py`). Every other task needs a-Shell in front; a stop is noticed and said
+  only while an app is served (`awake.py`), and, since 1.6.4, a pairing iOS suspended until it ends (issue 95: the
+  Picture in Picture had been paused; the owner may take it out). Every other task needs a-Shell in front; a stop is noticed and said
   (`held.py`).
 - **The switch file** (`switch.py`): JSON `{"baristore_switch": 1, "kdf": "pbkdf2-sha256", "iterations": 600000,
   "salt", "nonce", "data"}`, `data` AES-256-GCM (AAD `BariStore switch 1`) under PBKDF2-HMAC-SHA256 of the user's
@@ -221,7 +221,7 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   interfaces, tunnels and a DNS check (`netinfo.summary`, `doctor.dns`).
 - **The saved sign-in** (1.4.4): no password is kept; the session is the Xcode token, renewed with the anisette
   identity that signed in (another server gives its headers when its own does not answer). When Apple ends the
-  session, the task asks for the password on the page and runs once more.
+  session, or no server takes the identity (asked twice), the task asks for the password and runs once more.
 
 ### Sources, links, apps
 
@@ -335,25 +335,20 @@ Wi-Fi addresses and the subnet's broadcast, every second while Settings' Develop
 end and for leftovers at the next start. Pairing needs Wi-Fi and the loopback VPN. The first connection after
 pairing is tried three times (owner, 1.5.0: a device restored from another one said "paired, but" and then worked).
 
-## 1.5.0
+## 1.6.4-1.6.5 (87 and 89 confirmed, the rest untested on device)
 
-Written anew on 1.4.4 (2026-12-15; the website's files of b81dff3 kept), released 2026-12-16 from alpha.4, after the
-owner's device tests. Beside what is above:
-
-- No fullscreen API (S7: it needs a tap each time, a swipe down leaves it, the keyboard's letters are blocked).
-- `hideWebView` takes every window back to its terminal; accepted until a way that closes BariStore's window
-  alone is found (S20, M19).
-- A store from an earlier alpha moves here by the install line once (S17); this build reads what it knows of another build's files and leaves the rest (M11).
-- Issue 59 (pairing files for iOS 26 and older) is later work (S25).
+- **Remove extensions takes the watch app too** (`bundle.REMOVABLE`): iOS refuses its Siri without the app's.
+- **The TCP stack answers keepalives** (issues 87, 94): iOS closed the install's connection after 31 s without one.
+  An install whose answer was lost is looked for on the device (`install.landed`: build, and a new folder) before
+  it is called failed; its IPA stays staged until then. RSD's heartbeat service closes at once: not used.
+- **Profiles are read from the device** (issue 89): another tool's refresh changes the date My Apps shows; an app
+  another tool updated is not signed again from the older IPA.
+- **Proxy** (issue 98; Options › Proxy, `http.dial`): kept only once it connects (`http.try_proxy`).
+- **No loopback-free mode** (issue 97, owner, 2026-12-23): it needs an exploit, and BariStore uses none. Do not work on
+  it. Pairing files of iOS 26 (issues 59, 92) are later work.
+- What a module gives the page goes into its HTML as it is: `modules.validate` keeps quotes and tags out.
+- `hideWebView` takes every window back to its terminal; accepted (S20, M19). No fullscreen API (S7).
 
 ## History
 
-- **1.4.4** (2026-12-12): anisette headers from another server when its own does not answer; Apple ending the saved
-  sign-in asks for the password (issue 53).
-- **1.4.3**: BariStore's own source in place of GitHub's API; no releases for the old platforms; .bscert export.
-- **1.4.1-1.4.2**: Refresh all as Execute Long Command; Clash Mi's profile; app groups.
-- **1.4.0**: the page made anew; several certificates; Traditional Chinese; news; Update all; JIT scripts imported;
-  My Apps › In LiveContainer; LiveContainer2 and 3.
-- **1.3.x**: JIT with TXM; enterprise profiles; 32-bit slices and missing .sinf names dropped; keychain groups
-  kept (issue 36); Use main profile.
-- **1.3.0** (2026-12-01): a-Shell became main.
+- **1.5.0**: BariStore's own view, swipes, the exit screen. **1.4.x**: the page made anew. **1.3.x**: JIT.

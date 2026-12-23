@@ -53,8 +53,8 @@ def clean_name(value):
 
 
 class Options:
-    """remove_extensions: leave app extensions out (saves App IDs: a free
-    team gets 10 a week); increased_memory: ask Apple for Increased Memory
+    """remove_extensions: leave app extensions and the watch app out (saves
+    App IDs: a free team gets 10 a week); increased_memory: ask Apple for Increased Memory
     Limit on the main App ID; icon: a picture of the user's as the app's icon
     (a file in app-icons/), "" keeps the app's own; copy: "LiveContainer2" or
     "LiveContainer3", made from LiveContainer as LiveContainer makes them
@@ -219,6 +219,10 @@ def installed():
             e = Installed(**json.loads(json.dumps(d)))      # its own copy: the file's value is kept (state.read_json)
             if not e.bundle_id:
                 continue                                    # no record of an app (M11: another build's file)
+            if e.ipa_path and not os.path.isfile(e.ipa_path):
+                # An update of a-Shell or a restore can give its folder another path.
+                here = os.path.join(state.path("ipas"), os.path.basename(e.ipa_path))
+                e.ipa_path = here if os.path.isfile(here) else e.ipa_path
             if not e.kind:
                 e.kind = guess_kind(e)
             # The original LiveContainer uses the same ID. Only rename verified AppNest sources.
@@ -356,8 +360,6 @@ class Shared:
 
     def __init__(self, cert, app_ids, on_device):
         self.cert, self.app_ids, self.on_device = cert, app_ids, on_device
-        # Signing reserves more identifiers in on_device before iOS sees the package.
-        self.before_signing = frozenset(on_device)
 
 
 def shared(portal, team, udid, device_name, session, ask):
@@ -390,7 +392,9 @@ def identifiers(apps, main, main_new, previous=None):
         elif b.id.startswith(main.id + "."):
             out[b.dir] = "%s.%s" % (main_new, b.id[len(main.id) + 1:])
         else:
-            out[b.dir] = "%s.%s" % (main_new, b.id.rsplit(".", 1)[-1] or "extension")
+            name = "%s.%s" % (main_new, b.id.rsplit(".", 1)[-1] or "extension")
+            out[b.dir] = next(i for i in [name] + ["%s%d" % (name, n) for n in range(2, len(apps) + 2)]
+                              if i not in out.values())
     return out
 
 
@@ -538,6 +542,8 @@ def read_ipa(ipa_path, opts, team, status, progress):
                                          % ipa.left_out if ipa.left_out else ""))
     if opts.remove_extensions:
         log("install: removed %d extension files" % ipa.drop_extensions())
+    for watch in ipa.drop_unmatched_watch_siri():
+        log("install: %s: its Siri extension is left out, as the app has none for it" % watch.rsplit("/", 1)[-1])
     if opts.copy:
         bundle.livecontainer_copy(ipa, opts.copy, team)
     main = ipa.main_app()
@@ -732,6 +738,7 @@ def signed_with(entry, cert, team):
 ANOTHER_CERTIFICATE = "it was signed with another certificate"
 APP_ID_EXPIRED = "its App ID had expired"
 NO_NEW_PROFILE = "its new profile could not be installed"
+PROFILE_RENEWED = "its certificate's profile was renewed"
 
 
 def fetch_profiles(portal, team, entries, sh, status):
@@ -849,6 +856,35 @@ def install_profiles(device, fetched, status):
     return out
 
 
+def renewed_elsewhere(entries, profiles):
+    """`entries` whose profiles another tool renewed (issue 89: iLoader X, SideStore), with the date that is true now;
+    `profiles`: the device's. An app runs while each of its App IDs has a profile that names the certificate it is
+    signed with. Only a later date is taken: iOS may keep an app's own profile out of this list."""
+    number = lambda cert: int.from_bytes(der.read(der.cert_info(cert).serial)[0].content, "big")
+    until = {}
+    for data in profiles:
+        try:
+            p = bundle.profile_plist(data)
+            app_id = (p.get("Entitlements") or {}).get("application-identifier")
+            serials = {number(c) for c in p.get("DeveloperCertificates") or []}
+            end = der.unix(p.get("ExpirationDate"))
+        except (bundle.BundleError, ValueError, TypeError, AttributeError, IndexError):
+            continue
+        for serial in serials:
+            until[app_id, serial] = max(end, until.get((app_id, serial), 0))
+    out = []
+    for e in entries:
+        ids = [e.bundle_id] if e.options.main_profile else list(e.ids.values()) or [e.bundle_id]
+        try:
+            serial = int(e.cert_serial, 16)
+        except ValueError:
+            continue
+        ends = [until.get(("%s.%s" % (e.team, i), serial), 0) for i in ids]
+        if min(ends) > e.expires:
+            out.append(e.copy(expires=min(ends)))
+    return out
+
+
 def p12_password():
     """A password for an exported .p12: short enough to type, from letters and
     digits that cannot be mistaken for each other."""
@@ -929,25 +965,26 @@ def signed_path():
     return state.path("signed.ipa")
 
 
+def landed(entry, before, apps):
+    """Whether `apps` (the device's, now) has the build `entry` was signed from, put there since `before` (the apps
+    just before the install). The version alone does not tell a reinstall or a refresh from the copy that was there;
+    its folder does: iOS gives an app a new one at every install."""
+    app = lambda listed: next((a for a in listed if a.get("CFBundleIdentifier") == entry.bundle_id), None)
+    old, new = app(before), app(apps)
+    return bool(new and entry.ipa_build and entry.ipa_version and new.get("CFBundleVersion") == entry.ipa_build and
+                new.get("CFBundleShortVersionString") == entry.ipa_version and new.get("ProfileValidated") is True and
+                (old is None or bool(old.get("Path") and new.get("Path")) and old["Path"] != new["Path"]))
+
+
 def install_signed(session, signed, entry, status, confirm=None):
-    """Installs the signed IPA, removes it, and remembers the app."""
+    """Installs the signed IPA, removes it, and remembers the app. `confirm`: asks the device whether the app is
+    there after all when the answer to the install was lost."""
     try:
         try:
             services.install(session, signed, status)
         except services.InstallUnconfirmed:
-            # A lost reply is not permission to send the package twice. Only
-            # reconcile a new install when its exact build appeared on device.
-            if confirm is None or not entry.ipa_build or not entry.ipa_version:
-                raise
-            try:
-                found = confirm()
-            except Exception as error:
-                log("install: could not check the new app: %s" % error)
-                found = []
-            if not any(a.get("CFBundleIdentifier") == entry.bundle_id and
-                       a.get("CFBundleVersion") == entry.ipa_build and
-                       a.get("CFBundleShortVersionString") == entry.ipa_version and
-                       a.get("ProfileValidated") is True for a in found):
+            # A lost reply is not permission to send the package twice.
+            if confirm is None or not confirm():
                 raise
             log("install: confirmed the new build on device after a lost reply")
     finally:

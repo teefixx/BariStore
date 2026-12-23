@@ -151,9 +151,16 @@ class Context:
         f = getattr(self.lib, "JSContextGroupSetExecutionTimeLimit", None)
         if f is None:
             return
-        cb = TERMINATE(lambda ctx, data: bool(check()))
+        group = self.lib.JSContextGetGroup(self.ctx)
+
+        def due(ctx, data):
+            if check():
+                return True
+            f(group, 1.0, cb, None)     # the limit is asked about once: set again for the next second
+            return False
+        cb = TERMINATE(due)
         self.keep.append(cb)
-        f(self.lib.JSContextGetGroup(self.ctx), 1.0, cb, None)
+        f(group, 1.0, cb, None)
 
     def run(self, source, name):
         """Evaluates `source`; the exception it ended with, as text, or None."""

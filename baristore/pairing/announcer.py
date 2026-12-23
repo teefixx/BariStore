@@ -18,8 +18,10 @@ before it was a rule; PAIRING.md tells the whole story):
 * The code is made when the device sends pair-setup M1 (after the tap), as
   BariStore always did; a wrong code means a new one at the next try.
 * a-Shell must keep running while Settings is in front: that is the page's
-  job (a silent sound and Picture in Picture, PAIRING.md); a second that took
-  much longer than a second is reported as a suspension.
+  job (Picture in Picture, docs/pairing.md § 9). A second that took much
+  longer than a second was a suspension: iOS took the sockets with it (every
+  send EPIPE from then on, and a listener no tap reaches: issue 95), so all
+  are opened again, the listener at its port, and the fast sends start anew.
 """
 
 import json
@@ -34,6 +36,7 @@ import time
 from . import host, identity, mdns, netinfo, ways
 
 FAST_FOR = 30.0
+SUSPENDED = 3.5         # a turn of the loop that took longer: a-Shell was suspended
 TTL = 120
 INTERVAL = 3.0
 SERVICE = identity.SERVICE_TYPE + ".local"
@@ -43,12 +46,11 @@ def new_code():
     return "%06d" % random.SystemRandom().randrange(1000000)
 
 
-def listen():
+def listen(port=None):
     """A TCP listener on every address (IPv6 dual-stack when there is IPv6),
-    on a random port from 49200 to 61199."""
+    on `port` while it is free, else on a random one from 49200 to 61199."""
     last = None
-    for _ in range(30):
-        port = random.randint(49200, 61199)
+    for port in [port] * bool(port) + [random.randint(49200, 61199) for _ in range(30)]:
         for family in (socket.AF_INET6, socket.AF_INET):
             s = None
             try:
@@ -71,7 +73,7 @@ def listen():
 
 class Announcer:
     """state: starting → announcing → connected → code → paired, or failed /
-    stopped. Callbacks: on_state(state, text), on_log(text)."""
+    stopped; "suspended" is told in between and is no state. Callbacks: on_state(state, text), on_log(text)."""
 
     def __init__(self, data_dir, name="BariStore", on_state=None, on_log=None, net_info=None):
         self.dir = data_dir
@@ -134,13 +136,12 @@ class Announcer:
                                      self.identity.txt(self.name))
         self._remember()
         self.network = self._network(net)
-        self.started = time.time()
+        self.started = self.fast_since = time.time()
         self.log("announcing “%s” on port %d through %s; A %s, TTL %d s" % (
             self.name, port, ", ".join(w.id for w in self.ways), netinfo.shown(net.ip), TTL))
         self._set("announcing")
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
-        threading.Thread(target=self._watch, daemon=True).start()
         return True
 
     # -- the loop ---------------------------------------------------------------------
@@ -156,11 +157,13 @@ class Announcer:
     def _network(net):
         return net.ip, net.broadcast, net.v6, net.ifindex
 
-    def _rebind(self):
-        """Keep the listening port and pairing identity when DHCP or Wi-Fi changes."""
+    def _rebind(self, renew=False):
+        """Keep the listening port and pairing identity when DHCP or Wi-Fi changes. `renew`: every socket anew,
+        whatever the network. Whether that was done."""
         net = ways.Net(self.info or netinfo.discover())
-        if not net.ip or self._network(net) == self.network:
-            return
+        moved = self._network(net) != self.network
+        if not net.ip or not (moved or renew):
+            return False
         fresh = []
         for wid in ways.WAYS:
             w = ways.Way(net, wid)
@@ -170,31 +173,53 @@ class Announcer:
             except (OSError, ValueError):
                 w.close()
         if not fresh:
-            return
-        self._send(0)
+            return False
+        if moved:
+            self._send(0)
         for w in self.ways:
             w.close()
         self.network, self.ways = self._network(net), fresh
         self.ann.addresses = [net.ip]
+        if renew:
+            self.listener.close()
+            self.listener = listen(self.ann.port)
+            self.ann.port = self.listener.getsockname()[1]
         self._remember()
-        self.log("pairing: Wi-Fi changed, announcing on %s" % netinfo.shown(net.ip))
+        self.log("%s, announcing on %s, port %d" % ("Wi-Fi changed" if moved else "sockets opened again",
+                                                    netinfo.shown(net.ip), self.ann.port))
+        return True
 
     def _loop(self):
-        due, check = 0.0, time.time() + 5
+        due, last = 0.0, time.time()
+        check, lost = last + 5, False
         try:
             while not self.stop_flag.is_set():
                 now = time.time()
-                if now >= check and self.state == "announcing":
+                if now - last > SUSPENDED:
+                    self.log("a-Shell was suspended for %.0f s: nothing was announced meanwhile" % (now - last))
+                    lost, check = True, now
+                    self.on_state("suspended", "")
+                if now >= check and self.state in ("announcing", "wrong"):
                     check = now + 5
-                    self._rebind()
+                    try:
+                        if self._rebind(lost) and lost:
+                            lost, due, self.fast_since = False, 0.0, now
+                    except OSError as e:
+                        self.log("sockets not opened again: %s" % e)
+                last = time.time()
                 if now >= due:
                     self._send(TTL)
-                    due = now + (1.0 if now - self.started < FAST_FOR else INTERVAL)
-                if not select.select([self.listener], [], [], 0.2)[0]:
-                    continue
+                    due = now + (1.0 if now - self.fast_since < FAST_FOR else INTERVAL)
                 try:
+                    if not select.select([self.listener], [], [], 0.2)[0]:
+                        continue
                     conn, addr = self.listener.accept()
-                except OSError:
+                except BlockingIOError:
+                    continue            # it hung up before it was taken
+                except (OSError, ValueError):
+                    # The listener itself is gone: opened again at the next check.
+                    lost = True
+                    self.stop_flag.wait(0.2)
                     continue
                 self.log("the device connected from %s" % netinfo.shown(addr[0]))
                 self._set("connected")
@@ -236,14 +261,6 @@ class Announcer:
         self.log("paired with %s in %.1f s" % (peer.model, time.time() - self.started))
         self._set("paired", peer.name)
         self.stop_flag.set()
-
-    def _watch(self):
-        last = time.time()
-        while not self.stop_flag.wait(1.0):
-            now = time.time()
-            if now - last > 3.5:
-                self.log("a-Shell was suspended for %.0f s: nothing was announced meanwhile" % (now - last - 1))
-            last = now
 
     # -- the end -----------------------------------------------------------------------
 

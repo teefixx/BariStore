@@ -15,6 +15,7 @@ import time
 import urllib.parse
 
 from . import VERSION, ashell, enterprise, install, state, store
+from . import log as log_mod
 from .apple import anisette, gsa
 from .device import services, session
 from .pairing import flow, netinfo
@@ -167,6 +168,14 @@ def private_words(app):
         pass
     return sorted({w.strip() for w in words if isinstance(w, str) and w.strip()
                    and w.strip().lower() not in GENERIC | {"certificate"}}, key=len, reverse=True)
+
+
+def hide_names(app):
+    """Before an Apple ID, a certificate or a pairing is forgotten or
+    replaced: what `public` hides by it is taken out of the log itself, which
+    outlives it."""
+    words = private_words(app)
+    log_mod.rewrite(lambda text: redact(text, words))
 
 
 def redact(text, words):

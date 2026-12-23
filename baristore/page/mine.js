@@ -369,7 +369,7 @@ VIEWS.appids = (p) => {
   const ids = S.app_ids;
   if (!ids || !ids.list) {
     return pageHtml(t("App IDs"), `<div class="card"><div class="empty">${appIdsError
-      ? `${esc(tr(appIdsError))}<br><button class="textbtn" onclick="appIdsError='';loadAppIds(true)">${t("Try again")}</button>` : t("Loading your App IDs…")}</div></div>`);
+      ? `${esc(tr(appIdsError))}<br>${appIdsSignIn ? SIGN_IN_AGAIN() : `<button class="textbtn" onclick="appIdsError='';loadAppIds(true)">${t("Try again")}</button>`}` : t("Loading your App IDs…")}</div></div>`);
   }
   const rows = batched(ids.list.slice().sort((a, b) => a.expires - b.expires), p, (a) => `<button class="li tap" data-id="${esc(a.identifier)}" onclick="showIdentifiers([this.dataset.id])"><div class="grow">
       <div class="ell">${esc(a.title || a.name)}${a.note ? `<span class="tag" dir="auto">${esc(tr(a.note))}</span>` : ""}</div><div class="ell muted small" dir="auto">${esc(a.identifier)}</div></div>
@@ -378,7 +378,16 @@ VIEWS.appids = (p) => {
     <div class="card" style="margin-top:12px">${rows || `<div class="empty">${t("No App IDs yet.")}</div>`}</div>
     ${foot(t("Each app and each of its extensions needs one.") + (ids.free ? " " + t("They free up 7 days after they were made.") : ""))}`);
 };
-let appIdsError = "", appIdsLoading = false;
+let appIdsError = "", appIdsSignIn = false, appIdsLoading = false;
+/** An error only a new sign-in helps (`signin`), as the pages with its button say it. */
+const signInError = (r) => r.signin ? "The saved sign-in no longer works." : r.message;
+const SIGN_IN_AGAIN = () => `<button class="textbtn" onclick="actShown('reauthenticate')">${t("Sign in again")}</button>`;
+/** A task ended, and may have signed in again: what failed for the saved sign-in is asked for again. */
+function retrySignIn() {
+  if (appIdsError && appIdsSignIn) { appIdsError = ""; loadAppIds(true); }
+  const p = cur();
+  if (p?.kind === "certs" && p.signin) OPEN.certs(p);
+}
 /** The App IDs (My Apps, install pages): asked for when shown and not known yet. */
 async function loadAppIds(asked) {
   if (S.app_ids) appIdsError = "";
@@ -386,5 +395,5 @@ async function loadAppIds(asked) {
   appIdsLoading = true;
   const r = await act("app_ids");
   appIdsLoading = false;
-  if (!r.ok) { appIdsError = r.message || "Could not load the App IDs."; render(); }
+  if (!r.ok) { appIdsError = signInError(r) || "Could not load the App IDs."; appIdsSignIn = !!r.signin; render(); }
 }

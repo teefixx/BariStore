@@ -10,6 +10,7 @@ import uuid
 
 from .. import crypto, der, http, state
 from ..log import line as log
+from . import anisette, gsa
 
 MACHINE_NAME = "BariStore"
 CERTS_FULL = 7460           # submitDevelopmentCSR's code when the team has no room for a certificate
@@ -40,8 +41,8 @@ class HeadersUnavailable(PortalError):
 
 class SessionEnded(PortalError):
     """The developer services refused the session's token (1100, or HTTP
-    401): its account is marked `ended`, and a new token, else a new sign-in,
-    is what helps."""
+    401), or no anisette server takes its identity: its account is marked
+    `ended`, and a new token, else a new sign-in, is what helps."""
 
 
 class DevCert:
@@ -171,6 +172,10 @@ class Portal:
     def _headers(self):
         try:
             a = self.gs.portal_headers()
+        except anisette.IdentityLost as e:
+            log("portal: %s" % e)
+            self.account.ended = True
+            raise SessionEnded(gsa.SIGN_IN_LOST) from e
         except (RuntimeError, ValueError, KeyError, TypeError, OSError, http.HttpError) as e:
             raise HeadersUnavailable(str(e)) from e
         h = self.gs.base_headers(False)

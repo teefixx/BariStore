@@ -70,6 +70,25 @@ def line(text):
         _recent.append(entry)
 
 
+def rewrite(change):
+    """Every line kept, the file's and those in memory, as change(text) gives it."""
+    global _file
+    with _lock:
+        if _file is not None:
+            _file.close()
+            _file = None
+        path = state.path("baristore.log")
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            state.write_private(path, change(text))
+        except OSError:
+            pass
+        kept = [change(entry) for entry in _recent]
+        _recent.clear()
+        _recent.extend(kept)
+
+
 def recent():
     with _lock:
         return list(_recent)

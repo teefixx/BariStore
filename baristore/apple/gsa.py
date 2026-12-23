@@ -75,6 +75,14 @@ class Other(LoginError):
     pass
 
 
+class IdentityLost(Other):
+    """anisette.IdentityLost, its `own` too."""
+
+    def __init__(self, message, own):
+        super().__init__(message)
+        self.own = own
+
+
 class Refused(Other):
     """Apple answered and refused (its Status, its token, HTTP 401)."""
 
@@ -84,6 +92,17 @@ class SessionEnded(LoginError):
 
     def __str__(self):
         return "Apple ended the saved sign-in (%s). Sign in again in Options." % self.args[0]
+
+
+class SignInLost(SessionEnded):
+    """No anisette server takes the saved session's identity any more
+    (anisette.IdentityLost): as SessionEnded, Apple was not asked."""
+
+    def __str__(self):
+        return SIGN_IN_LOST
+
+
+SIGN_IN_LOST = "The saved sign-in no longer works. Sign in again in Options."
 
 
 def check(response):
@@ -229,11 +248,11 @@ class GrandSlam:
             # Only callers already queued during a failed scan share its
             # result. A later user retry can immediately use a repaired route.
             if self.failed_headers and requested < self.failed_headers[0]:
-                raise RuntimeError(self.failed_headers[1])
+                raise self.failed_headers[1]
             try:
                 h = self.anisette.headers(self.http, self)
             except RuntimeError as e:
-                self.failed_headers = (time.monotonic(), str(e))
+                self.failed_headers = (time.monotonic(), e)
                 raise
             self.failed_headers = None
             self.recent = (time.monotonic(), h)
@@ -325,6 +344,8 @@ def _other(f, *args):
         return f(*args)
     except LoginError:
         raise
+    except anisette.IdentityLost as e:
+        raise IdentityLost(str(e), e.own) from e
     except Exception as e:
         raise Other(str(e)) from e
 
@@ -526,7 +547,10 @@ def check_code(gs, spd, way, code):
         if way == DEVICES:
             h = _second_factor_headers(gs, spd, False)
             h["security-code"] = code
-            reply = bare_plist(gs.http.get(gs.url("validateCode"), headers=h).read()) or {}
+            r = gs.http.get(gs.url("validateCode"), headers=h)
+            reply = bare_plist(r.read())
+            if reply is None:
+                raise Other("HTTP %d from Apple" % r.status)    # its server's error: the code was not looked at
             try:
                 check(reply)
                 return True
@@ -545,6 +569,8 @@ def check_code(gs, spd, way, code):
         error = service_error(reply)
         if error and error[0] != "-21669":
             raise Other("Apple refused the code: %s %s" % error)
+        if not error and (r.status == 429 or r.status >= 500):
+            raise Other("HTTP %d from Apple" % r.status)
         return False
     except (http.HttpError, RuntimeError) as e:
         raise Other(str(e)) from e
@@ -722,6 +748,7 @@ def login(email, password, ask, status):
       again on other servers (Apple decides it by the client).
     * -20101/-20970/-22406 (credentials) stop at once: more attempts with the
       same password risk a lock.
+    * An identity its own server refuses is made anew there, once.
     * 429 and a locked account stop at once.
     * No URL bag from gsa.apple.com twice: Apple is not answering, which no
       other server changes (issue 53: "no anisette server answered" hid it)."""
@@ -743,7 +770,7 @@ def login(email, password, ask, status):
             if not attempts:
                 last = Other(str(e))
             continue
-        claims = list(anisette.CLAIMS)
+        claims, remade = list(anisette.CLAIMS), set()
         if route and route[0] == server:
             claims.remove(route[1])
             claims.insert(0, route[1])
@@ -787,6 +814,11 @@ def login(email, password, ask, status):
                 raise
             except Other as e:
                 log("gsa: %s as %s: %s" % (host, claim, e))
+                if isinstance(e, IdentityLost) and e.own and claim not in remade:
+                    with gs.anisette_lock:
+                        gs.anisette.forget()
+                    remade.add(claim)
+                    claims.append(claim)
                 last = e
     raise last
 
@@ -795,14 +827,18 @@ def resume():
     """Reuses the saved session: refreshes the Xcode token without a
     password, with the anisette identity that signed in (the token belongs
     to it; anisette.Anisette asks another server for its headers when its
-    own does not answer). SessionEnded when Apple refuses the session;
+    own does not answer). SessionEnded when Apple refuses the session,
+    SignInLost when no server takes that identity;
     RuntimeError when it could not be asked."""
     account = Account.load()
     if account is None:
         raise RuntimeError("not signed in")
     server, claim, adv = saved_route() or (anisette.routes()[0], anisette.ADVERTISED, None)
     if adv is None:
-        adv = anisette.advertised_for(http_client(), server, claim)
+        try:
+            adv = anisette.advertised_for(http_client(), server, claim)
+        except anisette.IdentityLost as e:
+            raise SignInLost(str(e)) from e
     gs = GrandSlam(server, adv, claim)
     if not account.token_fresh():
         try:
@@ -818,6 +854,8 @@ def resume():
                     raise RuntimeError("Apple sign-in is unavailable (HTTP 503). Try again later.") from e
         except (WrongPassword, IdentityRefused, Refused) as e:
             raise SessionEnded(e.args[0] if e.args else type(e).__name__) from e
+        except IdentityLost as e:
+            raise SignInLost(str(e)) from e
         except LoginError as e:
             raise RuntimeError(str(e)) from e
         try:

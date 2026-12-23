@@ -3,7 +3,7 @@ our TCP stack + RSD service map. A loopback VPN hands what is sent to
 10.7.0.1 back to the device: its own RemotePairing service (port 49152, or
 another dynamic port). LocalDevVPN did (no longer in the App Store,
 2026-12-10); proxy apps do with a rule for 10.7.0.1: an IP rewrite that
-reflects every packet (Clash, Surge, Loon, Shadowrocket, Quantumult X) or a
+reflects every packet (Surge, Shadowrocket, Quantumult X) or a
 `loopback-address` that reflects TCP alone (sing-box and mihomo: Karing,
 Clash Mi).
 
@@ -698,4 +698,5 @@ class Session:
         try:
             return self.tunnel.stack.connect(self.port(names))
         except TcpError as e:
-            raise OpenError(str(e)) from e
+            log("device: %s: %s" % (names[0], e))
+            raise OpenError(NO_ANSWER) from e
