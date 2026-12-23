@@ -270,8 +270,8 @@ class RemoteXpc:
         x._data(ROOT, wrapper(0x201))
         return x
 
-    def send(self, value, wanting_reply=False, message_id=1):
-        self._data(ROOT, wrapper(0x101 | (0x10000 if wanting_reply else 0), value, message_id))
+    def send(self, value, wanting_reply=False):
+        self._data(ROOT, wrapper(0x101 | (0x10000 if wanting_reply else 0), value))
 
     def send_device_handshake(self, host_uuid):
         self.send({"MessageType": "Handshake", "MessagingProtocolVersion": 7, "UUID": uuid.UUID(bytes=host_uuid),

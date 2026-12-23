@@ -2,7 +2,6 @@
 
     baristore                 open the store
     baristore refresh         refresh apps
-    baristore lcstatus        inspect AppNest without launching apps
     baristore openlc APP      restart with a guest without JIT
     baristore openjit APP     open an app with JIT (its identifier)
     baristore openjit lc APP  open an app inside LiveContainer with JIT
@@ -42,7 +41,6 @@ USAGE = """baristore           open the store
 baristore open …    a BariStore link's
                     command (links.html)
 baristore refresh   refresh apps
-baristore lcstatus  AppNest status
 baristore openlc APP  restart with a guest without JIT
 baristore openjit APP [script]
                     open an app with JIT
@@ -246,22 +244,6 @@ class Progress:
 progress = Progress(False)
 
 
-def lc_status():
-    from . import app, lcstatus
-    reader = app.App(reading=True)
-    try:
-        device = reader.device(airplane=True)
-        say(app._bounded(lambda: lcstatus.report(device), 75, "AppNest: Zeitüberschreitung"))
-        return 0
-    except app.TaskError as exc:
-        say(str(exc))
-    except Exception as exc:
-        say("AppNest: Geräteabfrage fehlgeschlagen (%s)" % type(exc).__name__)
-    finally:
-        reader._drop_session()
-    return 1
-
-
 def main(argv, restarted=False, kept=None):
     global progress
     os.makedirs(state.home(), exist_ok=True)
@@ -285,11 +267,6 @@ def main(argv, restarted=False, kept=None):
     if command in ("--version", "-V"):
         say("baristore %s" % VERSION)
         return 0
-    if command == "lcstatus":
-        if len(argv) != 1:
-            say("Usage: baristore lcstatus")
-            return 1
-        return lc_status()
     if command == "log":
         from . import app, doctor
         say(doctor.report(app.App(reading=True), False))
@@ -732,12 +709,6 @@ def serving(store, server, bridge, running, saved, restarted, kept, events):
             if word in ("q", "quit", "exit"):
                 event = "quit"
                 break
-            if word in ("lcstatus", "baristore lcstatus"):
-                if store.busy_lock.locked():
-                    say("BariStore ist beschäftigt. Bitte später erneut versuchen.")
-                else:
-                    lc_status()
-                continue
             if guest_line(store, word):
                 continue
             if word in ("log", "baristore log"):
