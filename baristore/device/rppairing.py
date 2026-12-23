@@ -13,6 +13,7 @@ from ..pairing import opack, tlv8
 from ..pairing.identity import MODEL, HostIdentity, PairingRecord, Peer
 
 WIRE_VERSION = 19
+AUTHENTICATION = b"\x02"        # the TLV error of a wrong code (3: wait, 5: too many tries, 6: unavailable, 7: busy)
 
 
 class NotPaired(Exception):
@@ -160,19 +161,29 @@ class Control:
     def pair(cls, host, port, name, pin):
         """Pairs with a device that shows a code (an Apple TV on its Remote App and Devices page): pair-setup M1-M6 as
         the controller, the other side of pairing/host.py. `pin(its name)`: the code its user reads there, None to
-        stop. The PairingRecord, with an identity made for this device alone; WrongPin for another code."""
+        stop. The PairingRecord, with an identity made for this device alone; WrongPin for another code. The handshake
+        said that pair-verify comes first, and the device waits for it: only once it has refused the new identity does
+        it take pair-setup, on the same connection (as pymobiledevice3 and idevice do)."""
         c, about = cls.dial(host, port)
+        identity = HostIdentity.generate()
         try:
-            return c._setup(HostIdentity.generate(), name, about, pin)
+            try:
+                c._verify(PairingRecord(identity, Peer()), False)
+            except NotPaired:
+                pass
+            return c._setup(identity, name, about, pin)
         finally:
             c.close()
 
     def _setup(self, identity, name, about, pin):
         said = lambda d, k: d[k] if isinstance(d.get(k), str) else ""
-        send = lambda new, *entries, **more: self._pairing_data(tlv8.encode(entries), new, "setupManualPairing", **more)
-        send(True, (tlv8.METHOD, b"\x00"), (tlv8.STATE, b"\x01"), sendingHost=name)
+        send = lambda new, *entries: self._pairing_data(tlv8.encode(entries), new, "setupManualPairing",
+                                                        sendingHost=name)
+        send(True, (tlv8.METHOD, b"\x00"), (tlv8.STATE, b"\x01"))
         m2 = self._recv_pairing_data()
-        if tlv8.ERROR in m2 or tlv8.SALT not in m2 or tlv8.PUBLIC_KEY not in m2:
+        if tlv8.ERROR in m2:
+            raise VerifyError("the device did not start pairing: error %s" % m2[tlv8.ERROR].hex())
+        if tlv8.SALT not in m2 or tlv8.PUBLIC_KEY not in m2:
             raise VerifyError("the device did not start pairing")
         code = pin(said(about, "name"))
         if code is None:
@@ -184,7 +195,9 @@ class Control:
         send(False, (tlv8.STATE, b"\x03"), (tlv8.PUBLIC_KEY, client.public()), (tlv8.PROOF, session.client_proof))
         m4 = self._recv_pairing_data()
         if tlv8.ERROR in m4:
-            raise WrongPin()
+            if m4[tlv8.ERROR] == AUTHENTICATION:
+                raise WrongPin()
+            raise VerifyError("the device refused the code: error %s" % m4[tlv8.ERROR].hex())
         if not srp.same(m4.get(tlv8.PROOF, b""), session.server_proof):
             raise VerifyError("the device's proof is wrong")
         key = crypto.hkdf_sha512(session.key, b"Pair-Setup-Encrypt-Salt", b"Pair-Setup-Encrypt-Info")
@@ -201,9 +214,13 @@ class Control:
         m6 = self._recv_pairing_data()
         try:
             device = tlv8.decode(crypto.chacha_open(key, b"\0\0\0\0PS-Msg06", m6[tlv8.ENCRYPTED_DATA]))
-            info = opack.decode(device[tlv8.INFO]) if tlv8.INFO in device else {}
         except (KeyError, ValueError) as e:
             raise VerifyError("the device did not finish pairing") from e
+        try:
+            info = opack.decode(device[tlv8.INFO]) if tlv8.INFO in device else {}
+        except ValueError as e:         # paired all the same: only what it says of itself is missing
+            log("device: what it says of itself cannot be read: %s" % e)
+            info = {}
         info = info if isinstance(info, dict) else {}
         irk = info.get("altIRK")
         return PairingRecord(identity, Peer(
@@ -232,13 +249,14 @@ class Control:
         self._pairing_data(tlv8.encode([(tlv8.STATE, b"\x01"), (tlv8.PUBLIC_KEY, public)]), True)
         m2 = self._recv_pairing_data()
         if tlv8.ERROR in m2:
-            raise NotPaired()
+            self._refused()
         device = m2.get(tlv8.PUBLIC_KEY)
         if not device or len(device) != 32:
             raise VerifyError("pair-verify M2 without a 32-byte key")
         self.psk = crypto.x25519_shared(private, device)
         key = crypto.hkdf_sha512(self.psk, b"Pair-Verify-Encrypt-Salt", b"Pair-Verify-Encrypt-Info")
-        if not self._identified(m2, key, record, public, device) and identified:
+        if (identified or record.peer.public_key) and \
+                not self._identified(m2, key, record, public, device) and identified:
             raise Stranger()
         identifier = record.host.identifier.encode()
         signature = record.host.sign(public + identifier + device)
@@ -247,14 +265,18 @@ class Control:
         self._pairing_data(tlv8.encode([(tlv8.STATE, b"\x03"), (tlv8.ENCRYPTED_DATA, sealed)]), False)
         m4 = self._recv_pairing_data()
         if tlv8.ERROR in m4:
-            try:
-                self._send_plain({"event": {"_0": {"pairVerifyFailed": {}}}})
-            except VerifyError:
-                pass
-            raise NotPaired()
+            self._refused()
         # HKDF without a salt: a zero-filled one of the hash's length.
         self.client = crypto.hkdf_sha512(self.psk, b"\0" * 64, b"ClientEncrypt-main")
         self.server = crypto.hkdf_sha512(self.psk, b"\0" * 64, b"ServerEncrypt-main")
+
+    def _refused(self):
+        """The device does not know this host: it is told that pair-verify ended so."""
+        try:
+            self._send_plain({"event": {"_0": {"pairVerifyFailed": {}}}})
+        except VerifyError:
+            pass
+        raise NotPaired()
 
     def _encrypted(self, request):
         if self.client is None:

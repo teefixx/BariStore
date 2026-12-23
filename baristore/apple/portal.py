@@ -194,7 +194,8 @@ class Portal:
                      "requestId": str(uuid.uuid4()).upper(), "userLocale": ["en_US"]})
         if team:
             body["teamId"] = team
-        if self.tv and endpoint in ("listDevices", "addDevice", "downloadTeamProvisioningProfile"):
+        # Not listDevices: it lists every kind (as AltServer and Sidelight ask).
+        if self.tv and endpoint in ("addDevice", "downloadTeamProvisioningProfile"):
             body.update({"DTDK_Platform": "tvos", "subPlatform": "tvOS"})
         waits = list(RETRY_WAITS) if endpoint in READS else []
         while True:

@@ -1145,6 +1145,29 @@ class Portal(unittest.TestCase):
         finally:
             portal.time.sleep = saved
 
+    def test_an_apple_tv_is_asked_for_as_one(self):
+        """What registers a device and makes a profile names tvOS; the list of devices holds every kind."""
+        sent = {}
+
+        class Gs:
+            class http:
+                def post(url, headers, body):
+                    sent[url.split("/ios/")[1].split(".")[0]] = plistlib.loads(body).get("subPlatform")
+                    return type("Reply", (), {"status": 200, "read": lambda _: plistlib.dumps(
+                        {"resultCode": 0, "devices": [], "provisioningProfile": {"encodedProfile": b"p"}})})()
+
+            def portal_headers(self):
+                return type("H", (), {"pairs": lambda self: []})()
+
+            def base_headers(self, json):
+                return {}
+        account = type("A", (), {"xcode_token": "t", "adsid": "d"})()
+        for tv, said in ((True, "tvOS"), (False, None)):
+            p = portal.Portal(Gs(), account, tv)
+            p.ensure_device("T", "UDID", "Living Room")
+            p.profile("T", portal.to_app_id({"appIdId": "1", "identifier": "a.b"}))
+            self.assertEqual(sent, {"listDevices": None, "addDevice": said, "downloadTeamProvisioningProfile": said})
+
     def test_names_are_cleaned(self):
         self.assertEqual(portal.clean_name("LiveContainer+SideStore"), "LiveContainer SideStore")
         self.assertEqual(portal.clean_name("!!!"), "BariStore App")

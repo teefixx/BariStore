@@ -348,7 +348,10 @@ pairing is tried three times (a device restored from another one needs it).
   licence: no FairPlay circumvention, ever.
 - **Other devices** (`devices.py`): asked once per module, turned off in its settings. Only a paired device on this
   Wi-Fi (`netinfo.beside`) is reached; one that moved is looked for by mDNS and proves its identity first
-  (unproven on real devices, the log says "its identity"). No polling. Their names and UDIDs stay out of the log.
+  (Derrors/iphone-control measured the same check on iOS 27.2.1 and iPadOS 26.7.3; an Apple TV's is unproven, the log
+  says "its identity"). An Apple TV takes a new pairing only after it refused
+  pair-verify on the same connection (1.6.7; 1.6.6 left that out and none paired). No polling. Their names and UDIDs
+  stay out of the log.
 - A row's words wrap before they are cut (owner, 2026-12-23): check long names at 320 px.
 
 ## 1.6.4-1.6.5 (87 and 89 confirmed, the rest untested on device)

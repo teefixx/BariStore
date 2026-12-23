@@ -28,6 +28,7 @@ class Device:
         self.shown = 0              # codes it has shown
         self.identified = True      # False: it answers as it should, but proves nothing
         self.cut = False            # True: it closes each connection as it comes
+        self.refuses = b""          # the error it answers a new pairing with, instead of a code
         self.sockets = []
 
     def start(self, ip=None):
@@ -93,12 +94,9 @@ class Device:
             "name": self.name, "udid": self.udid, "identifier": self.identity.identifier,
             "model": self.properties["ProductType"]}}}}}})
         asked = at.recv()["event"]["_0"]["pairingData"]["_0"]
+        if asked["kind"] != "verifyManualPairing":
+            return              # it was told that pair-verify comes first
         m1 = tlv8.decode(base64.b64decode(asked["data"]))
-        if asked["kind"] == "setupManualPairing":
-            at.send({"event": {"_0": {"awaitingUserConsent": {}}}})
-            self.shown += 1
-            self.known.append(at.pair_setup(self.code).public_key)
-            return
         private, public = crypto.x25519_pair()
         secret = crypto.x25519_shared(private, m1[tlv8.PUBLIC_KEY])
         key = crypto.hkdf_sha512(secret, b"Pair-Verify-Encrypt-Salt", b"Pair-Verify-Encrypt-Info")
@@ -116,7 +114,8 @@ class Device:
         said = tlv8.decode(crypto.chacha_open(key, b"\0\0\0\0PV-Msg03", m3[tlv8.ENCRYPTED_DATA]))
         if not any(crypto.ed25519_valid(k, said[tlv8.SIGNATURE], m1[tlv8.PUBLIC_KEY] + said[tlv8.IDENTIFIER] + public)
                    for k in self.known):
-            return tlv((tlv8.STATE, b"\x04"), (tlv8.ERROR, b"\x02"))
+            tlv((tlv8.STATE, b"\x04"), (tlv8.ERROR, b"\x02"))
+            return self._pair(at)
         tlv((tlv8.STATE, b"\x04"))
         rppairing.read_exact(conn, int.from_bytes(rppairing.read_exact(conn, 11)[9:], "big"))      # createListener
         tunnel = socket.create_server((self.ip, 0))
@@ -137,6 +136,17 @@ class Device:
         raw.sendall(b"CDTunnel" + struct.pack(">H", len(reply)) + reply)
         while raw.recv(4096):
             pass
+
+    def _pair(self, at):
+        """A host it does not know, once that host has said so too: the code, on the same connection."""
+        if "pairVerifyFailed" not in at.recv()["event"]["_0"]:
+            return
+        asked = at.recv()["event"]["_0"]["pairingData"]["_0"]
+        if self.refuses:
+            return at.send_tlv([(tlv8.STATE, b"\x02"), (tlv8.ERROR, self.refuses)])
+        if asked["kind"] == "setupManualPairing" and asked["startNewSession"] and self.code:
+            self.shown += 1
+            self.known.append(at.pair_setup(self.code).public_key)
 
 
 class Plain:

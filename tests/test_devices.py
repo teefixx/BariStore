@@ -381,6 +381,17 @@ class Devices(unittest.TestCase):
         self.assertIn("No Apple TV is ready to pair", self.run_task(lambda a: devices.pair(a, MID, "tv"))[1])
         self.assertEqual(devices.of_module(MID), [])
 
+    def test_it_refuses_or_says_little(self):
+        """An Apple TV that wants no new pairing for now shows no code and is asked once; one that paired but whose
+        words on itself cannot be read is paired."""
+        self.replies.update({devices.DEVICES_WHY: "Allow", "Living Room": "123456"})
+        self.tv.refuses = b"\x03"
+        self.assertIn("did not finish pairing", self.run_task(lambda a: devices.pair(a, MID, "tv"))[1])
+        self.assertEqual((self.tv.shown, self.tv.asked, devices.of_module(MID)), (0, 1, []))
+        self.tv.refuses = b""
+        with patch.object(session.rppairing.opack, "decode", side_effect=ValueError("tag")):
+            self.paired()
+
     def test_a_lost_answer_is_looked_up(self):
         d = self.paired()
         self.fakes.lose = 1

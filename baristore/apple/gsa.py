@@ -40,8 +40,13 @@ class WrongPassword(LoginError):
                 "wait a while" % self.args[0])
 
 
+# "Possible environment mismatch": since 2026-12-22 Apple refuses about half of all new identities so, for good and
+# before it looks at the password; another one has a new chance (Sidelight's docs/apple-changes.md; iloader 1591, 1600).
+MISMATCH = -29004
+
+
 class IdentityRefused(LoginError):
-    """Apple refused this anisette identity (-80045/-80046/-23782/-22410)."""
+    """Apple refused this anisette identity (-80045/-80046/-23782/-22410/-29004)."""
 
     def __str__(self):
         return "Apple refused the sign-in identity (%s)" % self.args[0]
@@ -114,7 +119,8 @@ def check(response):
     log("gsa: Apple answered %s" % what)
     if code in (-20101, -20970, -22406):
         raise WrongPassword(what)
-    if code in (-80045, -80046, -23782, -22410):   # -22410: an identity provisioned under another client info
+    # -22410: an identity provisioned under another client info; MISMATCH: about half of all new ones.
+    if code in (-80045, -80046, -23782, -22410, MISMATCH):
         raise IdentityRefused(what)
     if code == -20209:
         raise Stop("Apple locked this Apple Account for security reasons (%s); unlock it at iforgot.apple.com" % what)
@@ -740,7 +746,7 @@ def saved_route():
 def login(email, password, ask, status):
     """Signs in through every server and claim in turn until one works.
 
-    * HTTP 503 from Apple, or -80045/-80046/-23782/-22410: Apple refused that
+    * HTTP 503 from Apple, or an IdentityRefused: Apple refused that
       client or identity before looking at the password; the next claim or
       server is tried. A claim refused with 503 on two servers is skipped
       after that (SideInstaller's AppleRefusals).
@@ -748,7 +754,8 @@ def login(email, password, ask, status):
       again on other servers (Apple decides it by the client).
     * -20101/-20970/-22406 (credentials) stop at once: more attempts with the
       same password risk a lock.
-    * An identity its own server refuses is made anew there, once.
+    * An identity its own server refuses, or Apple with MISMATCH, is made
+      anew there, once.
     * 429 and a locked account stop at once.
     * No URL bag from gsa.apple.com twice: Apple is not answering, which no
       other server changes (issue 53: "no anisette server answered" hid it)."""
@@ -809,6 +816,9 @@ def login(email, password, ask, status):
                 log("gsa: %s as %s: identity refused (%s)" % (host, claim, e.args[0]))
                 with gs.anisette_lock:
                     gs.anisette.forget()
+                if e.args[0].startswith("%d " % MISMATCH) and claim not in remade:
+                    remade.add(claim)
+                    claims.append(claim)
                 last = e
             except (WrongPassword, Stop, Cancelled):
                 raise

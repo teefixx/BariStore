@@ -526,6 +526,35 @@ class AnisetteFallback(unittest.TestCase):
             anisette.advertised_for(client, self.down, anisette.ADVERTISED)
         self.assertNotIsInstance(e.exception, anisette.IdentityLost)
 
+    def test_an_identity_apple_calls_a_mismatch_is_made_anew(self):
+        """-29004 stays with an identity: each is forgotten, and a chosen server makes another for each claim."""
+        from unittest.mock import patch
+        state.save_settings({"anisette": self.ok_url})
+        used = []
+
+        class Gs:
+            def __init__(self, server, adv, claim):
+                self.anisette_lock, self.info = threading.Lock(), anisette.claim_info(claim, adv)
+                self.anisette = anisette.Anisette.for_claim(server, adv, claim)
+
+        def login_on(gs, email, password, ask):
+            if gs.anisette.adi_pb is None:
+                gs.anisette.adi_pb = b"provisioned"
+                gs.anisette._save()
+            used.append(gs.anisette.keychain_id)
+            if len(used) <= refusals:
+                gsa.check({"Status": {"ec": -29004, "em": "possible environment mismatch"}})
+            return "account"
+        for refusals in (3, 9):
+            used.clear()
+            with patch.object(gsa, "GrandSlam", Gs), patch.object(gsa, "login_on", login_on):
+                if refusals == 3:
+                    self.assertEqual(gsa.login("someone@example.com", "password", None, lambda s: None)[1], "account")
+                else:
+                    with self.assertRaises(gsa.IdentityRefused):
+                        gsa.login("someone@example.com", "password", None, lambda s: None)
+            self.assertEqual((len(used), len(set(used))), (4, 4))
+
     def test_a_sign_in_without_apple_s_url_bag_says_so(self):
         gsa.URL_BAG, anisette.SERVER_LIST = closed_port(self) + "/lookup", closed_port(self) + "/servers.json"
         anisette.SERVERS = [self.ok_url, self.other_url]
