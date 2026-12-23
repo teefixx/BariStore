@@ -74,6 +74,51 @@ class Diagnostic(unittest.TestCase):
                 lc.Group(s, Mock(), "group").plist("containerLock.plist")
         s.connect.return_value.close.assert_called_once()
 
+    def test_no_private_data_in_device_errors(self):
+        reply = {"EncodedError": {"NSDomain": "NSPOSIXErrorDomain", "NSCode": 13},
+                 "LocalizedDescription": "Denied /private/secret"}
+        with self.assertRaises(lc.ReplyError) as e:
+            lc.check_reply(reply, "FileList")
+        self.assertIn("Zugriff verweigert", str(e.exception))
+        self.assertIn("13", str(e.exception))
+        self.assertNotIn("secret", str(e.exception))
+        with self.assertRaisesRegex(lc.ReplyError, "fehlt: FileList"):
+            lc.check_reply({"Other": "private"}, "FileList")
+
+    def test_read_only_fallback(self):
+        with patch.object(lc.RemoteXpc, "connect") as x:
+            c = x.return_value
+            raw = plistlib.dumps(LOCK)
+            c.recv.side_effect = [{"NewSessionID": "test"}, {"Response": 0}, {"FileDescriptor": 3},
+                                  {"FileData": raw[:50]}, {"FileData": raw[50:]}, {"FileData": b""}, {}]
+            self.assertEqual(lc.Group(Mock(), Mock(), "test").plist("containerLock.plist"), LOCK)
+            calls = c.send.call_args_list
+            self.assertEqual([r.kwargs["message_id"] for r in calls], [1, 3, 5, 7, 9, 11, 13])
+            self.assertEqual(calls[2].args[0]["Flags"], 0)
+            self.assertEqual(calls[4].args[0]["Offset"], 50)
+            self.assertEqual(calls[-1].args[0]["OperationType"], "CloseFile")
+
+    def test_session_is_not_proof_of_access(self):
+        c = Mock()
+        missing = {"EncodedError": {"NSDomain": "NSPOSIXErrorDomain", "NSCode": 2}}
+        c.recv.side_effect = [{"NewSessionID": "test"}, missing, missing, {"FileList": ["abc"]}]
+        with patch.object(lc.RemoteXpc, "connect", return_value=c), patch.object(lc, "processes", return_value=RUNNING):
+            out = " ".join(lc.inspect_group(Mock(), "group", [(2, APP)]))
+        self.assertNotIn("KeyError", out)
+        self.assertNotIn("abc", out)
+        self.assertIn("nicht gefunden", out)
+        self.assertIn("LiveContainer nicht gelistet", out)
+        self.assertIn("Prozess aktiv", out)
+
+    def test_denied_is_not_retried_as_file_operation(self):
+        with patch.object(lc.RemoteXpc, "connect") as x:
+            c = x.return_value
+            c.recv.side_effect = [{"NewSessionID": "test"}, {"EncodedError": {"NSCode": 13},
+                                                             "LocalizedDescription": "Permission denied"}]
+            with self.assertRaisesRegex(lc.ReplyError, "verweigert"):
+                lc.Group(Mock(), Mock(), "test").plist("containerLock.plist")
+            self.assertEqual(c.send.call_count, 2)
+
     def test_command(self):
         with patch.object(app, "App") as reader, patch.object(main, "say") as say, \
                 patch.object(lc, "report", return_value="OK"), patch.object(lc.jit, "launch") as launch:

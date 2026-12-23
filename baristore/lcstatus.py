@@ -38,30 +38,110 @@ def processes(session):
         conn.close()
 
 
+class ReplyError(Exception):
+    """Safe to display: no device-supplied strings, file names or identifiers."""
+
+
+def reason(exc):
+    return str(exc) if isinstance(exc, ReplyError) else type(exc).__name__
+
+
+def check_reply(reply, *fields):
+    if not isinstance(reply, dict):
+        raise ReplyError("Antwortformat unbekannt")
+    error = reply.get("EncodedError", reply.get("Error"))
+    if error is not None:
+        details = error if isinstance(error, dict) else {}
+        code = next((details[k] for k in ("NSCode", "code", "Code", "ErrorCode")
+                     if isinstance(details.get(k), int)), None)
+        domain = details.get("NSDomain") or details.get("domain") or details.get("Domain")
+        desc = str(reply.get("LocalizedDescription") or details.get("NSLocalizedDescription") or error).lower()
+        label = "iOS-Fehler"
+        if (domain == "NSPOSIXErrorDomain" and code in (1, 13)) or any(
+                t in desc for t in ("permission", "denied", "not permitted", "berechtigung", "verweigert")):
+            label = "Zugriff verweigert"
+        elif (domain == "NSPOSIXErrorDomain" and code == 2) or any(
+                t in desc for t in ("no such file", "not found", "doesn’t exist", "nicht gefunden")):
+            label = "nicht gefunden"
+        if domain in ("NSPOSIXErrorDomain", "NSCocoaErrorDomain", "com.apple.dt.remoteservices.error"):
+            label += " " + domain
+        raise ReplyError(label + (" %d" % code if code is not None else ""))
+    missing = [k for k in fields if k not in reply]
+    if missing:
+        status = reply.get("Response")
+        raise ReplyError("fehlt: " + ", ".join(missing) +
+                         ("; Response=%d" % status if isinstance(status, int) else ""))
+    return reply
+
+
 class Group:
     """CoreDevice group domain. Only directory listings and bounded plist reads."""
     def __init__(self, session, connection, group):
         self.session = session
         self.x = RemoteXpc.connect(connection)
-        self.x.send(dict(Cmd="CreateSession", Domain=U64(2), Identifier=group,
-                         Session="", User="mobile"), True)
-        self.sid = self.x.recv()["NewSessionID"]
+        self.mid = 1
+        self.sid = self.request("CreateSession", ("NewSessionID",), Domain=U64(2), Identifier=group,
+                                Session="", User="mobile")["NewSessionID"]
         if not self.sid:
-            raise ValueError("no group session")
+            raise ReplyError("keine Sitzungs-ID")
+
+    def request(self, command, fields, **args):
+        if command != "CreateSession":
+            args["SessionID"] = self.sid
+        self.x.send(dict(Cmd=command, **args), True, message_id=self.mid)
+        self.mid += 2
+        return check_reply(self.x.recv(), *fields)
+
+    def listing(self, path):
+        files = self.request("RetrieveDirectoryList", ("FileList",), MessageUUID=str(uuid.uuid4()),
+                             Path=path)["FileList"]
+        if not isinstance(files, list):
+            raise ReplyError("ungültige Ordnerliste")
+        return files
 
     def folders(self):
-        self.x.send(dict(Cmd="RetrieveDirectoryList", MessageUUID=str(uuid.uuid4()),
-                         Path=ROOT + "Applications", SessionID=self.sid), True)
-        files = self.x.recv()["FileList"]
-        if not isinstance(files, list):
-            raise ValueError("unexpected directory reply")
+        files = self.listing(ROOT + "Applications")
         return [name for name in files if isinstance(name, str) and name.endswith(".app")
                 and not name.startswith(".") and name.isprintable() and len(name) <= 255
                 and "/" not in name and "\\" not in name]
 
+    def read_small(self, path):
+        # Older devices may lack RetrieveFile. Open existing files read-only.
+        def op(name, fields=(), **kw):
+            return self.request("FileSystemOperation", fields, OperationType=name, **kw)
+        fd = op("OpenFile", ("FileDescriptor",), Path=path, Flags=I64(0), Mode=U64(0))["FileDescriptor"]
+        buf = bytearray()
+        try:
+            while len(buf) <= MAX_FILE:
+                part = op("ReadFile", ("FileData",), FileDescriptor=I64(fd), Offset=U64(len(buf)),
+                          Length=I64(min(65536, MAX_FILE+1-len(buf))))["FileData"]
+                if not isinstance(part, bytes):
+                    raise ReplyError("ungültige Dateidaten")
+                if not part:
+                    return bytes(buf)
+                buf.extend(part)
+            raise ReplyError("Datei zu groß")
+        finally:
+            op("CloseFile", FileDescriptor=I64(fd))
+
     def plist(self, path):
-        self.x.send(dict(Cmd="RetrieveFile", Path=ROOT + path, SessionID=self.sid), True)
-        r = self.x.recv()
+        try:
+            r = self.request("RetrieveFile", ("Response", "NewFileID"), Path=ROOT + path)
+        except ReplyError as first:
+            if str(first).startswith(("Zugriff verweigert", "nicht gefunden")):
+                raise
+            try:
+                raw = self.read_small(ROOT + path)
+            except ReplyError as second:
+                raise ReplyError("%s / Lesen: %s" % (first, second)) from second
+        else:
+            raw = self.transfer(r)
+        result = plistlib.loads(raw)
+        if not isinstance(result, dict):
+            raise ReplyError("ungültige plist")
+        return result
+
+    def transfer(self, r):
         header = struct.pack(">4Q", r["Response"], 0, r["NewFileID"], 0)
         data = self.session.connect((DATA,))
         try:
@@ -69,10 +149,7 @@ class Group:
             size = struct.unpack(">I", data.read_exact(40, 8)[36:])[0]
             if not 0 < size <= MAX_FILE:
                 raise ValueError("invalid plist size")
-            result = plistlib.loads(data.read_exact(size, 8))
-            if not isinstance(result, dict):
-                raise ValueError("invalid plist")
-            return result
+            return data.read_exact(size, 8)
         finally:
             data.close()
 
@@ -150,28 +227,40 @@ def inspect_group(session, group_id, rows):
         conn = session.connect((CONTROL,))
         try:
             group = Group(session, conn, group_id)
-            report.append("App-Gruppe: OK")
+            report.append("App-Gruppe: Sitzung geöffnet")
             try:
                 locks = group.plist("containerLock.plist")
                 report.append("containerLock.plist: OK")
             except Exception as exc:
-                report.append("containerLock.plist: nicht lesbar (%s)" % type(exc).__name__)
+                report.append("containerLock.plist: nicht lesbar (%s)" % reason(exc))
             try:
                 folders = group.folders()
                 names, missing = guests(group, folders)
                 report.append("Shared Apps: %d Ordner, %d ungeprüft" % (len(folders), missing))
             except Exception as exc:
-                report.append("Shared Apps: unbekannt (%s)" % type(exc).__name__)
+                report.append("Shared Apps: unbekannt (%s)" % reason(exc))
+                # Distinguish an inaccessible domain from an absent subdirectory.
+                for path, expected, label in [(".", "LiveContainer", "Gruppenverzeichnis"),
+                                              ("LiveContainer", "Applications", "LiveContainer")]:
+                    try:
+                        items = group.listing(path)
+                    except Exception as err:
+                        report.append("%s: %s" % (label, reason(err)))
+                        break
+                    report.append("%s: lesbar, %s %s" % (label, expected,
+                                  "vorhanden" if expected in items else "nicht gelistet"))
+                    if expected not in items:
+                        break
         finally:
             conn.close()
     except Exception as exc:
-        report.append("App-Gruppe: nicht verfügbar (%s)" % type(exc).__name__)
+        report.append("App-Gruppe: nicht verfügbar (%s)" % reason(exc))
     try:
         running = processes(session)
         mapped = any(p.get("bundleIdentifier") or p.get("executableURL") for p in running.values())
         report.append("Prozessliste: " + ("OK" if mapped else "keine zuordenbaren Prozesse"))
     except Exception as exc:
-        report.append("Prozessliste: nicht verfügbar (%s)" % type(exc).__name__)
+        report.append("Prozessliste: nicht verfügbar (%s)" % reason(exc))
     for slot, app in sorted(rows, key=lambda r: r[0]):
         report.append("AppNest %d: %s" % (slot, occupancy(slot, app, running, locks, names)))
     return report
@@ -191,6 +280,13 @@ def report(session):
             lines.append("AppNest %d: installiert, Team unbekannt" % slot)
             continue
         group = "group.com.kdt.livecontainer." + entry.team
+        granted = entry.profile_groups.get(entry.bundle_id)
+        if isinstance(granted, list) and group not in granted:
+            side = "group.com.SideStore.SideStore." + entry.team
+            if side in granted and entry.kind == install.LIVECONTAINER_SIDESTORE:
+                group = side
+            else:
+                lines.append("AppNest %d: erwartete Gruppe fehlt im gespeicherten Profil" % slot)
         groups.setdefault(group, []).append((slot, apps[entry.bundle_id]))
     for group, rows in groups.items():
         lines.extend(inspect_group(session, group, rows))

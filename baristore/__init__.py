@@ -2,7 +2,7 @@
 the device it runs on, signs apps with a free Apple ID and installs them,
 all on the device itself. Python 3 as a-Shell has it (docs/how-it-works.md)."""
 
-VERSION = "1.6.3-appnest.14"
+VERSION = "1.6.3-appnest.15"
 
 # Where this build is published: the branch `baristore update` and the
 # install line take it from.
