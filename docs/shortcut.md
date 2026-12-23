@@ -115,3 +115,16 @@ Use the URL for the installed edition of a-Shell and replace org.example.Reader 
 - a-Shell mini: `ashellmini://baristore%20open%20lcstart%20org.example.Reader`
 
 Use lcjit instead of lcstart to start with JIT. The first tap can show BariStore while it starts the guest.
+
+### Check AppNest without switching guests
+
+With the paired device on Wi-Fi and the loopback VPN connected, run
+`baristore lcstatus` in a-Shell. The command lists AppNest instances known
+to this fork and checks the group directory, containerLock.plist and current
+processes. It does not install a developer image, sign, launch or stop apps.
+CoreDevice services may be unavailable until the developer image is mounted.
+
+A guest name is a hint from matching container and process records. The PID
+can be reused and this check cannot verify the full audit token. Missing
+records do not prove that an instance is free. Locked and hidden guests are
+not named. Only shared guest metadata is checked (up to 256 folders per group).
