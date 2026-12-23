@@ -1,5 +1,6 @@
 "use strict";
 // Only host components render module data. No module supplies markup or event handlers.
+const sameId = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
 let mods = { enabled: false, items: [], repos: [], updates: {} };
 const moduleById = id => mods.items.find(r => r.manifest.id === id);
 const hasFeature = (r,k) => r && r.enabled && mods.enabled && r.manifest[k] && r.settings[k] !== false;
@@ -10,7 +11,7 @@ const moduleLabels = () => ({processor:t("IPA processing"), sources:t("Sources")
   destination:t("Other Installs"), commands:t("Shortcuts"), folder:t("My Apps"), language:t("Language"),
   build:"IPA",info:"Info.plist",resources:t("App resources"),entitlements:"Entitlements",
   rename:t("Rename App"), icon:t("App icon"), increased_memory:t("Increased Memory Limit"), remove_extensions:t("Remove extensions"),
-  requests:t("App access"), apps:t("My Apps"), pairing:t("Pairing"), certificate:t("Certificates")});
+  libraries:t("Libraries"), keep_signature:t("Signature"), devices:t("Other devices"), documents:t("App documents"), requests:t("App access"), apps:t("My Apps"), pairing:t("Pairing"), certificate:t("Certificates")});
 async function moduleCall(op, args={}, redraw=true) {
   const r = await act("modules", {op,...args}, false);
   if (!r.ok) { toast(r.message, true); if(redraw) render(); return null; }
@@ -26,16 +27,22 @@ function moduleToggle([_,key,id,field], value) {
   if(key==="access")return moduleCall("revoke",{id,value:!value});
   moduleCall(key,{id,key:field,value});
 }
+const KIND_ICON = { tv: ["film", "slate"], mobile: ["phone", "blue"] };
+const deviceIcon = d => sq(KIND_ICON[d.kind][0], COLOURS[KIND_ICON[d.kind][1]]);
+const moduleDevices = id => (S.devices||[]).filter(d=>d.module===id);
+const deviceOf = p => moduleDevices(p.module).find(d=>d.id===p.id);
 const moduleSections = r => Object.keys(moduleLabels()).filter(k => hasFeature(r,k) && ["sources","news","featured","folder","requests"].includes(k) && !(k==="requests"&&r.revoked));
 VIEWS.modules = () => pageHtml(t("Modules"), `<div class="card ics">
   ${toggleRow("mod:master", t("Enable modules"), mods.safe ? t("Safe Mode") : "", mods.enabled,false,sq("puzzle",COLOURS.indigo))}
   ${navRow("addModule()",sq("plus",COLOURS.blue),t("Add module"))}
   ${navRow("push({kind:'repositories'})",sq("layers",COLOURS.orange),t("Module repositories"))}</div>
   ${mods.items.length ? lab(t("Installed")) + `<div class="card ics">${mods.items.map(r=>navRow(`push({kind:'module',id:'${r.manifest.id}'})`,moduleIcon(r.manifest),modTitle(r),r.enabled && mods.enabled ? ver(r.manifest.version) : t("Off"))).join("")}</div>` : ""}
+  ${mods.broken?.length ? lab(t("Not usable"))+`<div class="card ics">${mods.broken.map(b=>`<div class="li">${sq("warn",COLOURS.red)}<div class="grow"><div class="ell">${esc(b.id)}</div>
+    <div class="muted small">${esc(tr(b.why))}</div></div><button class="get" onclick="removeModule('${b.id}')">${t("Remove")}</button></div>`).join("")}</div>`:""}
   ${foot(t("Turning modules off keeps your individual settings."))}`);
 VIEWS.module = p => {
   const r = moduleById(p.id);
-  if (!r) return pageHtml(t("Modules"),"");
+  if (!r) return pageHtml(t("Modules"),`<p class="foot">${t("No modules available.")}</p>`);
   const m = r.manifest, settings = Object.entries(r.settings), features = moduleSections(r);
   return pageHtml(t("Module settings"), `<div class="card ics">
     ${toggleRow("mod:toggle:"+m.id,modTitle(r),esc(m.author)+" · "+ver(m.version),r.enabled,false,moduleIcon(m))}
@@ -43,15 +50,25 @@ VIEWS.module = p => {
     ${m.requests?.length&&r.revoked?toggleRow("mod:access:"+m.id,t("App access"),"",false,false,sq("shield",COLOURS.blue)):""}</div>
     ${m.featured?.some(x=>x.account)?`<div class="card">${navRow(`moduleCall('disconnect',{id:'${m.id}'})`,"",t("Disconnect provider"))}</div>`:""}
     ${settings.length ? lab(t("Settings"))+`<div class="card">${settings.map(([k,v])=>toggleRow("mod:setting:"+m.id+":"+k,moduleLabels()[k],"",v,false)).join("")}</div>`:""}
-    ${m.preferences ? `<div class="card">${Object.entries(m.preferences).map(([k,v])=>toggleRow("mod:preference:"+m.id+":"+k,esc(v.title),"",r.preferences[k],false)).join("")}</div>`:""}
-    ${hasFeature(r,"commands") ? `<div class="card">${Object.keys(m.commands).filter(k=>m.commands[k]==="run").map(k=>navRow(`runModuleCommand('${m.id}','${k}')`,"",esc(k))).join("")}</div>`:""}
+    ${m.preferences ? `<div class="card">${Object.entries(m.preferences).map(([k,v])=>typeof v.default==="boolean"
+      ?toggleRow("mod:preference:"+m.id+":"+k,esc(v.title),"",r.preferences[k],false)
+      :navRow(`choosePreference('${m.id}','${k}')`,"",esc(v.title),esc(r.preferences[k]))).join("")}</div>`:""}
+    ${hasFeature(r,"commands") && Object.values(m.commands).includes("run") ? lab(t("Shortcuts"))+`<div class="card">${Object.keys(m.commands).filter(k=>m.commands[k]==="run").map(k=>navRow(`runModuleCommand('${m.id}','${k}')`,"",esc(k))).join("")}</div>`:""}
     ${features.length ? lab(t("Actions"))+`<div class="card">${features.map(k=>navRow(`moduleFeature('${m.id}','${k}')`,"",moduleLabels()[k])).join("")}</div>`:""}
+    ${deviceSection(r)}
     <div class="card ics mgroup">${m.updateURL ? navRow(`reviewModule({id:'${m.id}',url:moduleById('${m.id}').manifest.updateURL})`,sq("update",COLOURS.blue),t("Update")):""}
     ${navRow(`removeModule('${m.id}')`,sq("trash",COLOURS.red),t("Remove module"))}</div>`);
 };
+function choosePreference(id,key) {
+  const r=moduleById(id),pref=r.manifest.preferences[key],save=value=>moduleCall("preference",{id,key,value});
+  if(pref.choices)return modulePick(pref.title,pref.choices.map(name=>({name,run:()=>save(name)})));
+  let value;
+  ask({title:pref.title,ok:t("Done"),html:`<input id="modpref" class="field" maxlength="200" aria-label="${esc(pref.title)}" value="${esc(r.preferences[key])}">`,
+    check:()=>{value=$("#modpref").value.trim();return true;},run:()=>save(value)});
+}
 function removeModule(id) {
-  ask({title:t("Remove module"),message:t("Remove its files and permissions? Installed apps stay on the device."),ok:t("Remove"),danger:true,
-    run:async()=>{if(await moduleCall("remove",{id},false))goBack();}});
+  ask({title:t("Remove module"),message:t("Its paired devices are removed too. Installed apps stay."),ok:t("Remove"),danger:true,
+    run:async()=>{const here=cur().kind==="module";if(await moduleCall("remove",{id},!here)&&here)goBack();}});
 }
 function modulePick(title, rows) {
   if(!rows.length) return inform({title,message:t("No apps.")});
@@ -62,7 +79,7 @@ function addModule() {
   modulePick(t("Add module"),[
     {name:t("From URL"),icon:sq("link",COLOURS.blue),run:()=>moduleAddress(false)},
     {name:t("From Files"),note:".bsm",icon:sq("folder",COLOURS.indigo),run:()=>pickFile(".bsm,application/zip,application/octet-stream",async file=>{
-      if(file.size>524288)return toast(t("Invalid module."),true);
+      if(file.size>12582912)return toast(t("This module is too big."),true);
       const reader=new FileReader();
       reader.onload=()=>reviewModule({data:String(reader.result).split(",")[1]});
       reader.readAsDataURL(file);
@@ -98,10 +115,16 @@ function risks(r) {
   }
   if(!r.key)high.push(t("Unsigned. The author cannot be verified. Manual updates only."));
   if(m.destination)high.push(t("Can send an IPA to another app.")+" "+m.destination.scheme+"://");
+  if(m.runtime?.access?.includes("ipa"))high.push(t("Can change anything inside the apps you choose."));
+  if(m.devices)high.push(t("Can ask to pair with other devices on your Wi-Fi and install apps on them."));
+  if(m.runtime?.access?.includes("documents"))high.push(t("Can ask to read and change the documents of its apps."));
+  if(m.appActions)regular.push(t("Can add buttons to its apps in My Apps."));
+  for(const link of new Set((m.appActions||[]).filter(x=>x.open).map(x=>x.open)))regular.push(t("Can open its app with {0}",link));
   if(r.sandbox)high.push(t("Runs a calculation in an isolated worker."));
   const fields=new Set(r.controls.flatMap(c=>c.choices.flatMap(v=>Object.keys(v.changes))));
   for(const k of m.runtime?.outputs||[])fields.add(k);
-  for(const k of fields) high.push(t("Can request changes to {0}.",moduleLabels()[k]));
+  if(r.controls.some(c=>c.required))high.push(t("Some changes to its own apps are always on."));
+  for(const k of fields) high.push(k==="keep_signature"?t("Can install apps as they are signed, without your Apple ID."):t("Can request changes to {0}.",moduleLabels()[k]));
   if(m.sources)regular.push(t("Can request to add sources.")+" "+m.sources.join(" · "));
   for(const host of new Set((m.featured||[]).filter(x=>x.account).map(x=>new URL(x.ipa).hostname)))
     high.push(t("Provider sign-in")+" · "+host);
@@ -160,14 +183,17 @@ function moduleFeature(id,k) {
   const m=r.manifest;
   if(k==="sources")return ask({title:t("Add sources"),html:`<div class="linkurl">${m.sources.map(esc).join("<br>")}</div>`,ok:t("Add"),run:()=>actShown("sources_import",{urls:m.sources})});
   if(k==="requests")return modulePick(t("App access"),m.requests.map(kind=>({name:moduleLabels()[kind],run:()=>pickRecipient(id,kind)})));
-  if(k==="news")return modulePick(m.name,m.news.map(n=>({name:n.title,run:()=>inform({title:n.title,html:`<div class="mbox">${esc(n.body)}</div>`})})));
-  if(k==="folder")return modulePick(m.name,folderApps(m).map(a=>({name:a.name,icon:iconHtml(a),run:()=>push({kind:"installed",id:a.bundle_id})})));
+  if(k==="news")return modulePick(m.name,m.news.map(n=>({name:n.title,note:n.date?newsDate(n.date):"",run:()=>{
+    const story={title:n.title,html:`<div class="mbox" style="white-space:pre-line">${esc(n.body)}</div>`};
+    if(n.url)ask({...story,ok:t("Open in Safari"),run:()=>openOut(n.url)});else inform(story);
+  }})));
+  if(k==="folder")return push({kind:"modfolder",id});
   modulePick(m.name,moduleApps(r).map(a=>({name:a.name,icon:iconHtml(a),run:()=>openApp(a.key)})));
 }
 function pickRecipient(id,kind) {
   const scope=folderApps(moduleById(id).manifest).map(a=>a.bundle_id);
   modulePick(t("Choose a recipient"),(S.installed||[]).filter(a=>a.cert_serial).map(a=>({name:a.name,note:a.bundle_id,icon:iconHtml(a),
-    run:()=>actShown("modules",{op:"transfer",id,kind,recipient:a.bundle_id,scope,rev:mods.rev})})));
+    run:()=>actShown("modules",{op:"transfer",id,kind,recipient:a.bundle_id,scope,hash:moduleById(id).hash})})));
 }
 function moduleLanguages(){
   return `<div class="card mgroup">${activeModules("language").map(r=>navRow(`moduleCall('language',{id:'${r.manifest.id}'})`,moduleIcon(r.manifest),esc(r.manifest.language.name),mods.language===r.manifest.id?ic("check"):"")).join("")}</div>`;
@@ -180,8 +206,79 @@ function moduleText(key) {
 function moduleShortcuts(card,runLong) {
   return activeModules("commands").map(({manifest:m})=>Object.keys(m.commands).map(k=>card("mod-"+m.id+"-"+k,esc(m.name+" · "+k),esc(m.author),runLong("baristore module "+m.id+" "+k))).join("")).join("");
 }
-const folderApps=m=>(S.installed||[]).filter(a=>m.folder?.includes(a.ipa_id||a.original_id||a.bundle_id));
-const moduleFolders=()=>activeModules("folder").map(({manifest:m})=>navRow(`moduleFeature('${m.id}','folder')`,moduleIcon(m),esc(t("In {0}",m.name)),folderApps(m).length)).join("");
+/** The identifier modules know an installed app by (modules.app_id). */
+const moduleAppId=a=>a.options?.copy?"com.kdt."+a.options.copy:a.ipa_id||a.original_id||a.bundle_id;
+const ownApp=(m,a)=>String(a.store_key||"").startsWith("module:"+m.id+":")||m.id in (a.modules?.packages||{});
+const folderApps=m=>(S.installed||[]).filter(a=>m.folder===true
+  ?ownApp(m,a)
+  :m.folder?.some(id=>sameId(id,moduleAppId(a))));
+/** The buttons modules put on an app they installed or changed (buttons.py): `device`, where it is when not here. */
+const appButtons=(a,device=null)=>activeModules("appActions").filter(r=>(!device||r.manifest.id===device.module)&&ownApp(r.manifest,a))
+  .flatMap(r=>r.manifest.appActions.filter(x=>(!device||!x.open)&&(!x.targets?.length||x.targets.some(id=>sameId(id,moduleAppId(a)))))
+    .map(x=>({key:"mod:"+r.manifest.id+":"+x.id,name:x.title,note:r.manifest.name,icon:moduleIcon(r.manifest),
+      run:()=>actShown("modules",{op:"app_action",id:r.manifest.id,button:x.id,bundle_id:a.bundle_id,device:device?.id||"",name:x.title})})));
+const pressAppButton=(id,key)=>{const a=installedOf(id);if(a)appButtons(a).find(x=>x.key===key)?.run();};
+/** They as rows of the app's page, each module's under its name. */
+const appButtonRows=a=>{
+  const all=appButtons(a);
+  return [...new Set(all.map(x=>x.note))].map(name=>`${lab(`<bdi>${esc(name)}</bdi>`)}<div class="card ics">${all.filter(x=>x.note===name)
+    .map(x=>navRow(`pressAppButton(cur().id,'${x.key}')`,x.icon,esc(x.name))).join("")}</div>`).join("");
+};
+const thin=row=>row.replace('class="li tap"','class="li tap thin"');
+/** My Apps, under In LiveContainer: the apps of each module that lists some, and each device a module is paired with. */
+const moduleFolders=()=>activeModules("folder").map(({manifest:m})=>thin(navRow(`moduleFeature('${m.id}','folder')`,moduleIcon(m),esc(t("Apps from {0}",m.name)),folderApps(m).length||""))).join("")
+  +activeModules().flatMap(r=>moduleDevices(r.manifest.id)).filter(d=>d.on).map(d=>thin(navRow(openDevice(d),deviceIcon(d),`<bdi>${esc(d.name)}</bdi>`,d.apps.length||""))).join("");
+const openDevice=d=>`push({kind:'moddevice',module:'${d.module}',id:'${d.id}'})`;
+VIEWS.modfolder=p=>{
+  const r=moduleById(p.id);
+  if(!hasFeature(r,"folder"))return pageHtml(t("My Apps"),foot(t("Module disabled.")));
+  const apps=folderApps(r.manifest).sort((a,b)=>a.name.localeCompare(b.name));
+  return pageHtml(t("Apps from {0}",r.manifest.name),`<div class="card apps mine">${batched(apps,p,a=>`<div class="li tap" data-id="${esc(a.bundle_id)}">${mineRow(a)}</div>`)||`<div class="empty">${t("No apps.")}</div>`}</div>
+    ${apps.length?foot(t("Touch and hold an app for more.")):""}`);
+};
+/** The devices a module is paired with, and the ones it may pair with: its settings. */
+function deviceSection(r){
+  const m=r.manifest;
+  if(!m.devices||!r.enabled||!mods.enabled)return "";
+  return `${lab(t("Paired devices"))}<div class="card ics">${moduleDevices(m.id).map(d=>navRow(openDevice(d),deviceIcon(d),`<bdi>${esc(d.name)}</bdi>`,d.apps.length||"")).join("")}
+    ${m.devices.map(kind=>navRow(`pairOther('${m.id}','${kind}')`,sq("plus",COLOURS.green),kind==="tv"?t("Pair an Apple TV"):t("Pair an iPhone or iPad"))).join("")}</div>
+    ${foot(t("On the same Wi-Fi."))}`;
+}
+function pairOther(id,kind){
+  ask({title:kind==="tv"?t("Pair an Apple TV"):t("Pair an iPhone or iPad"),ok:t("Continue"),
+    message:kind==="tv"?t("On the Apple TV, open Settings › Remotes and Devices › Remote App and Devices and leave it open.")
+      :t("On the other device, open Settings › Privacy & Security › Developer Mode and leave it open."),
+    run:()=>actShown("modules",{op:"device_pair",id,kind})});
+}
+const deviceDo=(op,d,more={})=>actShown("modules",{op,id:d.module,device:d.id,name:d.name,...more});
+VIEWS.moddevice=p=>{
+  const d=deviceOf(p);
+  if(!d)return pageHtml(t("Other devices"),foot(t("This device is no longer paired.")));
+  const rows=batched(d.apps,p,(a,i)=>{
+    const left=timeLeft(a.expires,false);
+    return `<button class="li tap" data-app="${esc(a.bundle_id)}" onclick="deviceApp(this.dataset.app)">${ringIcon(a,left)}<div class="grow"><div class="b" dir="auto">${esc(a.name)}</div>
+      <div class="ell muted small">${ver(a.version)}</div>${left?`<div class="left ${left.cls}">${left.short}</div>`:""}</div>${chev()}</button>`;
+  });
+  return pageHtml(d.name,`${d.on?"":`<div class="notice">${t("Not allowed. You can allow it in the module's settings.")}</div>`}
+    <div class="card apps">${d.on&&d.apps.some(a=>!a.signed)?thin(navRow("deviceDo('device_refresh',deviceOf(cur()))",sq("refresh",COLOURS.green),t("Refresh all"))):""}${rows||`<div class="empty">${t("Install here from an app's Other Installs.")}</div>`}</div>
+    ${foot(t("The device must be on, on the same Wi-Fi."))}
+    <div class="card mgroup"><button class="li tap danger" onclick="forgetDevice()"><span class="grow t center">${t("Forget this device")}</span></button></div>`);
+};
+function deviceApp(id){
+  const d=deviceOf(cur()),a=d?.apps.find(x=>x.bundle_id===id);
+  if(!a||!d.on)return;
+  const until=a.expires?t("Expires")+": "+dateText(a.expires,true):"";
+  modulePick(a.name,[
+    ...(a.signed?[]:[{name:t("Refresh"),note:until,icon:sq("refresh",COLOURS.green),run:()=>deviceDo("device_refresh",d,{name:a.name,bundle_id:id})}]),
+    ...appButtons(a,d),
+    {name:t("Delete app"),note:a.signed?until:"",icon:sq("trash",COLOURS.red),run:()=>ask({title:t("Delete {0}?",a.name),
+      message:"It is removed from that device with its data.",ok:"Delete",danger:true,run:()=>deviceDo("device_remove",d,{name:a.name,bundle_id:id})})}]);
+}
+function forgetDevice(){
+  const d=deviceOf(cur());
+  if(d)ask({title:t("Forget this device"),message:t("Its apps stay until they expire."),ok:t("Forget"),danger:true,
+    run:async()=>{if((await deviceDo("device_forget",d)).ok)goBack();}});
+}
 const moduleNews=()=>activeModules("news").map(({manifest:m})=>`<div class="card ics mgroup">${navRow(`moduleFeature('${m.id}','news')`,moduleIcon(m),esc(m.name),m.news.length)}</div>`).join("");
 const legacyOffer=(m,x,i)=>({key:"legacy:"+m.id+":"+i,module:m.id,ipa:x.ipa,name:x.name,category:x.category,versions:[]});
 function moduleApps(r){
@@ -227,46 +324,76 @@ function renameApp(){
     run:()=>{o.rename=name;render();},other:o.rename?{label:t("Reset"),run:()=>{o.rename="";render();}}:null});
 }
 const moduleOrigin = app => app?.module ? app.key : "";
-const moduleApplies = (r,app) => (!r.manifest.targets||r.manifest.targets.includes(app.bundle_id)) &&
-  (!r.manifest.ownAppsOnly || (hasFeature(r,"featured") && r.offers.some(a=>a.key===moduleOrigin(app)&&a.bundle_id===app.bundle_id)));
+const moduleMatches = (x,id) => !x.targets||x.targets.some(target=>sameId(target,id));
+const moduleApplies = (r,app) => !!app && moduleMatches(r.manifest,app.bundle_id) &&
+  (!r.manifest.ownAppsOnly || (hasFeature(r,"featured") && r.offers.some(a=>a.key===moduleOrigin(app)&&sameId(a.bundle_id,app.bundle_id))));
 function installGroups(p) {
   const original=pageApp(p)?.bundle_id;
   if(!original)return [];
-  const matches=x=>!x.targets||x.targets.includes(original);
   return activeModules().filter(r=>r.settings.processor!==false&&moduleApplies(r,pageApp(p)))
-    .map(r=>({r,fields:r.controls.filter(matches)})).filter(g=>g.fields.length);
+    .map(r=>({r,fields:r.controls.filter(c=>moduleMatches(c,original))})).filter(g=>g.fields.length);
 }
+/** What is chosen of a module on this page: what was tapped here, else what the copy being replaced was installed with
+ *  while the module's package is the same, else its defaults. */
 function currentValues(p,r){
-  const saved=p.moduleValues?.[r.manifest.id];
-  return saved?.hash===r.hash && saved.original===pageApp(p)?.bundle_id ? saved.values : {};
+  const saved=p.moduleValues?.[r.manifest.id], app=pageApp(p);
+  if(saved?.hash===r.hash && saved.original===app?.bundle_id)return saved.values;
+  const c=app&&p.opts&&idChoice(app,p.opts), kept=c?.replace&&installedOf(c.id)?.modules;
+  if(!kept?.packages||kept.packages[r.manifest.id]&&kept.packages[r.manifest.id]!==r.hash)return {};
+  const row=kept.selected.find(x=>x.id===r.manifest.id);
+  return {...Object.fromEntries(r.controls.map(x=>[x.id,0])),...row?.values};
 }
+/** What is chosen of one option: a module's own app may need it, which leaves no Off. */
+const valueOf=(values,c)=>(values[c.id]??c.default)||(c.required?c.default:0);
 function installSelection(p) {
   const selected=[];
   for(const {r,fields} of installGroups(p)){
     const values={}, saved=currentValues(p,r);
     for(const c of fields){
-      const index=saved[c.id]??c.default;
+      const index=valueOf(saved,c);
       if(index)values[c.id]=index;
     }
     if(Object.keys(values).length)selected.push({id:r.manifest.id,values});
   }
   return selected;
 }
+const chosenChanges=(r,values)=>Object.entries(values).map(([field,index])=>r.controls.find(c=>c.id===field)?.choices[index-1]?.changes);
+/** BariStore's own options the chosen modules see to themselves (their `handles`): not shown, nor used. */
+const moduleHandles=selected=>new Set(selected.flatMap(x=>moduleById(x.id)?.manifest.runtime?.handles||[]));
+/** Installed as it is signed: nothing is signed, so nothing about signing is asked. */
+const asSigned=selected=>selected.some(({id,values})=>{const r=moduleById(id);return r&&chosenChanges(r,values).some(c=>c?.keep_signature);});
+/** modules.merge, before the tap is taken: a file, a key or an option has one value, whoever asks for it. */
 function incompatible(selected){
-  const used=new Set(),ids=selected.map(x=>x.id);
+  const used=new Map(),ids=selected.map(x=>x.id),kinds=new Set();
+  const clash=(key,name,value,id,alone)=>{
+    const before=used.get(key), text=JSON.stringify(value);
+    used.set(key,before||{name,text,id});
+    return !!before && (alone || (before.name!==name ? before.id!==id : before.text!==text));
+  };
   for(const {id,values} of selected){
     const r=moduleById(id);
     if(!r||r.manifest.conflicts?.some(c=>ids.includes(c)))return true;
-    for(const [field,index] of Object.entries(values)){
-      const choice=r.controls.find(c=>c.id===field)?.choices[index-1];
-      if(!choice)return true;
-      for(const k of Object.keys(choice.changes)){
-        if(used.has(k))return true;
-        used.add(k);
+    for(const changes of chosenChanges(r,values)){
+      if(!changes)return true;
+      for(const [k,v] of Object.entries(changes)){
+        kinds.add(k);
+        if(!["info","resources","libraries","entitlements"].includes(k)){
+          if(clash(k,k,v,id,k==="icon"))return true;
+          continue;
+        }
+        for(const [name,value] of Object.entries(v)){
+          const own=k==="libraries"||k==="resources"&&typeof value==="object";
+          if(clash(k+":"+(k==="info"?name.split("~")[0]:name.toLowerCase()),name,own?[id,name,value]:value,id))return true;
+        }
       }
     }
   }
-  return false;
+  const handled=new Map();
+  for(const {id} of selected)for(const k of moduleById(id).manifest.runtime?.handles||[]){
+    if(handled.has(k)||used.has(k)&&used.get(k).id!==id)return true;
+    handled.set(k,id);
+  }
+  return kinds.has("keep_signature")&&[...kinds].some(k=>k!=="keep_signature"&&k!=="build");
 }
 function chooseModuleValue(id,field,value){
   const p=cur(),r=moduleById(id);
@@ -283,14 +410,14 @@ function chooseModuleValue(id,field,value){
 function pickModuleValue(id,key){
   const field=moduleById(id).controls.find(c=>c.id===key);
   modulePick(field.title||moduleLabels()[key],[t("Off"),...field.choices.map(c=>c.label)]
-    .map((name,index)=>({name,run:()=>chooseModuleValue(id,key,index)})));
+    .map((name,index)=>({name,run:()=>chooseModuleValue(id,key,index)})).slice(field.required?1:0));
 }
 function processorRows(p){
   return installGroups(p).map(({r,fields})=>{
     const m=r.manifest,values=currentValues(p,r);
-    return `<div class="mheading">${moduleIcon(m)}<div class="ell">${modTitle(r)}</div></div><div class="card mcontrols">${fields.map(c=>{
-      const title=esc(c.title||moduleLabels()[c.id]),index=values[c.id]??c.default;
-      if(c.choices.length===1)return toggleRow("mod:install:"+m.id+":"+c.id,title,"",!!index,false);
+    return `<div class="mheading">${moduleIcon(m)}<div>${modTitle(r)}</div></div><div class="card mcontrols">${fields.map(c=>{
+      const title=esc(c.title||moduleLabels()[c.id]),index=valueOf(values,c);
+      if(c.choices.length===1)return toggleRow("mod:install:"+m.id+":"+c.id,title,c.required?t("Always on."):"",!!index,c.required);
       return navRow(`pickModuleValue('${m.id}','${c.id}')`,"",title,esc(c.choices[index-1]?.label||t("Off")));
     }).join("")}</div>`;
   }).join("");
@@ -298,6 +425,7 @@ function processorRows(p){
 async function runModuleCommand(id,command){
   const r=moduleById(id),revision=mods.rev;
   if(!hasFeature(r,"commands")||r.manifest.commands[command]!=="run")return;
+  if(r.manifest.runtime.access?.length)return actShown("modules",{op:"command",id,command,name:r.manifest.name});
   const result=await moduleProgram(id,0,{event:"command",command,preferences:r.preferences});
   if(mods.rev!==revision||typeof result?.message!=="string"||result.message.length>2000)
     return toast(t("Module stopped."),true);
@@ -330,82 +458,208 @@ async function moduleProgram(id,bits,input=null) {
     });
   }finally{clearTimeout(timer);worker?.terminate();URL.revokeObjectURL(url);}
 }
-function reviewInstall(app,o,then){
-  const p=cur(), startRev=mods.rev;
-  chooseSigner(app,async signer=>{
-    const proceed=()=>{
-      if(cur()!==p || o.processors.length && startRev!==mods.rev)return toast(t("Review the module changes again."),true);
-      const memory=o.approval?.changes.increased_memory??o.increased_memory;
-      if(memory && signer && signer!=="apple" && !S.setup.enterprise.find(c=>c.serial===signer)?.memory)
-        return inform({title:t("Increased Memory Limit"),message:t("This profile does not allow Increased Memory Limit.")});
-      then(signer);
-    };
-    if(!o.processors.length)return proceed();
-    if(incompatible(o.processors))return inform({title:t("Incompatible modules")});
-    const started=performance.now();
-    for(const row of o.processors){
-      const r=moduleById(row.id);
-      if(!r.manifest.runtime)continue;
-      const result=await moduleProgram(row.id,0,{event:"install",bundleID:app.bundle_id,
-        version:app.versions?.[p.v]?.version||app.version||"",build:app.versions?.[p.v]?.channel||"",
-        values:row.values,preferences:r.preferences,options:{removeExtensions:!!o.remove_extensions,increasedMemory:!!o.increased_memory}});
-      if(!result?.changes||cur()!==p||startRev!==mods.rev||performance.now()-started>4000)
-        return toast(t("Module stopped."),true);
-      row.output=result.changes;
-    }
-    const plan=(await moduleCall("plan",{id:o.processors[0].id,selected:o.processors,original:app.bundle_id,origin:moduleOrigin(app)}))?.plan;
-    if(!plan||cur()!==p)return;
-    if(plan.rev!==startRev)return toast(t("Review the module changes again."),true);
-    const {owners,changes}=plan;
-    const describe=(v,k)=>k==="icon"?t("App icon"):typeof v==="boolean"?(v?t("On"):t("Off")):v||app.name;
-    const detail=(k,v)=>{
-      if(k==="build")return `<p>${esc(v.label)} · ${esc(v.host)}</p><div class="linkurl">SHA-256 · ${esc(v.sha256)}</div>`;
-      if(typeof v==="object")return Object.entries(v).map(([name,value])=>
-        `<p><bdi>${esc(name)}</bdi> → <bdi>${esc(typeof value==="boolean"?value?t("On"):t("Off"):value)}</bdi></p>`).join("");
-      return `<p>${esc(describe(o[k],k))} → ${k==="icon"?moduleIcon(moduleById(owners[k]).manifest):esc(describe(v,k))}</p>`;
-    };
-    const html=`<div class="mbox">${Object.keys(changes).map(k=>`<div class="mpatch">
-       <div class="muted small">${esc(moduleById(owners[k]).manifest.name)}</div>
-       <b>${moduleLabels()[k]}</b>${detail(k,changes[k])}</div>`).join("")}</div>`;
-    ask({title:t("Review overrides"),message:t("Your global settings will stay the same."),html,ok:t("Continue"),run:async()=>{
+/** The program of a module at work in a task (programs.py): a worker of its own, one for each run (`S.program`). It has
+ *  its memory and one door, `call`: a request BariStore's task answers, waited for. a-Shell loads the page again each
+ *  time it comes in front: the program starts anew then, from the app as it was. */
+let runner=null;
+const PROGRAM=`onmessage=async({data:{at,token,worker}})=>{
+  const pack=(request,data)=>{
+    const head=new TextEncoder().encode(JSON.stringify({...request,token,worker}));
+    const out=new Uint8Array(4+head.length+(data?data.length:0));
+    new DataView(out.buffer).setUint32(0,head.length,true);
+    out.set(head,4);
+    if(data)out.set(data,4+head.length);
+    return out;
+  };
+  let n=0;
+  const ask=(request,data)=>{
+    n++;
+    let body=pack({...request,n},data), lost=0;
+    for(;;){
+      const x=new XMLHttpRequest();
       try{
-        for(const {id} of o.processors){
-          if(moduleById(id).sandbox && !moduleById(id).manifest.runtime && !await moduleProgram(id,Number(!!o.remove_extensions)+2*Number(!!o.increased_memory)))throw Error();
-        }
-      }catch{return inform({title:t("Module stopped."),message:t("No changes were applied.")});}
-      o.approval=plan;proceed();
-    }});
+        x.open("POST",at,false);
+        x.responseType="arraybuffer";
+        x.send(body);
+      }catch(e){
+        if(++lost>20)throw e;
+        for(const until=Date.now()+300;Date.now()<until;);
+        continue;
+      }
+      if(x.status===202){body=pack({op:"wait",n});continue;}
+      if(x.status!==200&&x.status!==409)throw Error("HTTP "+x.status);
+      return {ok:x.status===200,bytes:new Uint8Array(x.response)};
+    }
+  };
+  const read=bytes=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+  try{
+    const start=ask({op:"start"});
+    if(!start.ok)return;
+    const {program,input}=read(start.bytes);
+    let memory, answer=new Uint8Array(0);
+    const call=(p,size,from,count)=>{
+      let r;
+      try{
+        const request=read(new Uint8Array(memory.buffer,p>>>0,size>>>0).slice());
+        if(typeof request.op!=="string"||["start","finish","wait"].includes(request.op))throw Error();
+        r=ask(request,count?new Uint8Array(memory.buffer,from>>>0,count>>>0):null);
+      }catch(e){r={ok:false,bytes:new TextEncoder().encode("Bad request.")};}
+      answer=r.bytes;
+      return r.ok?answer.length:-Math.max(1,answer.length);
+    };
+    const take=(p,size)=>{
+      const part=answer.subarray(0,size>>>0);
+      new Uint8Array(memory.buffer,p>>>0,part.length).set(part);
+      answer=answer.subarray(part.length);
+      return part.length;
+    };
+    const code=Uint8Array.from(atob(program),c=>c.charCodeAt(0));
+    const {instance}=await WebAssembly.instantiate(code,{baristore:{call,take}});
+    memory=instance.exports.memory;
+    const given=new TextEncoder().encode(JSON.stringify(input));
+    new Uint8Array(memory.buffer).set(given);
+    const size=instance.exports.run(given.length);
+    if(!(size>=2&&size<=1<<20))throw Error("no answer");
+    ask({op:"finish",output:read(new Uint8Array(memory.buffer,0,size).slice())});
+  }catch(e){
+    try{ask({op:"finish",error:String(e&&e.message||e).slice(0,200)});}catch(_){}
+  }
+}`;
+function followProgram(){
+  const token=!closed&&S?.program||null;
+  if((runner?.token||null)===token)return;
+  if(runner){runner.worker.terminate();URL.revokeObjectURL(runner.url);runner=null;}
+  if(!token)return;
+  const url=URL.createObjectURL(new Blob([PROGRAM],{type:"text/javascript"}));
+  runner={token,url,worker:new Worker(url)};
+  runner.worker.postMessage({at:location.origin+T+"/api/program",token,worker:[...crypto.getRandomValues(new Uint8Array(12))].map(v=>v.toString(16)).join("")});
+}
+/** The chosen modules' changes shown, and agreed to: `o.approval`, which BariStore checks again. */
+async function reviewModules(app,o,then){
+  const p=cur();
+  if(!o.processors.length)return then();
+  if(incompatible(o.processors))return inform({title:t("Incompatible modules")});
+  const release=app.versions?.[p.v];
+  for(const row of o.processors){
+    const r=moduleById(row.id), m=r.manifest;
+    if(m.runtime?.access?.length||!r.sandbox)continue;      // its program works in the task
+    if(!m.runtime){
+      if(!await moduleProgram(row.id,Number(!!o.remove_extensions)+2*Number(!!o.increased_memory)).catch(()=>false))
+        return inform({title:t("Module stopped."),message:t("No changes were applied.")});
+      continue;
+    }
+    const result=await moduleProgram(row.id,0,{event:"install",bundleID:app.bundle_id,version:release?.version||app.version||"",
+      build:release?.channel||"",values:row.values,preferences:r.preferences,
+      options:{removeExtensions:!!o.remove_extensions,increasedMemory:!!o.increased_memory}}).catch(()=>false);
+    if(cur()!==p)return;
+    if(!result?.changes)return toast(t("Module stopped."),true);
+    row.output=result.changes;
+  }
+  const plan=(await moduleCall("plan",{id:o.processors[0].id,selected:o.processors,original:app.bundle_id,origin:moduleOrigin(app)}))?.plan;
+  if(!plan||cur()!==p)return;
+  const {owners,changes}=plan, by=id=>moduleById(id)?.manifest;
+  const onOff=v=>typeof v==="boolean"?v?t("On"):t("Off"):typeof v==="string"?v:JSON.stringify(v);
+  const row=(k,name,v)=>{
+    if(k==="libraries")return `<p><bdi>${esc(name)}</bdi></p>`;
+    if(k==="resources"&&typeof v==="object")return `<p><bdi>${esc(name)}</bdi></p>`;
+    return `<p><bdi>${esc(name)}</bdi> → <bdi>${esc(onOff(v).slice(0,300))}</bdi></p>`;
+  };
+  const detail=(k,v)=>{
+    if(k==="build")return `<p>${esc(v.label)} · ${esc(v.host)}</p><div class="linkurl">SHA-256 · ${esc(v.sha256)}</div>`;
+    if(k==="keep_signature")return `<p>${t("Keeps its own signature. No refresh needed.")}</p>`;
+    if(k==="icon")return `<p>${moduleIcon(by(owners[k]))}</p>`;
+    if(typeof v==="object")return Object.entries(v).map(([name,value])=>row(k,name,value)).join("");
+    return `<p>${esc(o[k]===undefined||o[k]===""?app.name:onOff(o[k]))} → ${esc(onOff(v))}</p>`;
+  };
+  const whose=k=>[...new Set(typeof owners[k]==="string"?[owners[k]]:Object.values(owners[k]))].map(id=>by(id)?.name).join(" · ");
+  const part=(who,what,body)=>`<div class="mpatch"><div class="muted small">${esc(who)}</div><b>${what}</b>${body}</div>`;
+  const html=`<div class="mbox">${plan.programs.map(id=>part(by(id).name,t("IPA processing"),`<p>${t("Changes the app before it is installed.")}</p>`)).join("")}
+    ${Object.keys(changes).map(k=>part(whose(k),moduleLabels()[k],detail(k,changes[k]))).join("")}</div>`;
+  ask({title:t("Review overrides"),message:t("Your global settings will stay the same."),html,ok:t("Continue"),run:()=>{
+    if(cur()!==p)return toast(t("Review the module changes again."),true);
+    o.approval=plan;then();
+  }});
+}
+const moduleChanges=app=>activeModules().some(r=>r.manifest.id===app.module&&r.settings.processor!==false&&moduleApplies(r,app)&&
+  r.controls.some(c=>moduleMatches(c,app.bundle_id)));
+/** One app from several places, where a module that offers it changes it or its install: whose is installed is asked.
+ *  Not where they only list it, nor for a copy that came from here. */
+function askWhere(app,then){
+  const p=cur(), at=app.versions?.[p.v]||app.versions?.[0], seen=new Set();
+  const rows=!at||p.where||(S.installed||[]).some(i=>i.store_key===app.key)?[]:catalogApps().filter(a=>sameId(a.bundle_id,app.bundle_id))
+    .flatMap(a=>a.versions.map((v,index)=>({a,v,index}))).filter(({a,v})=>{
+      const key=a.key+" "+v.source_url, first=!seen.has(key);
+      seen.add(key);
+      return first && (v.platform||"")===(at.platform||"");
+    });
+  if(rows.length<2||!rows.some(x=>moduleChanges(x.a)))return then();
+  const here=x=>x.a.key===app.key&&x.v.source_url===at.source_url;
+  rows.sort((x,y)=>here(y)-here(x));
+  modulePick(t("Install from where?"),rows.map(x=>({name:x.v.source,icon:x.a.module?moduleIcon(moduleById(x.a.module).manifest):sq("bag",COLOURS.yellow),
+    note:[x.a.name,here(x)?at.version:x.v.version].filter(Boolean).join(" · "),run:()=>{
+      if(!here(x))return push({...appPage(x.a.key,x.index,x.v.offer),where:true});
+      p.where=true;then();
+    }})));
+}
+function reviewInstall(app,o,then){
+  const review=signer=>reviewModules(app,o,()=>{
+    const memory=o.approval?.changes.increased_memory??o.increased_memory;
+    if(memory && signer && signer!=="apple" && !S.setup.enterprise.find(c=>c.serial===signer)?.memory)
+      return inform({title:t("Increased Memory Limit"),message:t("This profile does not allow Increased Memory Limit.")});
+    then(signer);
   });
+  askWhere(app,()=>asSigned(o.processors)?review(""):chooseSigner(app,review));
+}
+/** The app apart from how it is signed, for what signs it itself (LiveContainer, another app). */
+function reviewShared(app,then){
+  const o={processors:installSelection(cur())};
+  askWhere(app,()=>reviewModules(app,o,()=>then(o.processors.length?o:{})));
 }
 function moduleTargets(app){
   if(app?.versions?.some(v=>v.account))return [];
-  const ids=new Set([...(S.installed||[]),...(S.device_apps||[])].flatMap(a=>[a.bundle_id,a.ipa_id||a.original_id]));
+  const ids=new Set([...(S.installed||[]).flatMap(a=>[a.bundle_id,moduleAppId(a)]),...(S.device_apps||[]).map(a=>a.bundle_id)].map(x=>String(x).toLowerCase()));
+  const here=x=>ids.has(x.toLowerCase());
   return activeModules("destination").filter(r=>moduleApplies(r,app)).filter(({manifest:{destination:d}})=>
-    (d.all||[]).every(x=>ids.has(x)) && (!d.any?.length||d.any.some(x=>ids.has(x))) && !(d.absent||[]).some(x=>ids.has(x)));
+    (d.all||[]).every(here) && (!d.any?.length||d.any.some(here)) && !(d.absent||[]).some(here));
+}
+/** The other devices this app can go to. */
+const appDevices=app=>app?.versions?.[cur().v]?.copy?[]:activeModules("devices").filter(r=>moduleApplies(r,app)).flatMap(r=>moduleDevices(r.manifest.id)).filter(d=>d.on&&(d.kind==="tv"||!forTv(app,cur())));
+function installOnTv(){
+  const tvs=appDevices(pageApp(cur())).filter(d=>d.kind==="tv");
+  if(!tvs.length)return inform({title:t("Install on Apple TV"),message:t("Pair an Apple TV in a module's settings first.")});
+  if(tvs.length===1)return installOnDevice(tvs[0]);
+  modulePick(t("Install on Apple TV"),tvs.map(d=>({name:d.name,icon:deviceIcon(d),run:()=>installOnDevice(d)})));
+}
+function installOnDevice(d){
+  const p=cur(),app=pageApp(p),o=installOpts(app,p);
+  if(!o)return;
+  reviewInstall(app,o,signer=>deviceDo("device_install",d,{name:app.name,signer,
+    ...(p.ipa?{path:p.ipa.path,url:p.ipa.url||""}:{key:app.key,version:p.v,offer:p.offer}),...o}));
 }
 const installWith=m=>m.destination.mode==="to"?t("Install to {0}",m.name):t("Install with {0}",m.name);
 function moduleInstallButton(targets,lc) {
-  const solo=!lc&&targets.length===1;
+  const solo=!lc&&targets.length===1&&!appDevices(pageApp(cur())).length;
   return `<button class="lclink" onclick="otherInstalls()">${solo?moduleIcon(targets[0].manifest):ic("box")}<span class="ell">${solo?esc(installWith(targets[0].manifest)):t("Other Installs")}</span></button>`;
 }
 function otherInstalls(){
   const p=cur(),a=pageApp(p);
-  const rows=moduleTargets(a).map(({manifest:m})=>({name:installWith(m),icon:moduleIcon(m),run:()=>{
-    const rev=mods.rev;
+  const rows=moduleTargets(a).map(({manifest:m,hash})=>({name:installWith(m),icon:moduleIcon(m),run:()=>reviewShared(a,more=>{
     ask({title:t("Send IPA?"),html:`<div class="mbox">${esc(a.name)} → ${esc(m.name)}<p>${esc(m.destination.scheme)}://</p></div>`,
       message:t("Another app can register the same URL scheme."),ok:t("Share"),run:()=>{
-        const args={op:"handoff",id:m.id,rev,path:p.ipa?.path,key:p.key,version:p.v,offer:p.offer};
-        if(p.ipa)actWithPip("lc","modules",args);else actShown("modules",args);
+        const args={op:"handoff",id:m.id,hash,path:p.ipa?.path,key:p.key,version:p.v,offer:p.offer,...more};
+        // BariStore hands over a file itself: it has to go on behind the app that opens.
+        if(p.ipa||more.processors)actWithPip("lc","modules",args);else actShown("modules",args);
       }});
-  }}));
+  })})).concat(appDevices(a).map(d=>({name:t("Install on {0}",d.name),icon:deviceIcon(d),run:()=>installOnDevice(d)})));
   if(hasLiveContainer(a))rows.unshift({name:t("Install to LiveContainer"),icon:sq("box",COLOURS.blue),run:p.ipa?installLocalToLc:installToLc});
-  if(rows.length===1)rows[0].run();else modulePick(t("Other Installs"),rows);
+  // The button names it when it is one app alone: a device is picked by its name.
+  if(rows.length===1&&!appDevices(a).length)rows[0].run();else modulePick(t("Other Installs"),rows);
 }
 function moduleUpdates(){
   return activeModules().filter(r=>mods.updates[r.manifest.id]?.old===r.hash).map(r=>({...r,...mods.updates[r.manifest.id]}));
 }
 function moduleUpdateRows(){
-  return moduleUpdates().map(r=>`<div class="li">${moduleIcon(r.manifest)}<div class="grow"><div class="b ell">${modTitle(r)}</div>
+  return moduleUpdates().map(r=>`<div class="li">${moduleIcon(r.manifest)}<div class="grow"><div class="b">${modTitle(r)}</div>
     <div class="muted small">${ver(r.manifest.version)} → ${ver(r.version)}</div></div>
     <button class="get" onclick="reviewModule({id:'${r.manifest.id}',url:moduleById('${r.manifest.id}').manifest.updateURL,hash:'${r.hash}'})">${t("Update")}</button></div>`).join("");
 }

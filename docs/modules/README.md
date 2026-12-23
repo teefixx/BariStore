@@ -12,8 +12,11 @@ A `.bsm` file can add one feature or combine several. You can build a translatio
 | A container or debugger companion | [Add Install to or Install with](reference.md#add-a-destination) and [group apps in My Apps](examples/collection.json). Your app receives the IPA link and handles the next step. |
 | Pairing or certificate setup | [Ask BariStore for a transfer](reference.md#exchange-data-with-a-cooperating-app). No signing option is required. |
 | Options for specific apps | [Match the original ID](reference.md#configure-installation) or use `ownAppsOnly` for your own offers. |
-| Changes before signing | [Request supported resource, Info.plist or entitlement changes](runtime.md#what-an-installation-can-request). For executable changes, [supply a finished build of your app](runtime.md#supply-a-processed-ipa). |
+| Changes inside an app | [Add files, Info.plist keys or libraries](runtime.md#what-an-installation-can-request), or [process the IPA with your own program](runtime.md#change-an-ipa) and show its progress. |
+| Apps with their own signature | [Install them as they are signed](runtime.md#install-an-app-as-it-is-signed) and list them in My Apps. |
+| Apps on an Apple TV, iPhone or iPad | [Pair other devices on the same Wi-Fi](runtime.md#work-with-other-devices), install there and refresh. |
 | Custom logic and settings | [Run WebAssembly](runtime.md) on a command or during installation. |
+| Buttons on your apps | [Open the app by its link, or run your code for it](runtime.md#add-buttons-to-your-apps), its documents included. |
 | A simpler add-on | [News and folders](examples/collection.json), [names](examples/rename.json), [translations](examples/italiano.json) or [Shortcuts](reference.md#links-and-shortcuts). |
 
 ## Make your first module
@@ -72,8 +75,9 @@ python3 docs/modules/pack.py module.json Work.bsm
 ## Before you install
 
 1. Check the publisher and permissions. Unsigned modules need manual updates. A signature alone cannot tell you whether an app is safe.
-2. Review the changes. BariStore applies supported edits and signs the app. Modules cannot read your Apple ID, pairing record or private keys.
-3. Check the receiving app. Approve each certificate or pairing transfer separately. The recipient gets a real copy. **Permissions → Revoke access** stops future requests. It cannot retrieve files already shared.
+2. Review the changes. A module whose program works on the IPA can change everything inside the apps you choose it for: use one only from a publisher you trust. Modules cannot read your Apple ID, pairing record or private keys.
+3. A module that works with other devices asks first. BariStore connects only to the devices you pair, on your Wi-Fi. **Module settings → Other devices** turns it off.
+4. Check the receiving app. Approve each certificate or pairing transfer separately. The recipient gets a real copy. **Permissions → Revoke access** stops future requests. It cannot retrieve files already shared.
 
 Use **Options → Modules → Enable modules** to pause everything without losing your settings.
 

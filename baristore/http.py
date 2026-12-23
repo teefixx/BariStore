@@ -267,6 +267,15 @@ def proxy_for(scheme, host):
         raise ProxyError(PROXY_KIND, "its address is not an HTTP or SOCKS5 proxy's") from None
 
 
+def public_address(host, port):
+    """The address of `host` on the internet, looked up once so that what was checked is what is connected to."""
+    found = [a[4][0] for a in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
+    if not found or not all(ipaddress.ip_address(a).is_global and not ipaddress.ip_address(a).is_multicast
+                            for a in found):
+        raise HttpError("%s is not on the internet" % host)
+    return found[0]
+
+
 def dial(host, port, timeout, proxy, at=None):
     """A TCP connection to `host`, through `proxy` (proxy_for) if not None.
     `at`: the address `host` was looked up to already, connected to instead
@@ -387,9 +396,11 @@ _LEGAL = "!#$%&'()*+,/:;=?@[]~"
 
 
 class Client:
-    """`fresh`: a new connection for every request. Thread-safe."""
+    """`fresh`: a new connection for every request. `public`: only to addresses on the internet, never to one of the
+    Wi-Fi, this device or a VPN (what a module names, its redirects too). Thread-safe."""
 
-    def __init__(self, timeout=30.0, user_agent=None, fresh=False):
+    def __init__(self, timeout=30.0, user_agent=None, fresh=False, public=False):
+        self.public = public
         self.timeout = timeout
         self.user_agent = user_agent
         self.fresh = fresh
@@ -399,7 +410,8 @@ class Client:
     def _connect(self, scheme, host, port, proxy, timeout):
         c = http.client.HTTPSConnection(host, port, timeout=timeout, context=tls_context()) if scheme == "https" else \
             http.client.HTTPConnection(host, port, timeout=timeout)
-        c._create_connection = lambda where, timeout, source=None: dial(host, port, timeout, proxy)
+        c._create_connection = lambda where, timeout, source=None: dial(
+            host, port, timeout, proxy, public_address(host, port) if self.public else None)
         return c
 
     def _take(self, key, timeout):

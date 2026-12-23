@@ -241,18 +241,20 @@ def save_sources(listed):
             raise SourceError("Could not save sources. Check free space and try again.") from e
 
 
-_client = None
+_clients = {}
 _client_lock = threading.Lock()
 
 
-def client():
+def client(url="", public=False):
     """One client for the whole store: it keeps connections for the next
-    request to the same host."""
-    global _client
+    request to the same host. Another for an address a module names (`url`,
+    `public`): it reaches the internet alone, nothing on the Wi-Fi."""
+    from . import modules
+    public = public or bool(url) and modules.names(url)
     with _client_lock:
-        if _client is None:
-            _client = http.Client(timeout=30, user_agent="BariStore/" + VERSION)
-        return _client
+        if public not in _clients:
+            _clients[public] = http.Client(timeout=30, user_agent="BariStore/" + VERSION, public=public)
+        return _clients[public]
 
 
 def get(c, url, accept):
@@ -1030,7 +1032,7 @@ def download(v, progress):
     if os.path.exists(path) and (not v["sha256"] or file_sha256(path) == v["sha256"].lower()) and whole_zip(path):
         return path
     try:
-        r = client().get(v["url"])
+        r = client(v["url"], v.get("public", False)).get(v["url"])
     except http.HttpError as e:
         log("store: %s: %s" % (v["url"], e))
         raise RuntimeError("The IPA could not be downloaded. %s" % why(e)) from e

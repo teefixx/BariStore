@@ -145,17 +145,22 @@ class Peek:
         self.extensions, self.removable = extensions, removable
 
 
+def main_info(z):
+    """The Info.plist of the app in the open IPA `z`."""
+    name = _main_info_name(z.namelist())
+    if name is None:
+        raise BundleError("This IPA has no app in Payload/.")
+    info = _plist(z.read(name))
+    if info is None:
+        raise BundleError("The app's Info.plist cannot be read.")
+    return info
+
+
 def peek(path):
     """The app an IPA file holds, read without unpacking it."""
     with archive(path) as z:
-        file_names = z.namelist()
-        extensions, removable = extension_counts(file_names)
-        name = _main_info_name(file_names)
-        if name is None:
-            raise BundleError("This IPA has no app in Payload/.")
-        info = _plist(z.read(name))
-    if info is None:
-        raise BundleError("The app's Info.plist cannot be read.")
+        extensions, removable = extension_counts(z.namelist())
+        info = main_info(z)
     text = lambda k: info.get(k) if isinstance(info.get(k), str) else ""
     if not text("CFBundleIdentifier"):
         raise BundleError("The app has no bundle identifier.")

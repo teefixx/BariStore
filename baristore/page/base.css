@@ -205,6 +205,10 @@ h2.sec .all { margin-inline-start: auto; font-size: 16px; font-weight: 500; colo
 .get.loading { position: relative; color: transparent; }
 .li .t { font-size: 17px; }
 .li .val { color: var(--muted); font-size: 16px; text-align: end; max-width: 55%; }
+/* A row's words go to a second line before they are cut, and its value leaves the label its room. */
+.li.tap > .t, .li.tap > .val:not(.ell) { line-height: 1.25; overflow-wrap: break-word; }
+.li.tap > .t:has(+ .val) { min-width: 40%; }
+.li.tap > .t + .val { flex: 0 1 auto; min-width: 0; }
 .li.danger .t, .li.danger { color: var(--bad); }
 .li.act .t { color: var(--acc); }
 .chev { width: 16px; height: 16px; color: var(--muted); opacity: .75; stroke-width: 2.4; }

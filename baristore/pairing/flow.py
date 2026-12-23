@@ -61,8 +61,8 @@ class Failed(Exception):
     pass
 
 
-def run(on_event, cancelled=None):
-    """Pairs; the PairingRecord. `on_event(kind, value)`: ("waiting", None),
+def run(on_event, cancelled=None, keep=None):
+    """Pairs; the PairingRecord, which `keep` stores (this device's own: pairing.plist). `on_event(kind, value)`: ("waiting", None),
     ("suspended", None),
     ("code", (code, attempt)), ("wrong", tries_left), ("paired", name).
     `cancelled` (an Event): the page's Cancel, within a second."""
@@ -104,7 +104,7 @@ def run(on_event, cancelled=None):
             if waited > WAIT_FOR_DEVICE and ann.state in ("announcing", "wrong"):
                 raise Failed("Settings did not connect within 10 minutes")
         if ann.state == "paired" and ann.record:
-            state.write_private(record_path(), ann.record.to_xml())
+            (keep or (lambda r: state.write_private(record_path(), r.to_xml())))(ann.record)
             on_event("paired", ann.record.peer.name)
             return ann.record
         if seen["wrong"] >= TRIES:

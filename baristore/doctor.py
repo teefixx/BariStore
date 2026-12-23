@@ -14,7 +14,7 @@ import re
 import time
 import urllib.parse
 
-from . import VERSION, ashell, enterprise, install, state, store
+from . import VERSION, ashell, devices, enterprise, install, state, store
 from . import log as log_mod
 from .apple import anisette, gsa
 from .device import services, session
@@ -129,7 +129,7 @@ ISSUES = "https://github.com/barismd/BariStore/issues/new"
 # GitHub answers 414 to a longer address (about 8 KB): the log's oldest lines
 # are left out to fit.
 URL_LIMIT = 7800
-GENERIC = {"iphone", "ipad", "ipod touch"}
+GENERIC = {"iphone", "ipad", "ipod touch", "apple tv", "iphone or ipad"}
 
 
 def environment():
@@ -147,8 +147,9 @@ def environment():
 
 def private_words(app):
     """What a log must not show: the Apple ID, its owner's names and its
-    team's, the device's name and UDID (a name that is only its kind stays),
-    the added certificates' names and teams."""
+    team's, the device's name and UDID and those of the devices modules
+    paired with (a name that is only its kind stays), the added
+    certificates' names and teams."""
     words = []
     account = gsa.Account.load()
     if account:
@@ -161,6 +162,8 @@ def private_words(app):
         words += [record.peer.name, record.peer.udid]
     setup = app.i["setup"]
     words += [setup["device_name"], setup["udid"]]
+    for d in devices.everyone():
+        words += [d.name, d.about.get("udid")]
     try:
         for c in enterprise.load_all():
             words += [c.name, c.team, c.team_name]

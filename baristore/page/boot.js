@@ -32,6 +32,7 @@ async function poll() {
     }
     const wasSetup = S && needsSetup(), before = S;
     S = s;
+    followProgram();
     if (s.modules_rev && s.modules_rev !== mods.rev) await moduleCall("model", {}, false);
     if (C.rev !== s.catalog_rev && !catalogAsk && !catalogRetry) loadCatalog();
     if (s.app_name) APP = s.app_name;
@@ -49,7 +50,7 @@ async function poll() {
     if (failures >= 2 && !closed) stopped(true);
   } finally { polling = false; pipFollow(); }
 }
-const OVER = new Set(["task", "question", "pairing_code", "pairing_waiting", "rev"]);
+const OVER = new Set(["task", "question", "pairing_code", "pairing_waiting", "program", "rev"]);
 function overOnly(a, b) {
   return Object.keys(b).every((k) => OVER.has(k) || a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
@@ -119,7 +120,7 @@ let savedCatalog = null, oversizedCatalog = null, lastSaved = null;
 function keepLast() {
   if (!S || closed) return;
   // Only navigation data. Never serialize one-time codes, export data, passwords or pending links.
-  const safe = { ...S, lc_links: [], task: null, question: null, link: null, pairing_code: "", pairing_waiting: false, added: null };
+  const safe = { ...S, lc_links: [], task: null, question: null, link: null, pairing_code: "", pairing_waiting: false, added: null, program: null };
   const base = JSON.stringify({ S: safe, lang: [LANG_CODE, LANG] });
   if (lastSaved === base && savedCatalog === C) return;
   try {

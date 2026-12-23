@@ -194,7 +194,7 @@ class Enterprise(unittest.TestCase):
         real = services.install, services.installed_apps
         self.addCleanup(lambda: (setattr(services, "install", real[0]), setattr(services, "installed_apps", real[1]),
                                  install.save_installed([])))
-        services.install = lambda session, path, status: device.__setitem__(bundle.peek(path).id,
+        services.install = lambda session, path, status, licence=None: device.__setitem__(bundle.peek(path).id,
                                                                             bundle.peek(path).name)
         services.installed_apps = lambda session: [{"CFBundleIdentifier": k, "CFBundleName": v}
                                                    for k, v in device.items()]
@@ -283,7 +283,7 @@ class Certificates(unittest.TestCase):
         self.addCleanup(lambda: (setattr(services, "install", real[0]), setattr(services, "installed_apps", real[1]),
                                  install.save_installed([])))
         installed = []
-        services.install = lambda session, path, status: installed.append(bundle.peek(path).id)
+        services.install = lambda session, path, status, licence=None: installed.append(bundle.peek(path).id)
         services.installed_apps = lambda session: [{"CFBundleIdentifier": "com.a", "CFBundleName": "A"}]
         store = app_mod.App()
         store.device = lambda wait=True: None

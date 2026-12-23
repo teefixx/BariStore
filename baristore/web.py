@@ -176,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
             url = (q.get("u") or [""])[0]
             try:
                 size = int((q.get("s") or [icons.ICON])[0])
-                data = icons.get(store.client(), url, size)
+                data = icons.get(store.client(url), url, size)
             except ValueError:
                 return self._send(404)
             # One bigger than its size (no Pillow) is not kept by the browser: the page sends a smaller copy
@@ -263,7 +263,10 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 request = None
             return self._json(switch_in(app, request if isinstance(request, dict) else {}))
-        body = self._body(1 << 20)
+        if route == "/api/program":
+            return self._program(app)
+        # A module's package comes in one (modules.PACK, in base64).
+        body = self._body(17 << 20)
         if body is None:
             return
         if route == "/api/action":
@@ -273,6 +276,27 @@ class Handler(BaseHTTPRequestHandler):
                 request = None
             return self._json(action(app, request if isinstance(request, dict) else {}, self.server.web))
         self._send(404)
+
+    def _program(self, app):
+        """A request of the module's program at work (programs.py): the length of its JSON in four bytes, the JSON,
+        then its bytes. 202 while the task has not answered yet: the page asks for the answer again."""
+        from . import programs
+        body = self._body(programs.CALL + (1 << 20))
+        if body is None:
+            return
+        at = app.program
+        try:
+            size = int.from_bytes(body[:4], "little")
+            request = json.loads(body[4:4 + size])
+            if at is None or request["token"] != at.token or not isinstance(request.get("op"), str):
+                return self._send(409, "Module stopped.")
+            answer = at.ask(request["worker"], request, body[4 + size:])
+        except (ValueError, KeyError, TypeError):
+            return self._send(409, "Bad request.")
+        if answer is None:
+            return self._send(202)
+        good, data = answer
+        return self._send(200 if good else 409, data, "application/octet-stream")
 
     def _upload(self):
         """Add IPA: the page sends the file's bytes as the request body. They
@@ -650,6 +674,40 @@ def switch_in(app, r):
     return done
 
 
+def device_action(app, op, r, started):
+    """What My Apps does with a module's other devices (devices.py)."""
+    from . import devices
+    mid, ident, name = _s(r, "id"), _s(r, "device"), _s(r, "name")
+    on = lambda job: (lambda a: job(a, devices.find(mid, ident)))
+    if op == "device_pair":
+        kind = _s(r, "kind")
+        return started("Pairing", lambda a: devices.pair(a, mid, kind), renew=False)
+    if op == "device_refresh":
+        bid = _s(r, "bundle_id")
+        return started("Refreshing %s" % name, on(lambda a, d: devices.refresh(a, d, bid)))
+    if op == "device_remove":
+        bid = _s(r, "bundle_id")
+        return started("Deleting %s" % name, on(lambda a, d: devices.remove(a, d, bid)), renew=False)
+    if op == "device_forget":
+        if app.busy():
+            return {"ok": False, "message": BUSY}
+        app.hide_names()
+        return {"ok": True, "message": devices.forget(mid, ident)}
+    opts, signer, review = _options(r), _s(r, "signer"), r if r.get("processors") else None
+    if r.get("path"):
+        path, url = _s(r, "path"), _s(r, "url")
+
+        def job(a, d):
+            a._received(path)
+            return devices.install_file(a, d, path, opts, signer, review, url)
+    else:
+        key, index, expected = _s(r, "key"), _int(r, "version"), _s(r, "offer")
+
+        def job(a, d):
+            return devices.install_version(a, d, key, index, expected, opts, signer, review)
+    return started("Installing %s" % name, on(job))
+
+
 def action(app, r, web):
     from . import doctor
     from .app import TaskError, said
@@ -672,6 +730,15 @@ def action(app, r, web):
                 return started("Sending", lambda a: modules.destination(a, r), retry=False, renew=False)
             if op == "transfer":
                 return started("Sending", lambda a: modules.transfer(a, r), retry=False, renew=False)
+            if op == "command":
+                mid, command = _s(r, "id"), _s(r, "command")
+                return started("Running %s" % _s(r, "name"), lambda a: modules.command(a, mid, command))
+            if op == "app_action":
+                from . import buttons
+                args = [_s(r, k) for k in ("id", "button", "bundle_id", "device")]
+                return started("Running %s" % _s(r, "name"), lambda a: buttons.run(a, *args))
+            if op in ("device_pair", "device_refresh", "device_remove", "device_forget", "device_install"):
+                return device_action(app, op, r, started)
             if app.busy() and op in ("commit", "remove", "setting", "preference", "disconnect", "master", "toggle", "update_all"):
                 return {"ok": False, "message": BUSY}
             return {"ok": True, **app.modules.request(app, r)}
@@ -759,9 +826,9 @@ def action(app, r, web):
             urls = r.get("urls")
             urls = [u for u in urls if isinstance(u, str)] if isinstance(urls, list) else []
             return started("Adding sources", lambda a: a.import_sources(urls), retry=False, renew=False)
+        reviewed = {"review": r} if r.get("processors") else {}
         if name in ("install", "install_local"):
-            chosen = _options(r)
-            extra = {"review": r} if r.get("processors") else {}
+            chosen, extra = _options(r), reviewed
             if _s(r, "signer") not in ("", "apple") and chosen.increased_memory:
                 from . import enterprise
                 ent = enterprise.load(_s(r, "signer"))
@@ -782,10 +849,10 @@ def action(app, r, web):
             return started("Downloading the IPA", lambda a: a.fetch_ipa(url), renew=False)
         if name == "lc_install":
             key, index = _s(r, "key"), _int(r, "version")
-            return started("%s to LiveContainer" % _s(r, "name"), lambda a: a.lc_install(key, index, _s(r, "offer")))
+            return started("%s to LiveContainer" % _s(r, "name"), lambda a: a.lc_install(key, index, _s(r, "offer"), **reviewed))
         if name == "lc_install_local":
             path = _s(r, "path")
-            return started("%s to LiveContainer" % _s(r, "name"), lambda a: a.lc_install_local(path))
+            return started("%s to LiveContainer" % _s(r, "name"), lambda a: a.lc_install_local(path, **reviewed))
         if name == "app_options":
             bid, title = _s(r, "bundle_id"), _s(r, "name")
             icon = r.get("icon") if isinstance(r.get("icon"), str) else None

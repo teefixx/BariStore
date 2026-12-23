@@ -210,9 +210,10 @@ def clear_staging(session):
         log("install: staging folder not cleared: %s" % e)
 
 
-def install(session, ipa, progress):
+def install(session, ipa, progress, licence=None):
     """Uploads the IPA at `ipa` (read from the file a piece at a time) to
-    /PublicStaging and installs it as a developer package."""
+    /PublicStaging and installs it as a developer package; with `licence` as
+    the App Store's app it is (install.store_licence)."""
     clear_staging(session)
     remote = STAGING + "/baristore-%s.ipa" % uuid.uuid4().hex[:12]
     started = time.monotonic()
@@ -239,7 +240,8 @@ def install(session, ipa, progress):
     try:
         s = ServiceConn.open(session, INSTALL)
         try:
-            s.send({"Command": "Install", "ClientOptions": {"PackageType": "Developer"}, "PackagePath": remote})
+            s.send({"Command": "Install", "ClientOptions": {"PackageType": "Developer"} if licence is None else licence,
+                    "PackagePath": remote})
             progress("Installing", None)
             highest, phase = 0, ""
             last_status = ""
@@ -326,13 +328,13 @@ def installed_profiles(session):
     return [p for p in reply["Payload"] if isinstance(p, bytes)]
 
 
-def installed_apps(session):
-    """User apps: bundle id, names, version, signer."""
+def installed_apps(session, *more):
+    """User apps: bundle id, names, version, signer, and the keys of Info.plist `more` names."""
     s = ServiceConn.open(session, INSTALL)
     try:
         s.send({"Command": "Browse", "ClientOptions": {"ApplicationType": "User", "ReturnAttributes": [
             "CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName", "CFBundleShortVersionString",
-            "CFBundleVersion", "SignerIdentity", "ProfileValidated", "Path"]}})
+            "CFBundleVersion", "SignerIdentity", "ProfileValidated", "Path", *more]}})
         apps = []
         while True:
             reply = s.recv()

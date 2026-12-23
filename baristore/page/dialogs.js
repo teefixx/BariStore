@@ -312,13 +312,14 @@ function pairingHtml(task) {
   const code = S.pairing_code, step = task.step || "";
   const offerPip = pipKind() && !inPip() && (!pipWanted || pipSeen || Date.now() - pipSince > 4000);
   if (task.done) return hudHtml(task);
-  return `<div class="pairing"><h3>${t("Pair this device")}</h3>
-    <p class="muted" style="margin:6px 0 0">${t("At the bottom of that page, tap <b>Pair with BariStore</b> and enter your passcode.")}</p>
+  const here = task.action === "pair";       // else another iPhone or iPad, for a module (devices.py)
+  return `<div class="pairing"><h3>${here ? t("Pair this device") : t("Pair an iPhone or iPad")}</h3>
+    <p class="muted" style="margin:6px 0 0">${here ? "" : t("On the other device, open Settings › Privacy & Security › Developer Mode and leave it open.") + " "}${t("At the bottom of that page, tap <b>Pair with BariStore</b> and enter your passcode.")}</p>
     ${settingsDrawing()}
     <div class="codebox"><div class="eyebrow">${t("Pairing code")}</div>
       <div class="code">${code ? esc(code.slice(0, 3)) + " " + esc(code.slice(3)) : "— — —"}</div></div>
     <div class="wait" style="margin-top:12px"><span class="dot"></span><span>${esc(tr(step || "Working…"))}</span></div>
-    <p class="muted small" style="margin:12px 0 0">${t("Developer Mode off? Turn it on first: the device restarts. Then type <b>baristore</b> in {0} and tap Start pairing again.", APP)}</p>
+    ${here ? `<p class="muted small" style="margin:12px 0 0">${t("Developer Mode off? Turn it on first: the device restarts. Then type <b>baristore</b> in {0} and tap Start pairing again.", APP)}</p>` : ""}
     <div class="btns" style="padding:16px 0 0">${offerPip ? `<button class="btn" onclick="startPip(pipKind())">${t("Show Picture in Picture")}</button>` : ""}
       <button class="btn sec" onclick="cancelTask()">${t("Cancel")}</button></div></div>`;
 }

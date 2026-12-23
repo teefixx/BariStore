@@ -38,7 +38,7 @@ def page_keys(html):
     BariStore's answer has none too)
     (a sheet's title, message and button), and the counts of plural(n, "…")."""
     keys = set()
-    for m in re.finditer(r'(?:(?<![\w.$])t\(|toast\((?:r\.message \|\| )?|\b(?:title|message|ok): )"((?:\\.|[^"\\])*)"', html):
+    for m in re.finditer(r'(?:(?<![\w.$])t\(|toast\((?:r\.message \|\| )?|\b(?:title|message|ok): ?)"((?:\\.|[^"\\])*)"', html):
         keys.add(json.loads('"%s"' % m.group(1)))
     keys.discard("")
     counts = {"{0} " + m.group(1) for m in re.finditer(r'plural\([^,()]+,\s*"([^"]+)"', html)}
@@ -94,7 +94,7 @@ class Catalogs(unittest.TestCase):
             src = f.read()
         body = src[src.index("ENDS = ("):src.index("def ended")]
         titles = {t.replace("%s", "{0}") for t in re.findall(r'"([^"]+)"', body)}
-        self.assertEqual(len(titles), 60, titles)
+        self.assertEqual(len(titles), 63, titles)
         for code, catalog in self.catalogs.items():
             self.assertEqual(sorted(titles - set(catalog)), [], code)
 
@@ -234,7 +234,7 @@ class Catalogs(unittest.TestCase):
                     and s not in known and not any(p.match(s) for p in shaped)]
 
         found, left = 0, []
-        for name in ("app", "store", "update", "links", "enterprise"):
+        for name in ("app", "store", "update", "links", "enterprise", "devices"):
             with open(os.path.join(ROOT, "baristore", name + ".py"), encoding="utf-8") as f:
                 tree = ast.parse(f.read())
             texts = []

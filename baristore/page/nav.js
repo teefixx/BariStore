@@ -581,7 +581,8 @@ const KEPT = { app: ["key", "v", "offer"], category: ["cat", "filter"], search: 
   srcimport: ["text", "sent", "invalid", "already"], addipa: ["url"], local: ["ipa"], enterprises: [], enterprise: [], certificate: ["serial"],
   updates: [], appids: [], news: [], story: ["id", "src"], newssources: [],
   installed: ["id"], account: [], pairing: [], install: [], appearance: [], language: [], shortcuts: [], help: [], storage: [],
-  about: [], certs: [], anisette: [], proxy: [], log: [], home: [], lcapps: [], lcapp: ["id"], scripts: [], loopback: [], donate: [] };
+  about: [], certs: [], anisette: [], proxy: [], log: [], home: [], lcapps: [], lcapp: ["id"], scripts: [], loopback: [], donate: [],
+  modules: [], module: ["id"], modfolder: ["id"], moddevice: ["module", "id"] };
 function saveNav() {
   if (closed) return;
   const keep = (s) => s.filter((p) => p.kind in KEPT).map((p) => ({

@@ -1,0 +1,30 @@
+{
+  "apiVersion": 1,
+  "minBariStore": "1.6.6",
+  "id": "org.example.archive",
+  "name": "Archive",
+  "author": "Example",
+  "version": "1.0.0",
+  "ownAppsOnly": true,
+  "folder": true,
+  "featured": [
+    {
+      "bundleID": "org.example.puzzle",
+      "name": "Puzzle",
+      "category": "games",
+      "version": "1.0",
+      "ipa": "https://example.org/puzzle.ipa"
+    }
+  ],
+  "installOptions": [
+    {
+      "id": "asis",
+      "title": "Install as signed",
+      "default": true,
+      "required": true,
+      "changes": {
+        "keep_signature": true
+      }
+    }
+  ]
+}

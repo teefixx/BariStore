@@ -488,7 +488,7 @@ function toggleRow(id, label, note, on, disabled, icon = "") {
 }
 /** A row that opens a page. */
 function navRow(onclick, icon, label, value = "") {
-  return `<button class="li tap" onclick="${onclick}">${icon}<span class="grow t ell">${label}</span>${value !== "" ? `<span class="val ell">${value}</span>` : ""}${chev()}</button>`;
+  return `<button class="li tap" onclick="${onclick}">${icon}<span class="grow t">${label}</span>${value !== "" ? `<span class="val">${value}</span>` : ""}${chev()}</button>`;
 }
 /** A setting tapped and not saved yet: the state a poll brings meanwhile keeps it, so its switch does not slide
  *  back and forth. */

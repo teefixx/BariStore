@@ -1,0 +1,46 @@
+{
+  "apiVersion": 1,
+  "minBariStore": "1.6.6",
+  "id": "org.example.workshop",
+  "name": "Notes Workshop",
+  "author": "Example",
+  "version": "1.0.0",
+  "targets": [
+    "org.demo.notes"
+  ],
+  "assets": {
+    "welcome.txt": "81a61b0e4982c9a1f99a69535db88ce70ef7fae1f9944b045bd0c43fed1e37a1"
+  },
+  "runtime": {
+    "abi": "json-1",
+    "access": [
+      "ipa",
+      "documents"
+    ],
+    "outputs": [
+      "rename"
+    ],
+    "handles": [
+      "rename"
+    ]
+  },
+  "installOptions": [
+    {
+      "id": "workshop",
+      "title": "Add the notebook",
+      "changes": {}
+    }
+  ],
+  "appActions": [
+    {
+      "id": "open",
+      "title": "Open the notebook",
+      "open": "demonotes://notebook"
+    },
+    {
+      "id": "note",
+      "title": "Write a first note"
+    }
+  ],
+  "wasm": "AGFzbQEAAAABGQRgBH9/f38Bf2ACf38Bf2ACf38AYAF/AX8CIwIJYmFyaXN0b3JlBGNhbGwAAAliYXJpc3RvcmUEdGFrZQABAwMCAgMFBAEBAQEHEAIDcnVuAAMGbWVtb3J5AgAKdgITACAAIAFBAEEAEABBAEgEQAALC2AAQQotAABB4QBGBEBBgCBBM0GAJEEWEABBAEgEQAALQQBBgChBL/wKAABBLw8LQYAIQQ0QAkGADEE4EAJBgBBBwgAQAkGAFEExEAJBgBhBLxACQQBBgBxBJ/wKAABBJwsLvQMJAEGACAsNeyJvcCI6ImluZm8ifQBBgAwLOHsib3AiOiJzdGFnZSIsInRleHQiOiJBZGRpbmcgdGhlIG5vdGVib29rIiwicGVyY2VudCI6NDB9AEGAEAtCeyJvcCI6IndyaXRlIiwicGF0aCI6Ik5vdGVib29rL3dlbGNvbWUudHh0IiwiYXNzZXQiOiJ3ZWxjb21lLnR4dCJ9AEGAFAsxeyJvcCI6ImluZm8iLCJzZXQiOnsiVUlGaWxlU2hhcmluZ0VuYWJsZWQiOnRydWV9fQBBgBgLL3sib3AiOiJzdGFnZSIsInRleHQiOiJGaW5pc2hpbmciLCJwZXJjZW50IjoxMDB9AEGAHAsneyJjaGFuZ2VzIjp7InJlbmFtZSI6Ik5vdGVzIFdvcmtzaG9wIn19AEGAIAszeyJvcCI6ImRvY3VtZW50X3dyaXRlIiwicGF0aCI6Ik5vdGVib29rL2ZpcnN0LnR4dCJ9AEGAJAsWV3JpdHRlbiBieSB0aGUgbW9kdWxlLgBBgCgLL3sibWVzc2FnZSI6IkEgbm90ZSBpcyBpbiB0aGUgYXBwJ3MgZG9jdW1lbnRzLiJ9"
+}

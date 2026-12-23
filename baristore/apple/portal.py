@@ -166,8 +166,9 @@ class CertSummary:
 
 
 class Portal:
-    def __init__(self, gs, account):
+    def __init__(self, gs, account, tv=False):
         self.gs, self.account = gs, account
+        self.tv = tv            # for an Apple TV: its devices and profiles are tvOS's
 
     def _headers(self):
         try:
@@ -193,6 +194,8 @@ class Portal:
                      "requestId": str(uuid.uuid4()).upper(), "userLocale": ["en_US"]})
         if team:
             body["teamId"] = team
+        if self.tv and endpoint in ("listDevices", "addDevice", "downloadTeamProvisioningProfile"):
+            body.update({"DTDK_Platform": "tvos", "subPlatform": "tvOS"})
         waits = list(RETRY_WAITS) if endpoint in READS else []
         while True:
             try:

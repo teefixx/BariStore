@@ -366,22 +366,24 @@ function advancedHtml(app, p) {
        ${ext && !ext.hidden ? `<div class="card" style="margin-top:8px">${toggleRow("opt:reuse_extensions", t("Extensions too"),
          `${t("Extensions take free App IDs under the chosen one instead of new ones.")} ${esc(ext.note)}`, o.reuse_extensions && ext.ok, !ext.ok)}</div>` : ""}`;
   const shown = o.icon ? { name: app.name, icon_url: o.icon_url } : app;
+  const modules = installSelection(p), handled = moduleHandles(modules), ours = (k, row) => handled.has(k) ? "" : row;
+  if (asSigned(modules)) return `<div class="open">${foot(t("Keeps its own signature. No refresh needed."))}${processorRows(p)}</div>`;
   return `<div class="open">${lab(t("Options"))}<div class="card ics">
-      ${toggleRow("opt:remove_extensions", t("Remove extensions"), `${freeTeam() ? t("Uses fewer App IDs (a free Apple ID has 10).") + " " : ""}${t("Its widgets, share sheets and Apple Watch app stop working.")}`,
-        o.remove_extensions, false, sq("puzzle", COLOURS.purple))}
+      ${ours("remove_extensions", toggleRow("opt:remove_extensions", t("Remove extensions"), `${freeTeam() ? t("Uses fewer App IDs (a free Apple ID has 10).") + " " : ""}${t("Its widgets, share sheets and Apple Watch app stop working.")}`,
+        o.remove_extensions, false, sq("puzzle", COLOURS.purple)))}
       ${!S.setup.signed_in || info?.state === "ok" && !info.extensions ? "" : toggleRow("opt:main_profile", t("Use main profile"),
         t("Its extensions use the app's App ID and profile: one App ID for all. A few extensions may not work."),
         o.main_profile && !o.remove_extensions, o.remove_extensions, sq("idc", COLOURS.blue))}
-      ${navRow("renameApp()", sq("idc", COLOURS.indigo), t("Rename App"), esc(o.rename || app.name))}
+      ${ours("rename", navRow("renameApp()", sq("idc", COLOURS.indigo), t("Rename App"), esc(o.rename || app.name)))}
       ${toggleRow("opt:increased_memory",t("Increased Memory Limit"),t("More memory for emulators and LiveContainer, where the device supports it."),
         o.increased_memory, !S.setup.signed_in && !S.setup.enterprise.some(c=>c.memory && c.expires*1000>Date.now()) && !o.increased_memory, sq("cpu",COLOURS.orange))}
       ${!S.setup.enterprise.length ? "" : toggleRow("opt:keep_id", t("Keep original ID"),
         t("The original ID may be needed for notifications. The App Store copy cannot coexist."),
         o.keep_id, false, sq("bell", COLOURS.red))}
-      <div class="li">${iconHtml(shown, "i30")}<div class="grow"><div>${t("App icon")}</div>
+      ${ours("icon", `<div class="li">${iconHtml(shown, "i30")}<div class="grow"><div>${t("App icon")}</div>
         <div class="muted small">${o.icon ? t("Your picture") : t("The app's own")}</div></div>
         ${o.icon ? `<button class="get" onclick="const o = cur().opts; o.icon = ''; o.icon_url = ''; render()">${t("Reset")}</button>` : ""}
-        <button class="get" onclick="choosePageIcon()">${t("Choose")}</button></div></div>
+        <button class="get" onclick="choosePageIcon()">${t("Choose")}</button></div>`)}</div>
     ${processorRows(p)}${appIds}</div>`;
 }
 /** Advanced, closed: what it holds in one line. */
@@ -396,7 +398,7 @@ function advancedSummary(app, p) {
 }
 function advanced(app, p) {
   return `<div class="card adv"><button aria-expanded="${!!p.adv}" class="li tap" onclick="toggleSection(this,'adv')">${sq("sliders", "#5B6478")}
-      <div class="grow"><div class="b">${t("Advanced")}</div><div class="muted small ell">${esc(p.adv ? t("The defaults suit most apps.") : advancedSummary(app, p))}</div></div>
+      <div class="grow"><div class="b">${t("Advanced")}</div><div class="muted small${p.adv ? "" : " ell"}">${esc(p.adv ? t("The defaults suit most apps.") : advancedSummary(app, p))}</div></div>
       ${ic("down", "chev flip" + (p.adv ? " up" : ""))}</button>${p.adv ? advancedHtml(app, p) : ""}</div>`;
 }
 /** Advanced › App icon › Choose: the picture shows at once and goes with the install. */
@@ -473,17 +475,23 @@ function tooOld(minOs) {
 /** The head of an install page: a big icon; beside it the name, Install and, small under it, Install to
  *  LiveContainer with LiveContainer's icon (owner, 1.4.0-alpha.2: the two buttons were out of proportion). */
 function installHead(app, p, { title, sub, version, lc }) {
-  const label = installLabel(app, version, p.opts);
+  const label = installLabel(app, version, p.opts), tv = forTv(app, p);
   const lcApp = catalogApp("com.kdt.livecontainer");
-  const lcLink = hasLiveContainer(app), targets = moduleTargets(app);
+  const lcLink = hasLiveContainer(app), targets = [...moduleTargets(app), ...appDevices(app)];
+  if (tv) return `<div class="dhead ins solo" id="dhead">${iconHtml(app, "i140")}<div class="col"><h1 dir="auto">${esc(title)}</h1>
+      <div class="subrow"><span class="sub ell" dir="auto">${esc(sub)}</span></div>
+      <div class="acts"><button class="btn dl" onclick="installOnTv()">${ic("dl")}<span class="ell">${t("Install on Apple TV")}</span></button></div></div></div>`;
   return `<div class="dhead ins${lcLink || targets.length ? "" : " solo"}" id="dhead">${iconHtml(app, "i140")}<div class="col"><h1 dir="auto">${esc(title)}</h1>
       <div class="subrow"><span class="sub ell" dir="auto">${esc(sub)}</span></div>
       <div class="acts"><button class="btn dl" onclick="${p.kind === "app" ? "install()" : "installLocal()"}">${ic("dl")}<span class="ell">${label}</span></button>
         ${targets.length ? moduleInstallButton(targets, lcLink) : lcLink ? `<button class="lclink" onclick="${lc}">${lcApp ? iconHtml(lcApp, "i20") : ic("box")}<span class="ell">${t("Install to LiveContainer")}</span></button>` : ""}
       </div></div></div>`;
 }
+/** An app a module offers for Apple TV: it goes to one, never here. */
+const forTv = (app, p) => app.versions?.[p.v]?.platform === "tv";
 /** The bar's middle once the head is scrolled away: the icon and Install. */
 function installBar(app, p, version) {
+  if (forTv(app, p)) return navBar(iconHtml(app, "i30"), `<button class="get fill late" onclick="installOnTv()">${t("Install")}</button>`);
   return navBar(`${iconHtml(app, "i30")}`, `<button class="get fill late" onclick="${p.kind === "app" ? "install()" : "installLocal()"}">${installLabel(app, version, p.opts)}</button>`);
 }
 /** The screenshots shown on the page, and in the viewer in the same order. */
@@ -525,7 +533,7 @@ VIEWS.app = (p) => {
  *  allowed; null (and a word why) when the custom App ID is not one. */
 function installOpts(app, p) {
   const o = p.opts, c = idChoice(app, o);
-  if (c?.custom && !customId(o.custom_id)) {
+  if (c?.custom && !customId(o.custom_id) && !asSigned(installSelection(p))) {
     if (!p.adv) { p.adv = true; render(); }
     toast("Type a custom App ID such as com.example.app.", true);
     return null;
@@ -575,7 +583,12 @@ function signerRows(app) {
  *  goes through LiveContainer's Sources (the source is given to it first when it does not list it). */
 function installToLc() {
   const p = cur(), a = appOf(p.key);
-  if (a) act("lc_install", { key: a.key, version: p.v, offer: p.offer, name: a.name }).then((r) => { if (!r.ok) toast(r.message, true); });
+  if (!a) return;
+  const { offer, v: version } = p;
+  reviewShared(a, (more) => {
+    const args = { key: a.key, version, offer, name: a.name, ...more };
+    if (more.processors) actWithPip("lc", "lc_install", args); else actShown("lc_install", args);
+  });
 }
 
 // ---------------------------------------------------------------- add IPA
@@ -692,8 +705,10 @@ function installLocal() {
 /** BariStore hands the IPA to LiveContainer from its own address and waits until it has it all. */
 function installLocalToLc() {
   const ipa = cur().ipa;
-  taskIpa = { name: ipa.name, icon_url: ipa.icon_url, action: "lc_install_local" };
-  actWithPip("lc", "lc_install_local", { path: ipa.path, name: ipa.name });
+  reviewShared(ipa, (more) => {
+    taskIpa = { name: ipa.name, icon_url: ipa.icon_url, action: "lc_install_local" };
+    actWithPip("lc", "lc_install_local", { path: ipa.path, name: ipa.name, ...more });
+  });
 }
 
 // ---------------------------------------------------------------- news

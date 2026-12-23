@@ -2,6 +2,7 @@
 and addresses (from `ifconfig`, which a-Shell has, or sockets), the Wi-Fi
 IPv4 address the announcement's A record needs, and a VPN's tunnel."""
 
+import ipaddress
 import re
 import socket
 import subprocess
@@ -138,16 +139,27 @@ def discover():
     if lan:
         i, e = lan
         info["wifi"] = {"iface": i["name"], "addr": e["addr"],
+                        "mask": e["mask"] or "255.255.255.0",
                         "broadcast": e["broadcast"] or _broadcast(e["addr"], e["mask"] or "255.255.255.0")}
         info["v6"] = next((a.split("%")[0] for a in i["inet6"] if a.lower().startswith("fe80")), None)
     if not ifaces and route and not route.startswith("10.7."):
-        info["wifi"] = {"iface": "?", "addr": route, "broadcast": _broadcast(route, "255.255.255.0")}
+        info["wifi"] = {"iface": "?", "addr": route, "mask": "255.255.255.0", "broadcast": _broadcast(route, "255.255.255.0")}
     if info["wifi"]:
         try:
             info["wifi"]["ifindex"] = socket.if_nametoindex(info["wifi"]["iface"])
         except (OSError, ValueError, AttributeError):
             info["wifi"]["ifindex"] = 0
     return info
+
+
+def beside(wifi, addr):
+    """Whether `addr` is another device's on the network of `wifi` (discover's)."""
+    try:
+        net = ipaddress.ip_network("%s/%s" % (wifi["addr"], wifi["mask"]), strict=False)
+        a = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    return a in net and addr != wifi["addr"] and a not in (net.network_address, net.broadcast_address)
 
 
 def shown(addr):

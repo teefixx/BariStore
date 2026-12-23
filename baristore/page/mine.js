@@ -16,9 +16,9 @@ function refreshTimes() {
 }
 function mineRow(i) {
   const left = appLeft(i);
-  return `<button class="rowopen">${ringIcon(i, left)}<div class="grow"><div class="ell b" dir="auto">${esc(i.name)}</div><div class="ell muted small">${ver(i.version)}</div>
-    ${left ? `<div class="ell left ${left.cls}">${left.short}</div>` : ""}</div></button>
-    <button class="get" data-id="${esc(i.bundle_id)}" data-name="${esc(i.name)}" onclick="event.stopPropagation();refreshApp(this.dataset.id, this.dataset.name)">${t("Refresh")}</button>`;
+  return `<button class="rowopen">${ringIcon(i, left)}<div class="grow"><div class="b" dir="auto">${esc(i.name)}</div><div class="ell muted small">${ver(i.version)}</div>
+    ${left ? `<div class="left ${left.cls}">${left.short}</div>` : ""}</div></button>
+    ${i.options.keep_signature ? "" : `<button class="get" data-id="${esc(i.bundle_id)}" data-name="${esc(i.name)}" onclick="event.stopPropagation();refreshApp(this.dataset.id, this.dataset.name)">${t("Refresh")}</button>`}`;
 }
 function refreshApp(id, name) { haptic(); act("refresh", { bundle_id: id, name }).then((r) => { if (!r.ok) toast(r.message, true); }); }
 VIEWS.home_apps = (p) => {
@@ -210,10 +210,13 @@ function openMenu(row, detail = false) {
 function closeMenu() { menu = null; renderOverlay(); }
 function menuItems(i) {
   const lc = isLcKind(i.kind);
+  // Installed as it is signed: BariStore cannot sign, refresh or debug it.
+  const own = appButtons(i).map((b) => [b.key, b.name, "puzzle"]);
+  if (i.options.keep_signature) return [...own, ["details", t("Details"), "info"], "gap", ["delete", t("Delete app"), "trash"]];
   return [["jit", "JIT", "bolt"], ["refresh", t("Refresh"), "refresh"], ["icon", t("Change icon"), "image"],
     ...(lc ? [["cert", t("Give it the certificate"), "cert"]] : []),
     ...(PAIRING_KINDS.includes(i.kind) ? [["pairing", t("Give it the pairing file again"), "link"]] : []),
-    ["details", t("Details"), "info"], "gap", ["delete", t("Delete app"), "trash"]];
+    ...own, ["details", t("Details"), "info"], "gap", ["delete", t("Delete app"), "trash"]];
 }
 /** The row lifted where it was, its menu under it (above it near the bottom of the screen). */
 function menuHtml(m) {
@@ -242,6 +245,7 @@ function menuDo(what) {
   else if (what === "pairing") act("place_pairing", { bundle_id: id });
   else if (what === "details") push({ kind: "installed", id });
   else if (what === "delete") deleteApp(id, name);
+  else if (what.startsWith("mod:")) pressAppButton(id, what);
 }
 /** My Apps › an app: what its row and menu cannot hold. */
 VIEWS.installed = (p) => {
@@ -263,6 +267,13 @@ VIEWS.installed = (p) => {
   const refresh = `data-id="${esc(id)}" data-name="${esc(i.name)}" onclick="refreshApp(this.dataset.id, this.dataset.name)"`;
   // Its head as an app's page in Featured has it (owner, 1.4.3: its buttons were neither centred nor where the icon
   // ends): the icon in its ring beside its name, its time left, Refresh wide under them, JIT small.
+  if (i.options.keep_signature) return navBar(iconHtml(i, "i30"))
+    + `<div class="dhead ins solo" id="dhead">${ringIcon(i, left, "i120")}<div class="col"><h1 dir="auto">${esc(i.name)}</h1></div></div>
+      ${lab(t("About this app"))}<div class="card">${versionLine(i.version)}
+      ${i.expires ? line(t("Expires"), esc(dateText(i.expires, true))) : ""}${line(t("Signature"), t("Its own"))}${identifierRow([i.bundle_id])}</div>
+      ${foot(t("Keeps its own signature. No refresh needed."))}${appButtonRows(i)}
+      <div class="card" style="margin-top:22px"><button class="li tap danger" data-id="${esc(id)}" data-name="${esc(i.name)}" onclick="deleteApp(this.dataset.id, this.dataset.name)">
+        <span class="grow t center">${t("Delete app")}</span></button></div>`;
   return navBar(`${iconHtml(i, "i30")}`, `<button class="get fill late" ${refresh}>${t("Refresh")}</button>
       <button class="circ" aria-label="${t("Options")}" data-id="${esc(id)}" onclick="openMenu(this,true)">•••</button>`)
     + `<div class="dhead ins" id="dhead">${ringIcon(i, left, "i120")}<div class="col"><h1 dir="auto">${esc(i.name)}</h1>
@@ -280,6 +291,7 @@ VIEWS.installed = (p) => {
       ${line(t("Installed from"), i.source_url ? t("Store") : t("Added IPA"))}
       ${S.setup.enterprise.length ? line(t("Signed by"), i.signer ? esc(S.setup.enterprise.find((c) => c.serial === i.signer)?.team_name || "") : t("Apple ID")) : ""}
       ${identifierRow(ids.length ? ids : [i.bundle_id])}</div>
+    ${appButtonRows(i)}
     ${lab("JIT")}<div class="card">${jitScriptRow(i.bundle_id, t(JIT_NAMES[i.jit_auto] || "Attach only"))}</div>
     <div class="card ics">
       ${memoryButton ? action("turnOnMemory(this.dataset.id)", "cpu", COLOURS.orange, t("Turn on Increased Memory Limit")) : ""}

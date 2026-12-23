@@ -303,31 +303,44 @@ def advertised_ports(wait=1.0):
     it) to this device's own Wi-Fi address, the way the pairing announcement
     reaches mDNSResponder (docs/pairing.md § 4). [] when nothing answers."""
     wifi = netinfo.discover()["wifi"]
-    if not wifi:
-        return []
+    return [port for _, port, _ in advertised(SERVICE, [wifi["addr"]], wait)] if wifi else []
+
+
+def advertised(service, asked_of, wait, every=False):
+    """[(address, port, name)] of the devices that offer `service`, as the mDNSResponders at the addresses `asked_of`
+    say, each asked by itself (a-Shell may not send to the multicast address). `every`: all that answer in `wait`
+    seconds; else the first answer ends it."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    ports, instances = [], set()
+    found, names, instances = {}, {}, {}
     try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         s.bind(("0.0.0.0", 0))
 
-        def ask(name, kind):
-            s.sendto(mdns.question(name, kind), (wifi["addr"], mdns.PORT))
+        def ask(name, kind, to):
+            for address in to:
+                try:
+                    s.sendto(mdns.question(name, kind), (address, mdns.PORT))
+                except OSError as e:
+                    if len(to) == 1:
+                        raise
+                    log("device: mDNS question to %s: %s" % (netinfo.shown(address), e.strerror or e))
 
-        ask(SERVICE, mdns.PTR)
+        ask(service, mdns.PTR, asked_of)
         end, asked = time.monotonic() + wait, False
         while True:
             left = end - time.monotonic()
             if left <= 0:
-                if asked or not instances:
+                lost = {i: a for i, a in instances.items() if i not in found}
+                if asked or not lost:
                     break
                 # PTR answers without their SRV: ask for each instance's.
-                for i in instances:
-                    ask(i, mdns.SRV)
+                for i, address in lost.items():
+                    ask(i, mdns.SRV, [address])
                 end, asked = time.monotonic() + wait, True
                 continue
             s.settimeout(left)
             try:
-                packet = s.recv(9000)
+                packet, (address, _) = s.recvfrom(9000)
             except socket.timeout:
                 continue
             try:
@@ -336,19 +349,21 @@ def advertised_ports(wait=1.0):
                 continue
             for _, owner, kind, _, _, rdata, target in records:
                 owner = owner.lower()
-                if kind == mdns.PTR and owner == SERVICE and target:
-                    instances.add(target.lower())
-                elif kind == mdns.SRV and owner.endswith("." + SERVICE) and len(rdata) >= 6:
+                if kind == mdns.PTR and owner == service and target:
+                    instances.setdefault(target.lower(), address)
+                elif kind == mdns.SRV and owner.endswith("." + service) and len(rdata) >= 6:
                     port = struct.unpack(">H", rdata[4:6])[0]
-                    if port and port not in ports:
-                        ports.append(port)
-            if ports:
+                    if port:
+                        found.setdefault(owner, (address, port))
+                elif kind == mdns.TXT and owner.endswith("." + service):
+                    names.setdefault(owner, mdns.txt(rdata).get("name", ""))
+            if found and not every:
                 break
     except OSError as e:
         log("device: mDNS question: %s" % e)
     finally:
         s.close()
-    return ports
+    return [(address, port, names.get(i) or i[:-len(service) - 1]) for i, (address, port) in found.items()]
 
 
 class _Search:
@@ -544,16 +559,17 @@ class Tunnel:
     it. `where`: the RemotePairing service's (host, port), as `endpoint`
     found it."""
 
-    def __init__(self, record, where):
+    def __init__(self, record, where, identified=False):
         host, pairing_port = where
         try:
-            self.control = rppairing.Control.open(host, pairing_port, record)
+            self.control = rppairing.Control.open(host, pairing_port, record, identified)
         except rppairing.NotPaired:
             raise NotPaired()
         except rppairing.Refused as e:
             # It answered a moment ago (endpoint): the next time it is looked for again.
             log("device: %s" % e)
-            _forget_port()
+            if host == LOOPBACK:
+                _forget_port()
             raise OpenError(MOVED)
         except rppairing.VerifyError as e:
             if "loopback VPN" in str(e):
@@ -670,8 +686,8 @@ class Tunnel:
 
 
 class Session:
-    def __init__(self, record, where):
-        self.tunnel = Tunnel(record, where)
+    def __init__(self, record, where, identified=False):
+        self.tunnel = Tunnel(record, where, identified)
         try:
             rsd = self.tunnel.stack.connect(self.tunnel.rsd_port)
             try:

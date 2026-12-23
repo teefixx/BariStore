@@ -1,0 +1,22 @@
+{
+  "apiVersion": 1,
+  "minBariStore": "1.6.6",
+  "id": "org.example.sideload",
+  "name": "Sideload to other devices",
+  "author": "Example",
+  "version": "1.0.0",
+  "devices": [
+    "tv",
+    "mobile"
+  ],
+  "runtime": {
+    "abi": "json-1",
+    "access": [
+      "devices"
+    ]
+  },
+  "commands": {
+    "refresh": "run"
+  },
+  "wasm": "AGFzbQEAAAABFANgBH9/f38Bf2ACf38Bf2ABfwF/AiMCCWJhcmlzdG9yZQRjYWxsAAAJYmFyaXN0b3JlBHRha2UAAQMDAgICBQQBAQEQBxACA3J1bgADBm1lbW9yeQIACsQBAi0BAX8DQCAAIAFqLQAAQfgKIAFqLQAARwRAQQAPCyABQQFqIgFBB0kNAAtBAQuTAQEDf0GACEEQQQBBABAAIgJBAEggAkHg1ANKagRAAAtBgCAgAhABGkGAICEBIAJBgCBqIQICQANAIAEgAk8NASABEAIEQEHtCCABQQdqQRD8CgAAQcwIQTNBAEEAEAAaIANBAWohAwsgAUEBaiEBDAALCyADBH9BAEGwCUEw/AoAAEEwBUEAQZQKQSL8CgAAQSILCwu7AQUAQYAICxB7Im9wIjoiZGV2aWNlcyJ9AEHMCAszeyJvcCI6ImRldmljZV9yZWZyZXNoIiwiZGV2aWNlIjoiLi4uLi4uLi4uLi4uLi4uLiJ9AEGwCQsweyJtZXNzYWdlIjoiRXZlcnkgZGV2aWNlIHdhcyBhc2tlZCB0byByZWZyZXNoLiJ9AEGUCgsieyJtZXNzYWdlIjoiUGFpciBhIGRldmljZSBmaXJzdC4ifQBB+AoLByJpZCI6ICI="
+}

@@ -16,8 +16,7 @@ setup's **Switching from another version?** takes here (`switch.py`).
 ## Rules
 
 - This file is the instructions of both agents the owner works with, Claude Code and Codex, one or the other
-  (owner, 2026-12-13): what an agent must know of the project is written here. Codex reads only the first 32 KiB
-  unless told more: keep this file under that, Rules and Layout first. Work locally, one agent on a branch at a
+  (owner, 2026-12-13): what an agent must know of the project is written here. Work locally, one agent on a branch at a
   time: always pull before, push after, and look at what changed meanwhile (owner, 2026-12-23). The owner writes
   Turkish; code, comments and commits are English.
 - Every test passes on Linux, with a-Shell's `cryptography` 3.4.8 too:
@@ -53,27 +52,29 @@ setup's **Switching from another version?** takes here (`switch.py`).
   (the link test page). Its install line:
   `curl -fsSL https://raw.githubusercontent.com/barismd/BariStore/test/docs/install.sh | sh`. Push to
   main only when the owner says so; ask first (a push there publishes a release when `VERSION` is new).
-- GitHub issues and pull requests are the owner's: write there only when asked, in the owner's name, in English, never inviting to an alpha.
+- GitHub issues and pull requests are the owner's: write there only when asked, in the owner's name, in English, never
+  inviting to an alpha.
 
 ## Layout
 
-`baristore/` the package: `command.py` (the `baristore` command, copied to `~/Documents/bin`), `launcher.py`
-(runs it again into a new build), `main.py` (the commands, the window, `baristore open` for links), `app.py` (the
-store's state and its tasks), `web.py` (the page's server, its watch, shares), `page/` (the page: `index.html`,
-`base.css`, `screens.css` and classic scripts sharing one scope, loaded in order: `core.js`, `nav.js`,
-`dialogs.js`, `setup.js`, `store.js`, `sources.js`, `mine.js`, `options.js`, `links.js`, `boot.js`; no build
-step), `bridge.py` (a-Shell's web view and windows, from inside its process), `links.py` (the `ashell://` links), `home.py` (Home Screen profiles),
-`ashell.py` (a-Shell's commands), `held.py` (iOS stopping a-Shell), `awake.py` (silent audio while JIT is
+`baristore/` the package: `command.py` (the `baristore` command, copied to `~/Documents/bin`), `launcher.py` (runs it
+again into a new build), `main.py` (the commands, the window, `baristore open` for links), `app.py` (the store's state
+and its tasks), `web.py` (the page's server, its watch, shares), `page/` (the page: `index.html`, `base.css`,
+`screens.css` and classic scripts sharing one scope, loaded in order: `core.js`, `nav.js`, `dialogs.js`, `setup.js`,
+`store.js`, `sources.js`, `mine.js`, `options.js`, `links.js`, `modules.js`, `boot.js`; no build step), `bridge.py`
+(a-Shell's web view and windows, from inside its process), `links.py` (the `ashell://` links), `home.py` (Home Screen
+profiles), `ashell.py` (a-Shell's commands), `held.py` (iOS stopping a-Shell), `awake.py` (silent audio while JIT is
 served), `update.py`, `store.py` (sources, catalog, downloads), `install.py` (signing plans, the installed apps),
-`enterprise.py` (certificates), `icons.py`, `png.py` (PNGs without Pillow), `lcapps.py` (LiveContainer's apps),
-`doctor.py` (the report), `texts.py` (answers in the page's language), `switch.py`, `state.py`, `log.py`,
-`http.py`, `der.py`, `crypto.py`, `srp.py`; `apple/` (anisette, GrandSlam, developer portal); `sign/` (code
-signature, bundles, zip, PKCS#12); `device/` (RemotePairing, TLS-PSK, TCP, RemoteXPC, session, services, JIT,
-imported JIT scripts); `pairing/` (the pairable host, its ways, the Pair flow, `netinfo.py`); `lang/` (the page's
-languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tests/peers/` (the Rust peers).
-`docs/`: the website (`index.html`, `links.html` the link maker, `lang/`, `strait.svg`, `screens/`, `readme/`,
-`logo.png`, `icon.png`), `install.sh`, `loopback.yaml` (Clash Mi's profile), the guides, and on test only `dev/`.
-`.github/workflows/`: `release.yml`, `altsource.yml` (BariStore's source every hour), `test.yml` (test only).
+`enterprise.py` (certificates), `modules.py`, `package.py`, `programs.py`, `devices.py`, `buttons.py` (§ Modules), `icons.py`,
+`png.py` (PNGs without Pillow), `lcapps.py` (LiveContainer's apps), `doctor.py` (the report), `texts.py` (answers in
+the page's language), `switch.py`, `state.py`, `log.py`, `http.py`, `der.py`, `crypto.py`, `srp.py`; `apple/`
+(anisette, GrandSlam, developer portal); `sign/` (code signature, bundles, zip, PKCS#12); `device/` (RemotePairing,
+TLS-PSK, TCP, RemoteXPC, session, services, JIT, imported JIT scripts); `pairing/` (the pairable host, its ways, the
+Pair flow, `netinfo.py`); `lang/` (the page's languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/`
+(Linux), `tests/peers/` (the Rust peers). `docs/`: the website (`index.html`, `links.html` the link maker, `lang/`,
+`strait.svg`, `screens/`, `readme/`, `logo.png`, `icon.png`), `install.sh`, `loopback.yaml` (Clash Mi's profile), the
+guides, and on test only `dev/`. `.github/workflows/`: `release.yml`, `altsource.yml` (BariStore's source every hour),
+`test.yml` (test only).
 
 ## Decisions (owner)
 
@@ -88,11 +89,10 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   `docs/install.sh`): the code in `~/Documents/.baristore/app`, the command in `~/Documents/bin/baristore`; no
   `cd`, `exit` or `python3 -c` in the script (§ a-Shell). It installs only where `TERM_PROGRAM` is `a-Shell`,
   else it says where BariStore went. It does not start the store: it says to type `baristore`.
-- **No audio** but for JIT: pairing and Install to LiveContainer of an added IPA run behind another app with a
-  Picture in Picture (a canvas played as a muted video, asked for inside the tap; the page plays it again when
-  WebKit pauses it); serving JIT on a TXM device keeps a-Shell running with silent audio named "BariStore JIT",
-  only while an app is served (`awake.py`), and, since 1.6.4, a pairing iOS suspended until it ends (issue 95: the
-  Picture in Picture had been paused; the owner may take it out). Every other task needs a-Shell in front; a stop is noticed and said
+- **No audio** but for JIT: pairing and Install to LiveContainer of an added IPA run behind another app with a Picture
+  in Picture (a canvas played as a muted video, asked for inside the tap); serving JIT on a TXM device keeps a-Shell
+  running with silent audio named "BariStore JIT", only while an app is served (`awake.py`), and, since 1.6.4, a
+  pairing iOS suspended until it ends (issue 95). Every other task needs a-Shell in front; a stop is noticed and said
   (`held.py`).
 - **The switch file** (`switch.py`): JSON `{"baristore_switch": 1, "kdf": "pbkdf2-sha256", "iterations": 600000,
   "salt", "nonce", "data"}`, `data` AES-256-GCM (AAD `BariStore switch 1`) under PBKDF2-HMAC-SHA256 of the user's
@@ -119,24 +119,25 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 - **Drawn as iOS draws its apps** (1.4.0, "iOS Klasik"): grouped lists on grey, large titles, a floating tab bar
   (Featured, My Apps, Options with BariStore's logo; on a tab's home only; 900 px and wider a sidebar), pages that
   slide in (nothing drawn again while one slides), alerts centred above the keyboard (one taller scrolls, never cut),
-  the task as a square with the app's icon in a ring (its title says how it ended, `app.ENDS`).
-  BariStore's navy (#15337F), round cards with a hairline and **no blur and no blurred shadow anywhere** (WebKit
-  paints them again at every frame: 1.3.6's stutter). Dark mode as the system's, a black option (OLED), on by default (1.5.1). Glyphs centred in their 24-unit box. While a field has the keyboard the tab bar is hidden (`typing`, told from the
-  focused field at every change and redraw, E1).
+  the task as a square with the app's icon in a ring (its title says how it ended, `app.ENDS`). BariStore's navy
+  (#15337F), round cards with a hairline and **no blur and no blurred shadow anywhere** (WebKit paints them again at
+  every frame: 1.3.6's stutter). Dark mode as the system's, a black option (OLED), on by default (1.5.1). Glyphs
+  centred in their 24-unit box. While a field has the keyboard the tab bar is hidden (`typing`, told from the focused
+  field at every change and redraw, E1).
 - **Changed only where it differs** (`morph`): a redraw keeps nodes, pictures, scroll, focus and typed text, and a
   switch moves with its transition. Long lists show 30 rows, 30 more as scrolled (`batched`); pictures load as
   they come near; one that failed is not asked again for two minutes; a host that answered 429 waits.
 - **Every press is felt** (`.press`, a sink and a bounce; switches spring; alerts pop over a dim). Reduce Motion
   makes it instant.
-- **BariStore's own view** (1.5.1; smooth on the owner's iPhone, untested on iPad): a-Shell lays its
-  browser out itself on an iPhone (a height at each keyboard note, never at a turn): the page jumped with the
-  keyboard and kept its size after a turn. So the page is always in a web view of BariStore's, in a view controller
-  presented full screen over a-Shell's root (`bridge.present`, public API, iPhone and iPad, no setting), pinned
-  above the `keyboardLayoutGuide`; a-Shell's browsers that show the page are blanked. The page keeps out of the safe-area sides. a-Shell's browser (bar hidden, as 1.5.0) only where that cannot be (no runtime, a failed step).
-  Presented at every start, an update too; closed with the terminal at every end, handed to the next build at an
-  update. The tab bar is at `max(12px, inset - 20px)` (14 pt on a phone): low, not where a home swipe starts (no
-  scroll edge behind it: alpha.7's showed nothing on the device). A field near a page's
-  bottom (`#customid`) gets its scroll and room before the keyboard comes (`nav.js`): WebKit pans the document else.
+- **BariStore's own view** (1.5.1; untested on iPad): a-Shell lays its browser out itself on an iPhone (a height at
+  each keyboard note, never at a turn): the page jumped with the keyboard and kept its size after a turn. So the page
+  is always in a web view of BariStore's, in a view controller presented full screen over a-Shell's root
+  (`bridge.present`, public API, iPhone and iPad, no setting), pinned above the `keyboardLayoutGuide`; a-Shell's
+  browsers that show the page are blanked. The page keeps out of the safe-area sides. a-Shell's browser (bar hidden, as
+  1.5.0) only where that cannot be (no runtime, a failed step). Presented at every start, an update too; closed with
+  the terminal at every end, handed to the next build at an update. The tab bar is at `max(12px, inset - 20px)`: low,
+  not where a home swipe starts. A field near a page's bottom (`#customid`) gets its scroll and room before the
+  keyboard comes (`nav.js`): WebKit pans the document else.
 - **Options**: no two rows the same colour (M18); Sources yellow, above Pairing; Loopback VPN under Install
   options. Featured's top: Search, News, Add IPA (no Sources button: S12, Sources is in Options).
 - **Each page is a layer** (`.pg`) that scrolls in its own box, so the page under the one shown is drawn and a
@@ -145,22 +146,20 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
 
 ### Swipes, the exit screen and the one protection (1.5.0)
 
-- **The bridge** (`bridge.py`, S1): Python runs inside a-Shell's process, so it reaches the WKWebView that shows
-  the page through the Objective-C runtime (ctypes, UIKit and WebKit on the main thread, each call timed). iOS
-  keeps libobjc in the shared cache: it is opened, never looked for as a file (alpha.1 looked, so the bridge never
-  started on the device). In its fallback it hides a-Shell's navigator bar (S6; asked again when the size changes), clears
-  a-Shell's history entries before the page's as the page comes (WKBackForwardList's `_clear`, which keeps the
-  current entry), turns WebKit's swipes off as it takes each web view (the edges are the page's), shows a-Shell's
-  terminal on Quit (`hideWebView`), takes links on an iPhone (S28), and puts it all back when BariStore quits
-  (a-Shell's link handler first). A step that fails undoes what was done; the page then goes on without it.
-  Its own view is the exception that must outlive a build and never outlive BariStore (`stop`, `hand_over`).
-- **The history** (owner after alpha.1): two entries of the page's, the exit screen's and the store's over it,
-  nothing more (pages are no entries: a picture of a page long gone, or none, is white). With the bridge's
+- **The bridge** (`bridge.py`, S1): Python runs inside a-Shell's process, so it reaches the WKWebView that shows the
+  page through the Objective-C runtime (ctypes, UIKit and WebKit on the main thread, each call timed). iOS keeps
+  libobjc in the shared cache: it is opened, never looked for as a file. In its fallback it hides a-Shell's navigator
+  bar (S6), clears a-Shell's history entries before the page's as the page comes (WKBackForwardList's `_clear`, which
+  keeps the current entry), turns WebKit's swipes off as it takes each web view (the edges are the page's), shows
+  a-Shell's terminal on Quit (`hideWebView`), takes links on an iPhone (S28), and puts it all back when BariStore quits
+  (a-Shell's link handler first). A step that fails undoes what was done; the page then goes on without it. Its own
+  view is the exception that must outlive a build and never outlive BariStore (`stop`, `hand_over`).
+- **The history** (owner): two entries of the page's, the exit screen's and the
+  store's over it, nothing more (pages are no entries). With the bridge's
   `_clear` the exit screen's is the first entry, whose left edge a-Shell takes to its terminal, and `makeEntries`
   draws nothing (the page's own swipe at a tab's home slides the store away, then goes back to it
-  quietly: `exitByEdge`). Without it WebKit's swipe is on and shows its stored picture of the entry swiped to,
-  the exit screen's taken as the page comes anew (`makeEntries`: it whole on the screen as the store's entry is
-  pushed over it); at a tab's home it brings the exit screen, on a page it closes it, the store's entry again.
+  quietly: `exitByEdge`). Without it WebKit's swipe is on, with its stored
+  picture of the exit screen, taken as the page comes anew.
 - **Every swipe toward the back goes back one page** (S5) on a page over a tab's home, from anywhere, the screen's
   edges too (WebKit's are off), however the page was opened (a tap, a link, a Shortcut): the page's own
   code (`nav.js`). It is told sideways once the finger moved 16 px, twice as far sideways as up or down; let go,
@@ -169,24 +168,22 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   nothing. What moves sideways itself keeps its swipe (a source's row, the tab
   bar, sliders, a row that scrolls sideways unless it is at its start); a source's handle drags only up or down.
   The finger moves a page frame by frame; the rest of the way, and a tap's push or back, is a Web Animation of
-  its transform (drawn apart from the page's own work: smooth while the page draws), caught by a touch where it
+  its transform , caught by a touch where it
   is. Nothing moves while an alert, a menu, a question, a task's square, pairing or the screenshots are open (S10).
-- **The exit screen** (S2-S4, owners after alpha.1 and alpha.2): "Are you sure you want to quit BariStore?" with
-  two half-circles at the screen's edges, red Quit at the left (an arrow pointing in), green Go back at the right,
-  the screen's left and right in every language, as a-Shell's swipe; the one a swipe goes toward grows with it.
-  A swipe to the right (from the left edge: a-Shell's own pan), or a tap on Quit: BariStore quits whole (S3) and
-  a-Shell's terminal comes back; hidden by a-Shell's own swipe, it quits too (`Web.quit_if_left`, told by the
-  bridge, the web view out of its window, and by a request made while shown: the hidden page keeps polling, which
-  kept alpha.2's command running; not for a reload or a-Shell going away). A swipe to the left from anywhere, the
-  right edge too (the page's own: WebKit's forward swipe did nothing on the device), or Go back: the store. A
-  task that runs is said ("The task will be cancelled.") and cancelled. Options › Quit BariStore goes to the same
-  entry. Without the bridge it says how to go back to the terminal.
+- **The exit screen** (S2-S4, owners after alpha.1 and alpha.2): "Are you sure you want to quit BariStore?" red Quit at
+  the left edge, green Go back at the right, in every language as a-Shell's swipe; the one a swipe goes toward grows. A
+  swipe to the right (from the left edge: a-Shell's own pan), or a tap on Quit: BariStore quits whole (S3) and
+  a-Shell's terminal comes back; hidden by a-Shell's own swipe, it quits too (`Web.quit_if_left`; not for a reload or
+  a-Shell going away). A swipe to the left from anywhere, the right edge too (the page's own: WebKit's forward swipe
+  did nothing on the device), or Go back: the store. A task that runs is said ("The task will be cancelled.") and
+  cancelled. Options › Quit BariStore goes to the same entry. Without the bridge it says how to go back to the
+  terminal.
 - **The one protection** (E17: every earlier white-page fix was taken out): a-Shell reloads the page each time it
   comes in front (`reloadFromOrigin`) and has no handler for a web process iOS ended. The page paints its
   background first (`index.html`), then draws at once what it kept for the session (`sessionStorage`: the tab,
   its pages and their scroll, the exit screen, BariStore's last state and catalog; `KEPT` names what a page
-  keeps, E12) before it asks anything; what is kept belongs to its run (`boot`): a new run of BariStore at the
-  same address drops it and opens at Featured, never at the exit screen of the run before (alpha.2). `Web.watch`
+  keeps, E12) before it asks anything; what is kept belongs to its run (`boot`): a new
+  run at the same address opens at Featured. `Web.watch`
   makes the listener again at once after a stop (M9) and loads a page again that asks nothing within 1.5 s (M16).
 
 ### Tasks
@@ -203,19 +200,18 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   line (S31): "3 apps refreshed, valid for 6 days. Not refreshed: X (why)." (`app.Report`, `texts.clauses`);
   a certificate's apps need no refresh and are counted apart (owner). A refresh that stops logs the step it
   stopped at.
-- **Off Wi-Fi** (S27; device-proven in Airplane Mode): a task the
-  page started asks once (`App.mobile_data`): "No Wi-Fi. Join Wi-Fi, or continue on mobile data." with Continue
-  on mobile data, Try again (Wi-Fi looked for again) and Cancel; the answer holds for follow-ups for 10 minutes.
-  Then Apple and downloads go on mobile data, several apps are signed first (`Ready`), the device's step asks for the
-  loopback VPN if it is off, then "Turn on Airplane Mode." (`App.airplane`), a step that needs the internet in Airplane Mode for "Turn off
-  Airplane Mode." (`App.online`), and the answer says Airplane Mode can go off. Each wait (`App.wait_for`) pulses
-  and has Check (the interfaces are not believed then), and waits for the loopback VPN, which reconnects after
-  Airplane Mode changes. JIT asks the same question; in Airplane Mode it asks nothing (owner: as 1.4.4, which was
-  faster and simpler). The disk image's ticket from Apple is kept with its nonce, device and image and used again
-  while they match (`jit.kept_ticket`); only without one, off Wi-Fi, Airplane Mode goes off for Apple and on again
-  (untested on device whether the nonce stays across restarts). LiveContainer's certificate is the one the run
-  got from Apple (no Apple right after an install). Shortcuts, the page's own checks and pairing ask for Wi-Fi
-  (`session.NO_WIFI`; pairing cannot work without it, docs/pairing.md § 4).
+- **Off Wi-Fi** (S27; device-proven in Airplane Mode): a task the page started asks once (`App.mobile_data`): "No
+  Wi-Fi. Join Wi-Fi, or continue on mobile data." with Continue on mobile data, Try again (Wi-Fi looked for again) and
+  Cancel; the answer holds for follow-ups for 10 minutes. Then Apple and downloads go on mobile data, several apps are
+  signed first (`Ready`), the device's step asks for the loopback VPN if it is off, then "Turn on Airplane Mode."
+  (`App.airplane`), a step that needs the internet in Airplane Mode for "Turn off Airplane Mode." (`App.online`), and
+  the answer says Airplane Mode can go off. Each wait (`App.wait_for`) pulses and has Check (the interfaces are not
+  believed then), and waits for the loopback VPN, which reconnects after Airplane Mode changes. JIT asks the same
+  question; in Airplane Mode it asks nothing. The disk image's ticket from Apple is kept and used again while its
+  nonce, device and image match (`jit.kept_ticket`); only without one, off Wi-Fi, Airplane Mode goes off for Apple and
+  on again. LiveContainer's certificate is the one the run got from Apple (no Apple right after an install). Shortcuts,
+  the page's own checks and pairing ask for Wi-Fi (`session.NO_WIFI`; pairing cannot work without it, docs/pairing.md §
+  4).
 - **No internet at all** (issue 60, S26): when every source's address cannot be found, Sources and Featured say
   once "a-Shell cannot reach the internet. Check Wi-Fi and the VPN." (`store.offline`), and the log gets the
   interfaces, tunnels and a DNS check (`netinfo.summary`, `doctor.dns`).
@@ -237,17 +233,16 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   news on or off.
 - **Updates**: only a newer version is an update (S16, `store.newer`); the first row is BariStore itself when a
   newer build is out, as the apps show theirs (E21).
-- **Links** (`links.py`, `links.js`): the form is the website's link maker's (`docs/links.html`, Codex's, kept as
-  it is): `{ashell|ashellmini|ashellplus}://baristore%20open%20<kind>%20<parts>` or `<kind>.<base64url>`,
-  kinds `source`, `app`, `sourceapp`, `ipa`, `certificate`; https:// only. Nothing is added or installed without
-  a question that names it; a link waits for the catalog before it asks (E5); apps that share the link's
-  identifier, or sources that list it, are not guessed between: the question names each with its source (owner,
-  LiveContainer + SideStore, Nuvio Enhanced); errors show on the page, never in the terminal (E7). On an iPhone a link's command
-  waits behind BariStore's, so the bridge replaces a-Shell's `scene:openURLContexts:` while BariStore runs: it takes
-  a set of BariStore's links, or `baristore` alone (its Home Screen icon: the store is in front), to the store at
-  once (no command queued) and hands anything else to a-Shell's own
-  (S28). On an iPad a link opens a new window: the store brings its window in
-  front and closes the new one when it can, else shows the link in the new one (S29).
+- **Links** (`links.py`, `links.js`): the form is the website's link maker's (`docs/links.html`, Codex's, kept as it
+  is): `{ashell|ashellmini|ashellplus}://baristore%20open%20<kind>%20<parts>` or `<kind>.<base64url>`, kinds `source`,
+  `app`, `sourceapp`, `ipa`, `certificate`; https:// only. Nothing is added or installed without a question that names
+  it; a link waits for the catalog before it asks (E5); apps that share the link's identifier, or sources that list it,
+  are not guessed between: the question names each with its source (owner, LiveContainer + SideStore, Nuvio Enhanced);
+  errors show on the page, never in the terminal (E7). On an iPhone a link's command waits behind BariStore's, so the
+  bridge replaces a-Shell's `scene:openURLContexts:` while BariStore runs: it takes a set of BariStore's links, or
+  `baristore` alone (its Home Screen icon: the store is in front), to the store at once (no command queued) and hands
+  anything else to a-Shell's own (S28). On an iPad a link opens a new window: the store brings its window in front and
+  closes the new one when it can, else shows the link in the new one (S29).
 - **Add IPA** from Files or from a link (downloaded first, then shown).
 - **Certificates** (.p12 + .mobileprovision; named "certificates", not "enterprise"): beside an Apple ID or
   instead, several; Install asks which signs. Checked before any password (E10), from a link too. Each profile
@@ -265,9 +260,9 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   script (universal, legacy, Geode, maciOS, or a .js imported in Options › JIT scripts, run in JavaScriptCore
   through ctypes) until it lets go. `baristore openjit APP` and `baristore openjit lc APP` for Shortcuts.
 - **Help**: a report opens a GitHub issue to check and submit, with the log. The log as shown or sent (Log page,
-  `baristore log`, report) has no password, token or key; Apple ID, names, team, device's name and UDID,
-  certificates, emails, URL queries and home paths are taken out (`doctor.public`). Send logs is on at first; a report then says "Logs are being sent"
-  with Continue or Cancel; off, it says the logs are off and offers to turn them on (S32).
+  `baristore log`, report) has no password, token or key; Apple ID, names, team, device's name and UDID, certificates,
+  emails, URL queries and home paths are taken out (`doctor.public`). Send logs is on at first; a report then says
+  "Logs are being sent" with Continue or Cancel; off, it says the logs are off and offers to turn them on (S32).
 
 ### The loopback VPN and the Shortcuts
 
@@ -275,16 +270,16 @@ languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/` (Linux), `tes
   with `docs/loopback.yaml` (mihomo's `tun.loopback-address: [10.7.0.1]`, TCP only, `proxies: []` as Clash Mi
   checks the text for that word, `MATCH,DIRECT`), added with `clashmi://install-config?url=…&name=BariStore`;
   **Add manually ›**, closed, holds the link to paste and the one sentence that LocalDevVPN or another works too.
-  Clash took its loopback out (2026-12-11); sing-box's App Store builds refuse it.
-- **The Shortcuts** begin with iOS's **Set VPN: Connect, Clash Mi** (no Wait: a task asks the loopback for up to
-  5 s, `session.VPN_WAIT`). Refresh all is Execute Long Command `baristore refresh` and Show Notification; Open an
-  app with JIT and the Home Screen one are Execute Command with Open the app: Yes. Options › Shortcuts and the
-  website show them as buttons over cards that scroll sideways. **Add to Home Screen** (1.5.1, untested on device; setup's
-  last screen, in a box with the logo, and those cards; the Shortcut's steps wait under "Show the Shortcut"; Refresh stays a Shortcut) is a profile
-  with a Web Clip to `ashellplus://baristore` (mini: `ashellmini`; both take `ashell`) or the link `baristore open jit|lcjit ID`
-  (JIT from the page at once; it waits for the loopback VPN, a command fails: NO_VPN), given to Safari from a share
-  while a background task (`bridge.keep_running`) keeps a-Shell on. Full screen, as LiveContainer's: no Safari prompt.
-  A JIT icon is the app's with a navy bolt in a white circle at its top right (`home.badge`).
+  Clash and sing-box's App Store builds do not have it.
+- **The Shortcuts** begin with iOS's **Set VPN: Connect, Clash Mi** (no Wait: a task asks the loopback for up to 5 s,
+  `session.VPN_WAIT`). Refresh all is Execute Long Command `baristore refresh` and Show Notification; Open an app with
+  JIT and the Home Screen one are Execute Command with Open the app: Yes.  **Add to Home Screen** (1.5.1, untested on
+  device; setup's last screen, in a box with the logo, and those cards; the Shortcut's steps wait under "Show the
+  Shortcut"; Refresh stays a Shortcut) is a profile with a Web Clip to `ashellplus://baristore` (mini: `ashellmini`;
+  both take `ashell`) or the link `baristore open jit|lcjit ID` (JIT from the page at once; it waits for the loopback
+  VPN, a command fails: NO_VPN), given to Safari from a share while a background task (`bridge.keep_running`) keeps
+  a-Shell on. Full screen, as LiveContainer's: no Safari prompt. A JIT icon is the app's with a navy bolt in a white
+  circle at its top right (`home.badge`).
 
 ## a-Shell (facts we rely on)
 
@@ -333,22 +328,36 @@ announcement of `_remotepairing-pairable-host._tcp` is sent as unicast datagrams
 Wi-Fi addresses and the subnet's broadcast, every second while Settings' Developer Mode page is shown
 (mDNSResponder takes it only while its own question is open); a new host identity per pairing, goodbyes at the
 end and for leftovers at the next start. Pairing needs Wi-Fi and the loopback VPN. The first connection after
-pairing is tried three times (owner, 1.5.0: a device restored from another one said "paired, but" and then worked).
+pairing is tried three times (a device restored from another one needs it).
+
+## Modules (1.6.6, issue 102; untested on device)
+
+`docs/modules/`: the authors' guide, keep it true. One way each:
+
+- **What a module changes of an app** goes through `package.py`: the manifest's (`changes`) and its program's. A
+  program with `runtime.access` works inside the task (`programs.py`), in a worker of the page with one door
+  (`/api/program`); it has no network, path or key. Two modules at one file, key or option: refused (`Conflict`).
+- **After a reload** the program starts anew; what was asked or done before is answered from the
+  journal (`programs.ONCE`).
+- **`handles`** leaves out BariStore's own step (rename, icon, extensions). Identifiers, signing and `install.fits`
+  (Apple TV, iPad only, the system's version) are never a module's.
+- **Its own apps** (`modules.own`): `appActions` are buttons that open the app by a scheme it declares or run the program
+  (`buttons.py`; `documents` access: that app's alone, asked once). An option may be `required` there. Where a module
+  that changes an app is not its only source, the page asks whose (`askWhere`).
+- **`keep_signature`**: installed as it is signed, not refreshed, no Apple ID. App Store IPAs only with their own
+  licence: no FairPlay circumvention, ever.
+- **Other devices** (`devices.py`): asked once per module, turned off in its settings. Only a paired device on this
+  Wi-Fi (`netinfo.beside`) is reached; one that moved is looked for by mDNS and proves its identity first
+  (unproven on real devices, the log says "its identity"). No polling. Their names and UDIDs stay out of the log.
+- A row's words wrap before they are cut (owner, 2026-12-23): check long names at 320 px.
 
 ## 1.6.4-1.6.5 (87 and 89 confirmed, the rest untested on device)
 
 - **Remove extensions takes the watch app too** (`bundle.REMOVABLE`): iOS refuses its Siri without the app's.
-- **The TCP stack answers keepalives** (issues 87, 94): iOS closed the install's connection after 31 s without one.
-  An install whose answer was lost is looked for on the device (`install.landed`: build, and a new folder) before
-  it is called failed; its IPA stays staged until then. RSD's heartbeat service closes at once: not used.
-- **Profiles are read from the device** (issue 89): another tool's refresh changes the date My Apps shows; an app
-  another tool updated is not signed again from the older IPA.
-- **Proxy** (issue 98; Options › Proxy, `http.dial`): kept only once it connects (`http.try_proxy`).
+- **The TCP stack answers keepalives** (issues 87, 94). An install whose answer was lost is looked for on the device
+  (`install.landed`) before it is called failed.
+- **Profiles are read from the device** (issue 89): another tool's refresh changes the date My Apps shows.
+- **Proxy** (issue 98; `http.dial`): kept only once it connects (`http.try_proxy`).
 - **No loopback-free mode** (issue 97, owner, 2026-12-23): it needs an exploit, and BariStore uses none. Do not work on
   it. Pairing files of iOS 26 (issues 59, 92) are later work.
-- What a module gives the page goes into its HTML as it is: `modules.validate` keeps quotes and tags out.
 - `hideWebView` takes every window back to its terminal; accepted (S20, M19). No fullscreen API (S7).
-
-## History
-
-- **1.5.0**: BariStore's own view, swipes, the exit screen. **1.4.x**: the page made anew. **1.3.x**: JIT.

@@ -57,12 +57,20 @@ class Modules(unittest.TestCase):
         self.m.commit(r["token"])
         return r
 
+    def options(self, req, original, origin="", **given):
+        """How an app is signed once what the user approved is applied."""
+        return b.process(self.a, b.approved(self.m, req, original, origin), "", install.Options(**given))[1]
+
     def test_reserved_and_damaged_records(self):
         with self.assertRaises(ValueError):
             self.add(id="manager.json")
         self.add()
         b.write(b.path(OTHER, "module.json"), {"manifest": "damaged"})
         self.assertEqual([r["manifest"]["id"] for r in b.listed()], [MID])
+        # One it cannot read is listed as such, and can be removed.
+        self.assertEqual([x["id"] for x in b.model()["broken"]], [OTHER])
+        self.req("remove", id=OTHER)
+        self.assertEqual(b.model()["broken"], [])
         b.safe_mode()
         self.assertFalse(b.config()["enabled"])
         self.assertTrue(b.record(MID)["enabled"])
@@ -121,19 +129,26 @@ class Modules(unittest.TestCase):
 
     def test_conflicts_and_approval(self):
         self.add()
-        self.add(id=OTHER)
+        self.add(id=OTHER, processor=dict(rename="Second"))
         selected = [dict(id=MID, values=dict(rename=1)), dict(id=OTHER, values=dict(rename=1))]
         with self.assertRaises(ValueError):
             self.m.plan(selected, MID)
         selected.pop()
         plan = self.m.plan(selected, MID)
         request = dict(processors=selected, approval=plan)
-        opts = b.approved_options(self.m, request, install.Options(rename="User"), MID)
-        self.assertEqual(opts.rename, "First")
-        for enabled in [False, True]:
-            self.req("master", value=enabled)
-            with self.assertRaises(ValueError):
-                b.approved_options(self.m, request, install.Options(), MID)
+        self.assertEqual(self.options(request, MID, rename="User").rename, "First")
+        # An approval holds while the module is the same and in use, whatever else changed meanwhile (issue 102).
+        self.req("toggle", id=OTHER, value=False)
+        self.m.check()
+        self.assertEqual(self.options(request, MID.upper()).rename, "First")
+        self.req("master", value=False)
+        with self.assertRaises(ValueError):
+            self.options(request, MID)
+        self.req("master", value=True)
+        self.assertEqual(self.options(request, MID).rename, "First")
+        self.m.commit(self.m.preview(package(version="1.0.1"))["token"])
+        with self.assertRaises(ValueError):
+            self.options(request, MID)
 
     def test_review_http_round_trip(self):
         from baristore import web
@@ -143,11 +158,11 @@ class Modules(unittest.TestCase):
         response = web.action(self.a, dict(action="modules", op="plan", id=MID, selected=selected, original=MID), None)
         self.assertTrue(response["ok"])
         req = json.loads(json.dumps(dict(processors=selected, approval=response["plan"])))
-        opts = b.approved_options(self.m, req, install.Options(), MID)
+        opts = self.options(req, MID)
         self.assertEqual(opts.rename, "First")
         req["approval"]["changes"]["rename"] = "Tampered"
         with self.assertRaises(ValueError):
-            b.approved_options(self.m, req, install.Options(), MID)
+            self.options(req, MID)
 
     def test_explicit_conflict(self):
         self.add(conflicts=[OTHER])
@@ -165,16 +180,16 @@ class Modules(unittest.TestCase):
         plan = self.m.plan(choice, MID)
         self.assertEqual(plan["changes"], {"rename":"Personal","increased_memory":True})
         request = dict(processors=choice, approval=plan, custom_id="org.custom.copy")
-        self.assertTrue(b.approved_options(self.m, request, install.Options(), MID).increased_memory)
+        self.assertTrue(self.options(request, MID).increased_memory)
         for bad in [OTHER, "org.custom.copy", MID+".TEAM"]:
             with self.assertRaises(ValueError):
-                b.approved_options(self.m, request, install.Options(), bad)
+                self.options(request, bad)
         for index in [0,3,-1,True]:
             with self.assertRaises(ValueError):
                 self.m.plan([dict(id=MID,values=dict(edition=index))],MID)
         copy = install.Installed(original_id=MID,bundle_id="org.custom.copy.TEAM",ipa_id=MID)
-        self.assertTrue(b.folder_matches(copy,[MID]))
-        self.assertFalse(b.folder_matches(copy,[copy.bundle_id]))
+        self.assertTrue(b.in_folder(copy, dict(id=MID, folder=[MID.upper()])))
+        self.assertFalse(b.in_folder(copy, dict(id=MID, folder=[copy.bundle_id])))
 
     def test_unknown_entitlement_and_duplicate_controls(self):
         opt = dict(id="special",title="Read",changes=dict(entitlements={"unknown":True}))
@@ -207,19 +222,19 @@ class Modules(unittest.TestCase):
                                                                         bytes([5,4,1,1,1,17]))).decode()))
         row = dict(id=mid, values=dict(edition=1), output=dict(resources={"edition.txt":"Notes Edition"}))
         original = manifest["targets"][0]
-        for output in [{"rename":"Undeclared"}, {"resources":{"../evil.txt":"unsafe"}},
-                       {"resources":{"Example.dylib":"bad"}}, {"resources":{"InfoPlist.strings":"hidden"}}]:
+        for output in [{"rename":"Undeclared"}, {"resources":{"../evil.txt":"unsafe"}}, {"resources":{"/evil.txt":"unsafe"}},
+                       {"resources":{"Info.plist":"hidden"}}, {"resources":{"a.txt":{"asset":"missing"}}}]:
             with self.assertRaises(ValueError):
                 self.m.plan([dict(row, output=output)], original)
         plan = self.m.plan([row], original)
         req = dict(approval=plan, processors=[row])
-        opts = b.approved_options(self.m, req, install.Options(), original)
-        opts = install.Options.of(json.loads(json.dumps(opts.json())))
         path, root = state.path("src.ipa"), "Payload/A.app/"
         info = dict(CFBundleExecutable="A", CFBundleIdentifier=original)
         helpers.make_ipa(path, [(root+"Info.plist", plistlib.dumps(info), 0o644),
                                 (root+"A", helpers.macho(0x5000), 0o755)])
-        ipa, main = install.read_ipa(path, opts, "T", lambda *a:None, lambda *a:None)
+        changed, opts = b.process(self.a, b.approved(self.m, req, original), path, install.Options())
+        self.assertNotEqual(changed, path)
+        ipa, main = install.read_ipa(changed, opts, "T", lambda *a:None, lambda *a:None)
         target = state.path("output.ipa")
         signing = bundle.Plan(helpers.identity()[0], {main.dir:bundle.Signing("org.custom.id",b"profile",{})})
         ipa.write(bundle.sign(ipa, signing, target))
@@ -228,13 +243,7 @@ class Modules(unittest.TestCase):
         self.assertEqual(bundle.peek(target).id, "org.custom.id")
         with zipfile.ZipFile(path) as z:
             self.assertNotIn(root+"edition.txt", z.namelist())
-        with self.assertRaises(ValueError):
-            b.effects(opts, OTHER)
-        self.req("master", value=False)
-        self.assertEqual(b.effects(opts, original), {})
-        self.req("master", value=True)
         self.req("remove", id=mid)
-        self.assertEqual(b.effects(opts, original), {})
         self.assertFalse(os.path.exists(b.path(mid)))
 
     def test_signing_contract(self):
@@ -243,10 +252,16 @@ class Modules(unittest.TestCase):
             info={"UIUserInterfaceStyle":"Dark"}, entitlements={flag:True}))])
         rows = [dict(id=MID, values=dict(game=1))]
         req = dict(approval=self.m.plan(rows, OTHER), processors=rows)
-        opts = b.approved_options(self.m, req, install.Options(), OTHER)
-        with self.assertRaises(ValueError):
-            b.profile_effects(opts, OTHER, {})
-        b.profile_effects(opts, OTHER, {flag:True})
+        plan = b.approved(self.m, req, OTHER)
+        self.assertEqual(plan["changes"]["info"], {"UIUserInterfaceStyle":"Dark"})
+        opts = install.Options(entitlements=plan["changes"]["entitlements"])
+        # Asked for: the profile has it, or the app is not signed; not asked for, it is as the profile says.
+        with self.assertRaises(install.InstallError):
+            install.wanted_entitlements(opts, {})
+        install.wanted_entitlements(opts, {flag:True})
+        granted = {flag:True}
+        install.wanted_entitlements(install.Options(entitlements={flag:False}), granted)
+        self.assertEqual(granted, {})
         for changes in [dict(info={"CFBundleIdentifier":"org.changed"}),dict(entitlements={"get-task-allow":True})]:
             with self.assertRaises(ValueError):
                 b.patch_options({}, changes)
@@ -261,7 +276,7 @@ class Modules(unittest.TestCase):
         self.assertNotEqual(first["offer"], v["offer"])
         self.assertEqual(v["channel"], "Custom")
         token = os.urandom(24).hex()
-        with patch.object(b.socket,"getaddrinfo",return_value=[(0,0,0,0,("8.8.8.8",443))]), \
+        with patch.object(b.http.client.socket,"getaddrinfo",return_value=[(0,0,0,0,("8.8.8.8",443))]), \
              patch.object(b.http.client,"HTTPSConnection") as conn:
             response = conn.return_value.getresponse.return_value.__enter__.return_value
             response.status = 200
@@ -292,15 +307,37 @@ class Modules(unittest.TestCase):
         plan = self.m.plan(rows, OTHER, entry["key"])
         req = dict(approval=plan, processors=rows)
         first, second = entry["versions"]
-        self.assertEqual(b.selected_build(self.m, req, entry, first), second)
         self.assertEqual(plan["changes"]["build"]["sha256"], "a"*64)
-        with self.assertRaises(ValueError):
-            b.selected_build(self.m, req, dict(entry, module=""), first)
-        with self.assertRaises(ValueError):
-            b.selected_build(self.m, dict(req, approval={}), entry, first)
+        self.assertEqual(b.approved(self.m, req, OTHER, entry["key"]), plan)
+        self.assertEqual(b.build_offer(entry["key"], MID, "Edition"), second)
+        for bad, origin in [(req, ""), (dict(req, approval={}), entry["key"])]:
+            with self.assertRaises(ValueError):
+                b.approved(self.m, bad, OTHER, origin)
         self.req("master", value=False)
         with self.assertRaises(ValueError):
-            b.selected_build(self.m, req, entry, first)
+            b.approved(self.m, req, OTHER, entry["key"])
+
+    def test_a_part_of_its_own_app_is_not_left_out(self):
+        item = dict(name="Puzzle", ipa="https://example.org/base", bundleID=OTHER)
+        opt = dict(id="asis", title="As signed", changes={"rename": "Mine"}, default=True, required=True)
+        ok = dict(featured=[item], ownAppsOnly=True, installOptions=[opt], processor={}, settings={})
+        for bad in (dict(ownAppsOnly=False), dict(settings=dict(processor=True)), dict(installOptions=[dict(opt, default=False)]),
+                    dict(installOptions=[dict(opt, required=1)])):
+            with self.assertRaises(ValueError):
+                self.add(**{**ok, **bad})
+        self.add(**ok)
+        key = b.offers(b.active(MID)["manifest"])[0]["key"]
+        rows = [dict(id=MID, values={"asis": 1})]
+        plan = self.m.plan(rows, OTHER, key)
+        self.assertEqual(b.approved(self.m, dict(approval=plan, processors=rows), OTHER, key), plan)
+        for request in (None, {}, {"processors": []}):
+            with self.assertRaisesRegex(ValueError, b.AGAIN):
+                b.approved(self.m, request, OTHER, key)
+            self.assertIsNone(b.approved(self.m, request, OTHER, ""))     # the same app of a source
+        entry = dict(bundle_id=OTHER, original_id=OTHER, name="Puzzle", version="1", ipa_path="")
+        with self.assertRaisesRegex(ValueError, "Its modules changed"):
+            b.again(self.m, install.Installed(**entry, store_key=key))
+        self.assertIsNone(b.again(self.m, install.Installed(**entry, store_key=OTHER)))
 
     def test_private_provider(self):
         data = package()
@@ -318,12 +355,12 @@ class Modules(unittest.TestCase):
         with self.assertRaises(ValueError):
             b.private_download(self.a, key, v)
         self.a.open_app.assert_not_called()
-        with patch.object(b.socket, "getaddrinfo", return_value=[(0,0,0,0,("127.0.0.1",443))]):
+        with patch.object(b.http.client.socket, "getaddrinfo", return_value=[(0,0,0,0,("127.0.0.1",443))]):
             self.a.ask.return_value = "Open website"
             with self.assertRaises(ValueError):
                 b.private_download(self.a, key, v)
             self.a.open_app.assert_not_called()
-        with patch.object(b.socket, "getaddrinfo", return_value=[(0,0,0,0,("8.8.8.8",443))]), \
+        with patch.object(b.http.client.socket, "getaddrinfo", return_value=[(0,0,0,0,("8.8.8.8",443))]), \
              patch.object(b.http.client, "HTTPSConnection") as conn:
             response = conn.return_value.getresponse.return_value.__enter__.return_value
             response.getheader.side_effect = lambda k: str(len(data)) if k == "Content-Length" else None
@@ -351,10 +388,10 @@ class Modules(unittest.TestCase):
         selected = [dict(id=MID, values=dict(rename=1))]
         plan = self.m.plan(selected, OTHER, origin)
         review = dict(processors=selected, approval=plan, origin=origin)
-        self.assertEqual(b.approved_options(self.m, review, install.Options(), OTHER, origin).rename, "First")
+        self.assertEqual(self.options(review, OTHER, origin).rename, "First")
         for key, bid in [("", OTHER), ("module:"+OTHER+":"+OTHER, OTHER), (origin, MID)]:
             with self.assertRaises(ValueError):
-                b.approved_options(self.m, review, install.Options(), bid, key)
+                self.options(review, bid, key)
         self.req("setting", id=MID, key="featured", value=False)
         with self.assertRaises(ValueError):
             self.m.plan(selected, OTHER, origin)
@@ -386,7 +423,7 @@ class Modules(unittest.TestCase):
             self.assertEqual([c.args[0] for c in one.call_args_list], [OTHER])
 
     def test_downloads_use_the_proxy_at_the_checked_address(self):
-        with patch.object(b.socket, "getaddrinfo", return_value=[(0, 0, 0, 0, ("8.8.8.8", 443))]), \
+        with patch.object(b.http.client.socket, "getaddrinfo", return_value=[(0, 0, 0, 0, ("8.8.8.8", 443))]), \
                 patch.object(b, "dial", side_effect=OSError("stop")) as dial:
             for on, proxy in ((True, PROXY), (False, None)):
                 state.save_settings({"proxy": "http://10.0.0.2:80", "proxy_on": on})
@@ -427,7 +464,7 @@ class Modules(unittest.TestCase):
              patch.object(services,"installed_apps",return_value=[dict(CFBundleIdentifier=OTHER,Path="/A",SignerIdentity="X")]):
             for kind in ("certificate","pairing","apps"):
                 with self.assertRaises(ValueError):
-                    b.transfer(self.a,dict(id=MID,recipient=OTHER,kind=kind,rev=self.m.rev,scope=[OTHER]))
+                    b.transfer(self.a,dict(id=MID,recipient=OTHER,kind=kind,hash=b.record(MID)["hash"],scope=[OTHER]))
             afc.assert_not_called()
             self.a.signing_cert.assert_not_called()
 
@@ -435,7 +472,7 @@ class Modules(unittest.TestCase):
         self.add(requests=["apps"],folder=[OTHER])
         target=install.Installed(name="Second",bundle_id=OTHER,cert_serial="X",installed_at=23)
         self.a.ask.return_value="Share"
-        request=dict(id=MID,recipient=OTHER,kind="apps",rev=self.m.rev,scope=[OTHER])
+        request=dict(id=MID,recipient=OTHER,kind="apps",hash=b.record(MID)["hash"],scope=[OTHER])
         installed=dict(CFBundleIdentifier=OTHER,Path="/A",SignerIdentity="X")
         with patch.object(install,"installed",return_value=[target]),patch.object(services,"app_container") as afc, \
              patch.object(services,"installed_apps",return_value=[installed]):
@@ -445,7 +482,7 @@ class Modules(unittest.TestCase):
             self.assertEqual(self.a.ask.call_args.args[-1],["Share","Cancel"])
             self.assertEqual(json.loads(afc.return_value.write_file.call_args.args[1].getvalue()),[dict(id=OTHER,name="Second")])
             self.req("revoke", id=MID, value=True)
-            request["rev"] = self.m.rev
+            request["hash"] = b.record(MID)["hash"]
             with self.assertRaises(ValueError):
                 b.transfer(self.a,request)
             self.assertEqual(afc.return_value.write_file.call_count,2)
@@ -466,7 +503,7 @@ class Modules(unittest.TestCase):
              patch.object(install,"p12_password",return_value="test"):
             record.return_value.remote_only_xml.return_value = b"pair"
             for kind in ("pairing", "certificate"):
-                b.transfer(self.a, dict(id=MID,recipient=bid,kind=kind,rev=self.m.rev))
+                b.transfer(self.a, dict(id=MID,recipient=bid,kind=kind,hash=b.record(MID)["hash"]))
             self.assertEqual([c.args[0] for c in afc.return_value.write_file.call_args_list],
                              ["/Documents/BariStore-Pairing.plist", "/Documents/BariStore-Certificate.p12"])
             self.assertEqual([c.args[1] for c in afc.call_args_list], [bid, bid])
@@ -481,17 +518,17 @@ class Modules(unittest.TestCase):
         with patch.object(install,"installed",return_value=[target]),patch.object(services,"app_container") as afc, \
              patch.object(services,"installed_apps",return_value=[dict(CFBundleIdentifier=OTHER,Path="/A",SignerIdentity="X")]):
             with self.assertRaises(ValueError):
-                b.transfer(self.a,dict(id=MID,recipient=OTHER,kind="certificate",rev=self.m.rev))
+                b.transfer(self.a,dict(id=MID,recipient=OTHER,kind="certificate",hash=b.record(MID)["hash"]))
             afc.assert_not_called()
 
     def test_target_conditions(self):
         self.add(destination={"scheme":"example","mode":"with","all":[OTHER]})
         self.a.i={"device_apps":[]}
-        req=dict(id=MID,key="app",version=0,offer="offer",rev=self.m.rev)
+        req=dict(id=MID,key="app",version=0,offer="offer",hash=b.record(MID)["hash"])
         with self.assertRaises(ValueError):
             b.destination(self.a,req)
         self.a.i["device_apps"]=[dict(bundle_id=OTHER)]
-        self.a.selected.return_value=(None,dict(url="https://example.org/demo.ipa"))
+        self.a.selected.return_value=(dict(bundle_id=MID,key="app"),dict(url="https://example.org/demo.ipa"))
         b.destination(self.a,req)
         self.a.open_app.assert_called_once_with("example://install?url=https%3A%2F%2Fexample.org%2Fdemo.ipa")
 

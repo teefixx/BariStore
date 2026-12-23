@@ -10,7 +10,7 @@ import traceback
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from . import VERSION, ashell, enterprise, held, home, http, install, lcapps, links, state, store, switch, texts
+from . import VERSION, ashell, devices, enterprise, held, home, http, install, lcapps, links, state, store, switch, texts
 from .apple import anisette, gsa, portal as portal_mod
 from .device import jit, jsjit, services, session as session_mod
 from .device.tcp import TcpError
@@ -42,6 +42,7 @@ SAFARI_AGAIN = 3        # seconds it is still served once sent (the browser may 
 NOT_LISTED = "The installed version is no longer in its source: update it."
 UPDATED_ELSEWHERE = "It was updated outside BariStore. Refresh it there."
 MISSING_IPA = "The IPA this app was installed from is gone. Add it again with Add IPA."
+MODULE_IPA = "The IPA its modules changed is gone: install it again."
 ON_WIFI = "Apple cannot be reached in Airplane Mode: refresh it on Wi-Fi."
 # The certificate's exports: a .p12, and the same file as .bscert for BariStore on another device (iOS takes a .p12
 # sent by AirDrop for a profile to install).
@@ -68,8 +69,10 @@ class Report:
     refreshed (`ok`: their identifiers), those a certificate signed, which
     need none (`kept`, counted apart: owner), those signed again and why,
     those not refreshed and why, those the device no longer has; what it adds
-    (LiveContainer's certificate, old copies to delete)."""
-    def __init__(self):
+    (LiveContainer's certificate, old copies to delete). `apps()`: what is
+    installed where it refreshed."""
+    def __init__(self, apps=install.installed):
+        self.apps = apps
         self.ok, self.kept, self.again, self.failed, self.gone, self.notes, self.jobs = [], [], [], [], [], [], []
         self.cancelled = False
 
@@ -106,7 +109,7 @@ class Report:
         n = len(self.ok)
         if n:
             parts.append(say("1 app refreshed.") if n == 1 else say("{0} apps refreshed.", n))
-        until = min((e.expires for e in install.installed() if e.bundle_id in self.ok and e.expires > 0), default=0)
+        until = min((e.expires for e in self.apps() if e.bundle_id in self.ok and e.expires > 0), default=0)
         if until:
             days = (max(until - int(time.time()), 0) + 43200) // 86400
             valid = say("Valid for less than a day.") if days == 0 else say("Valid for 1 day.") if days == 1 \
@@ -209,6 +212,7 @@ ENDS = (
     ("Certificate for LiveContainer", "Certificate sent to LiveContainer", "Couldn't send the certificate to LiveContainer"),
     ("Adding sources", "Sources added", "Couldn't add the sources"),
     ("Downloading the IPA", "IPA downloaded", "Couldn't download the IPA"),
+    ("Running %s", "%s finished", "Couldn't run %s"),
     ("Adding %s to the Home Screen", "Profile for %s downloaded", "Couldn't add %s to the Home Screen"),
 )
 
@@ -235,7 +239,8 @@ class Job:
     user trusts the Apple ID); `signed`: the apps it signed and installed;
     `moved`: those installed anew beside their copy signed by another team."""
 
-    def __init__(self, session, apple, team, udid, device_name, enterprise=None, reach=None):
+    def __init__(self, session, apple, team, udid, device_name, enterprise=None, reach=None, other=None):
+        self.other = other          # one of a module's devices (devices.Device), not this one
         self._session, self.apple, self.team, self.udid, self.device_name = session, apple, team, udid, device_name
         self.enterprise = enterprise        # signing with the user's own certificate: no Apple ID
         # On mobile data (S27): no device yet; `reach` opens it at the task's first step on it (App.airplane).
@@ -310,6 +315,7 @@ class App:
         if not reading:
             flow.adopt_lab_pairing()
         self.pending_records = {}
+        self.program = None             # the module's program at work (programs.run)
         self.i = self._fresh_inner()
         if not reading:
             task = stopped_task()
@@ -324,7 +330,7 @@ class App:
              "catalog": store.cached_catalog(), "sources": store.sources(), "refreshing": False,
              "device_apps": saved_device_apps(), "device_checked": False, "app_ids": None, "self_update": None, "updated": None,
              "news": store.cached_news(), "lc_apps": lcapps.saved(), "imported": None, "catalog_rev": 0,
-             "link": None, "added": None, "proxy_check": None}
+             "link": None, "added": None, "proxy_check": None, "program": None}
         record = flow.load_record()
         if record:
             i["setup"].update(paired=True, udid=record.peer.udid, device_name=record.peer.name)
@@ -400,7 +406,9 @@ class App:
                     # An IPA Add IPA downloaded from a link, for its page (feature 8).
                     "added": i["added"],
                     # The proxy being tried, or the last one that did not connect.
-                    "proxy_check": i["proxy_check"]}
+                    "proxy_check": i["proxy_check"],
+                    # A module's program the page is to run for the task (programs.py), by its token.
+                    "program": i["program"], "devices": devices.listed(self.modules.rev)}
 
     def catalog(self):
         with self.lock:
@@ -869,35 +877,7 @@ class App:
         self.step("Checking Wi-Fi and the loopback VPN")
         self.check_route()
         self.hide_names()
-
-        def on_event(kind, value):
-            if kind == "waiting":
-                with self.lock:
-                    # A connection that ended took its code with it.
-                    self.i["pairing_code"], self.i["pairing_waiting"] = "", True
-                self.step("Waiting for Settings")
-            elif kind == "suspended" and not self.i["pairing_code"]:
-                self.step("iOS paused BariStore. Open Settings again.")
-            elif kind == "code":
-                code, attempt = value
-                with self.lock:
-                    self.i["pairing_code"] = code
-                self.step("Type the code in Settings (it shows in the Picture in Picture too)" if attempt == 1
-                          else "Type the new code in Settings (it shows in the Picture in Picture too)")
-            elif kind == "wrong":
-                with self.lock:
-                    self.i["pairing_code"] = ""
-                self.step("Wrong code. Tap Pair with BariStore again: a new code comes (%d tries left)." % value)
-            elif kind == "paired":
-                self.step("Paired with %s" % value)
-
-        try:
-            record = flow.run(on_event, self.cancelled)
-        except flow.Failed as e:
-            raise TaskError(str(e))
-        finally:
-            with self.lock:
-                self.i["pairing_code"], self.i["pairing_waiting"] = "", False
+        record = self.pair_here()
         self._drop_session()
         with self.lock:
             self.i["setup"].update(paired=True, udid=record.peer.udid, device_name=record.peer.name)
@@ -917,6 +897,41 @@ class App:
             for _ in range(wait * 4):
                 self.check_cancel()
                 time.sleep(0.25)
+
+    def pair_here(self, keep=None):
+        """BariStore shown on the Developer Mode page of a device's Settings (this one's, or another iPhone's or iPad's
+        on the same Wi-Fi) until it pairs: its record, stored by `keep`."""
+        def on_event(kind, value):
+            if kind == "waiting":
+                with self.lock:
+                    # A connection that ended took its code with it.
+                    self.i["pairing_code"], self.i["pairing_waiting"] = "", True
+                self.step("Waiting for Settings")
+            elif kind == "suspended" and not self.i["pairing_code"]:
+                self.step("iOS paused BariStore. Open Settings again.")
+            elif kind == "code":
+                code, attempt = value
+                with self.lock:
+                    self.i["pairing_code"] = code
+                if keep:
+                    self.step("Type the code on the other device")
+                else:
+                    self.step("Type the code in Settings (it shows in the Picture in Picture too)" if attempt == 1
+                              else "Type the new code in Settings (it shows in the Picture in Picture too)")
+            elif kind == "wrong":
+                with self.lock:
+                    self.i["pairing_code"] = ""
+                self.step("Wrong code. Tap Pair with BariStore again: a new code comes (%d tries left)." % value)
+            elif kind == "paired":
+                self.step("Paired with %s" % value)
+
+        try:
+            return flow.run(on_event, self.cancelled, keep)
+        except flow.Failed as e:
+            raise TaskError(str(e))
+        finally:
+            with self.lock:
+                self.i["pairing_code"], self.i["pairing_waiting"] = "", False
 
     # --- Apple ----------------------------------------------------------------------------------
 
@@ -1575,18 +1590,37 @@ class App:
             log("apple: whether the team is free is unknown (%s)" % e)
         return team
 
-    def job(self, signer=""):
+    def job(self, signer="", other=None, session=None):
         """The start of an install, update or refresh: the device (with
         Developer Mode on) and what signs: the enterprise certificate whose
         serial `signer` is, or the Apple ID and its team ("apple"; when none
-        is named, the Apple ID if signed in, else the first certificate)."""
+        is named, the Apple ID if signed in, else the first certificate).
+        `other`: one of a module's devices, and its open `session`."""
+        if other is not None:
+            if signer == "none":
+                return Job(session, None, portal_mod.Team("", "", "", False), session.udid, other.name, other=other)
+            signer = signer or ("apple" if self.signed_in() else "")
+            ent = None if signer == "apple" else next(
+                (c for c in enterprise.load_all() if signer in ("", c.serial)), None)
+            if ent is not None:
+                return Job(session, None, portal_mod.Team(ent.team, ent.team_name, "enterprise", False), session.udid,
+                           other.name, ent, other=other)
+            if signer != "apple":
+                raise TaskError("Sign in to Apple first (Options › Apple ID).")
+            self.step("Checking your Apple ID")
+            apple = self.apple()
+            return Job(session, apple, self.team_checked(apple), session.udid, other.name, other=other)
         self.step("Connecting")
+        # A module's app that is installed as it is signed ("none") needs the device alone.
         # Off Wi-Fi on mobile data (S27): the device only at its step, in Airplane Mode.
         s = None if self.mobile_data() else self.device()
         reach = None if s else self.airplane
         with self.lock:
             if self.i["setup"]["devmode"] is False:
                 raise TaskError(DEVMODE_OFF)
+        if signer == "none":
+            udid, name = self.device_ids(s)
+            return Job(s, None, portal_mod.Team("", "", "", False), udid, name or "iOS device", reach=reach)
         if signer != "apple":
             certs = enterprise.load_all()
             ent = next((c for c in certs if c.serial == signer), None) if signer else \
@@ -1615,7 +1649,10 @@ class App:
     def signer_of(self, entry, certs):
         """What signs an installed app again: the enterprise certificate that
         signed it while BariStore has it, else the Apple ID ("" when no one
-        is signed in: the first certificate then, as job says)."""
+        is signed in: the first certificate then, as job says); "none" for
+        one that is installed as it came signed."""
+        if entry.options.keep_signature:
+            return "none"
         if any(c.serial == entry.cert_serial for c in certs):
             return entry.cert_serial
         return "apple" if self.signed_in() else ""
@@ -1656,46 +1693,62 @@ class App:
         """Questions from install.py, shown as the page's choice sheet."""
         return lambda title, message, options: self.ask("choice", title, message, options)
 
+    @staticmethod
+    def portal(job):
+        return portal_mod.Portal(job.apple[0], job.apple[1], bool(job.other and job.other.tv))
+
     def ensure_shared(self, job):
         """What Apple says once for every app of the task (install.Shared)."""
         if job.shared[0] is None:
-            job.shared[0] = install.shared(portal_mod.Portal(job.apple[0], job.apple[1]), job.team.id, job.udid,
+            job.shared[0] = install.shared(self.portal(job), job.team.id, job.udid,
                                            job.device_name, job.device_ids(self.i["device_apps"]), self.asker())
             # What the install verified: LiveContainer's certificate right after needs no Apple (`signing_cert`).
-            if job.enterprise is None:
+            if job.enterprise is None and not job.other:
                 self.cert_kept = (job.team.id, job.shared[0].cert)
 
     def install_version(self, key, index, opts, reuse, signer="", expected=None, review=None):
+        from . import modules
         entry, v = self.selected(key, index, expected)
-        if review and entry.get("module"):
-            from . import modules
-            v = modules.selected_build(self.modules, review, entry, v)
-        job = self.job(signer)
+        if v.get("platform") == "tv":
+            raise TaskError(install.FOR_TV)
+        origin = entry["key"] if entry.get("module") else ""
+        plan = modules.approved(self.modules, review, entry["bundle_id"], origin)
+        v = modules.release_of(plan, v)
+        job = self.job("none" if plan and plan["changes"].get("keep_signature") else signer)
         started = time.monotonic()
         if entry.get("module") and v.get("account"):
-            from . import modules
             self.online()
             ipa_path = modules.private_download(self, key, v)
         else:
             ipa_path = self.fetch(v)
         self.selected(key, index, expected)
         log("install: downloaded in %.1f s" % (time.monotonic() - started))
-        if entry.get("module") or review:
-            from . import modules
+        if entry.get("module") or plan:
+            # Modules know the app by its identifier: the one its source names must be the one that came.
             original = bundle.peek(ipa_path).id
-            if entry.get("module") and original != entry["bundle_id"]:
-                raise TaskError("This version is no longer offered.")
-            opts = modules.approved_options(self.modules, review, opts, original,
-                                            entry["key"] if entry.get("module") else "")
+            if not v.get("copy") and not modules.same(original, entry["bundle_id"]):
+                raise TaskError("The IPA is another app: %s." % original)
         e = Installed(original_id=entry["bundle_id"], name=v.get("app_name") or entry["name"], version=v["version"],
                       source_url="" if entry.get("module") and v.get("sha256") else v["url"],
                       ipa_path=ipa_path, icon_url=entry["icon"], store_key=entry["key"], origin=v["source_url"],
                       channel=v["channel"], version_date=v.get("date", ""))
-        opts = install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, v.get("copy") or "",
-                               opts.main_profile, opts.keep_id, opts.rename, opts.effects)
+        opts = opts.but(copy=v.get("copy") or "")
         reuse = replacing(e, reuse)
-        done = self.sign_and_install(job, ipa_path, opts, reuse, e)
+        opts = self.with_modules(plan, e, opts)
+        done = self.sign_and_install(job, e.ipa_path, opts, reuse, e)
         return done + self.finish(job)
+
+    def with_modules(self, plan, entry, opts):
+        """What the modules of `plan` change of the app `entry` is about to be: its IPA is the changed one from here.
+        Returns the options it is signed with."""
+        from . import modules
+        if not plan:
+            entry.modules = {}
+            return opts
+        came = entry.ipa_path
+        entry.ipa_path, opts = modules.process(self, plan, came, opts)
+        entry.modules = modules.remembered(plan, entry.ipa_path != came)
+        return opts
 
     def _received(self, path):
         if os.path.dirname(os.path.abspath(path)) != os.path.abspath(state.path("ipas")):
@@ -1715,7 +1768,7 @@ class App:
         show, done = self.downloading(), 0
         try:
             try:
-                r = store.get(store.client(), url, "*/*")
+                r = store.get(store.client(url), url, "*/*")
                 if not r.ok:
                     r.close()
                     raise TaskError("It answered HTTP %d." % r.status)
@@ -1761,15 +1814,15 @@ class App:
         downloads it again)."""
         from . import icons
         self._received(path)
+        from . import modules
         info = bundle.peek(path)
-        if review:
-            from . import modules
-            opts = modules.approved_options(self.modules, review, opts, info.id)
-        job = self.job(signer)
+        plan = modules.approved(self.modules, review, info.id)
+        job = self.job("none" if plan and plan["changes"].get("keep_signature") else signer)
         e = Installed(original_id=info.id, name=info.name, version=info.version, ipa_path=path,
                       icon_url=icons.ipa_icon_url(path), source_url=url)
         reuse = replacing(e, reuse)
-        done = self.sign_and_install(job, path, opts, reuse, e)
+        opts = self.with_modules(plan, e, opts)
+        done = self.sign_and_install(job, e.ipa_path, opts, reuse, e)
         return done + self.finish(job)
 
     def sign_and_install(self, job, ipa, opts, reuse, entry, later=False):
@@ -1780,7 +1833,7 @@ class App:
         only, its Ready for install_ready (on mobile data, S27)."""
         new = not entry.bundle_id
         if new and job.enterprise is not None and opts.keep_id:
-            self.not_beside_its_copy(job, ipa)
+            self.not_beside_its_copy(job, ipa, opts)
         if later:
             return self.held(self._prepare(job, ipa, opts, reuse, entry, new))
         try:
@@ -1808,13 +1861,15 @@ class App:
                 and "applicationidentifier" in str(error).lower().replace(" ", "").replace("-", ""):
             self.offer_beside(entry.name)
 
-    def not_beside_its_copy(self, job, ipa):
+    def not_beside_its_copy(self, job, ipa, opts):
         """Keep the original identifier (issue 57) puts an app where its own
         copy from the App Store (or another's) is: iOS refuses one signed by
         another team in its place. Said before anything is signed, with
         Install beside it (the identifier BariStore gives it). On mobile data
         the device's last list is looked at."""
         info = bundle.peek(ipa)
+        if opts.copy:
+            return          # a copy of LiveContainer has an identifier of its own
         try:
             if not job.cellular:
                 self.load_device_apps()
@@ -1853,10 +1908,9 @@ class App:
         pick = self.ask("choice", "Main profile refused",
                         "iOS refused %s with its extensions on the main profile." % entry.name, options)
         if pick == each:
-            return install.Options(opts.remove_extensions, opts.increased_memory, opts.icon, opts.copy, False,
-                                   opts.keep_id, opts.rename, opts.effects)
+            return opts.but(main_profile=False)
         if pick == without:
-            return install.Options(True, opts.increased_memory, opts.icon, opts.copy, keep_id=opts.keep_id, rename=opts.rename, effects=opts.effects)
+            return opts.but(remove_extensions=True, main_profile=False)
         return None
 
     def _authorize_handoff(self, entry):
@@ -1868,6 +1922,15 @@ class App:
 
     def _prepare(self, job, ipa, opts, reuse, entry, new):
         """Everything before the device: App IDs, profiles, the signing."""
+        if opts.effects:
+            from . import modules
+            came = ipa
+            ipa, opts = modules.settle(ipa, opts, bundle.peek(ipa).id)
+            entry.ipa_path = ipa
+            if ipa != came:
+                entry.modules = {"changed": True}
+        facts = job.session.properties if job.other else self.facts or {"OSVersion": ashell.ios_version()}
+        install.fits(ipa, facts, bool(job.other and job.other.tv))
         previous = (entry.bundle_id, dict(entry.ids)) if entry.bundle_id else None
         moved = None
         if previous and entry.team != job.team.id and (entry.team or job.enterprise is not None):
@@ -1875,16 +1938,20 @@ class App:
             # identifier with another application-identifier, so it is installed anew beside that copy.
             moved, previous = entry.bundle_id, None
         authorize = self._authorize_handoff(entry)
-        if job.enterprise is not None:
+        if opts.keep_signature:
+            self.step("Checking the app")
+            prepared = install.as_signed(ipa, job.udid)
+        elif job.enterprise is not None:
             if opts.increased_memory and job.enterprise.entitlements.get(install.INCREASED_MEMORY) is not True:
                 raise TaskError("This profile does not allow Increased Memory Limit.")
             prepared = enterprise.prepare_and_sign(job.enterprise, ipa, opts, previous, self.step, self.progress)
         else:
             ctx = install.Context(job.apple[0], job.apple[1], job.team, job.udid, job.device_name,
-                                  job.device_ids(self.i["device_apps"]), self.asker(), reuse, previous)
+                                  job.device_ids(self.i["device_apps"]), self.asker(), reuse, previous,
+                                  bool(job.other and job.other.tv))
             ctx.authorize = authorize
             prepared = install.prepare_and_sign(ctx, job.shared, ipa, opts, self.step, self.progress)
-        if install.reads_pairing_file(prepared.kind) and flow.load_record():
+        if install.reads_pairing_file(prepared.kind) and flow.load_record() and not job.other:
             authorize("pairing", prepared.main_id, prepared.cert_serial)
         if not entry.version:
             entry.version = prepared.version
@@ -2044,7 +2111,7 @@ class App:
             memory = " Apple did not add Increased Memory Limit to its profile." \
                 if opts.increased_memory and not prepared.increased_memory else ""
             trust = (" First trust %s in Settings › General › VPN & Device Management." % (
-                job.team.name if job.enterprise else "your Apple ID")) if first else ""
+                job.team.name if job.enterprise else "your Apple ID")) if first and not opts.keep_signature else ""
             old = " Delete its old copy." if moved else ""
             for then in ready.after:
                 then()
@@ -2118,6 +2185,8 @@ class App:
             if report.cancelled:
                 report.left(group, CANCELLED)
                 continue
+            if signer == "none":
+                continue        # as they came signed: nothing of BariStore's to renew
             try:
                 job = self.job(signer)
                 report.jobs.append(job)
@@ -2162,7 +2231,7 @@ class App:
         report.gone += [g.name for g in gone]
         gone_ids = {g.bundle_id for g in gone}
         entries = [e for e in entries if e.bundle_id not in gone_ids]
-        fetched = install.fetch_profiles(portal_mod.Portal(job.apple[0], job.apple[1]), job.team.id, entries, sh,
+        fetched = install.fetch_profiles(self.portal(job), job.team.id, entries, sh,
                                          self.step)
         slow = [(e, plan) for e, plan in zip(entries, fetched[1]) if not isinstance(plan, list)]
         for e, plan in slow:
@@ -2319,6 +2388,8 @@ class App:
         if there and entry.ipa_version and store.newer({"version": there}, entry.ipa_version):
             raise TaskError(UPDATED_ELSEWHERE)
         if not os.path.isfile(entry.ipa_path):
+            if entry.modules.get("changed"):
+                raise TaskError(MODULE_IPA)
             entry.ipa_path = self.same_version(entry)
         elif entry.ipa_version:
             got = bundle.peek(entry.ipa_path)
@@ -2395,7 +2466,11 @@ class App:
             origin = self.origin(e)
             if self.indexed is not self.i["catalog"]:
                 self.index_catalog(self.i["catalog"])
-            matches = [self.by_key.get(e.store_key)] if e.store_key else self.by_id.get(e.original_id, ())
+            if e.store_key.startswith("module:"):
+                from . import modules
+                matches = [modules.on_offer().get(e.store_key)]
+            else:
+                matches = [self.by_key.get(e.store_key)] if e.store_key else self.by_id.get(e.original_id, ())
             for a in matches:
                 if not a:
                     continue
@@ -2449,24 +2524,27 @@ class App:
         if (expected is not None and token != expected) or not v.get("version") or not store.newer(
                 v, e.version, e.version_date):
             raise TaskError("This version is no longer offered.")
-        path = self.fetch(v)
+        from . import modules
+        plan = modules.again(self.modules, e)
+        path = modules.private_download(self, o[0], v) if v.get("account") else self.fetch(v)
         current = self.offer(e)
         if current is None or store.offer_id(current[0], current[2]) != token:
             raise TaskError("This version is no longer offered.")
         old, e.ipa_path = e.ipa_path, path
         e.version, e.source_url, e.version_date = v["version"], v["url"], v.get("date", "")
+        opts = self.with_modules(plan, e, e.signing_options()) if plan else e.signing_options()
 
         def drop_old():
-            if old != path and not any(x.ipa_path == old for x in install.installed()):
+            if old != path and old not in stored_ipas():
                 try:
                     os.remove(old)
                 except OSError:
                     pass
         if later:
-            ready = self.sign_and_install(job, e.ipa_path, e.signing_options(), install.Reuse(), e, later=True)
+            ready = self.sign_and_install(job, e.ipa_path, opts, install.Reuse(), e, later=True)
             ready.after.append(drop_old)
             return ready
-        self.sign_and_install(job, e.ipa_path, e.signing_options(), install.Reuse(), e)
+        self.sign_and_install(job, e.ipa_path, opts, install.Reuse(), e)
         drop_old()
         return "%s is updated to %s." % (e.name, v["version"])
 
@@ -2535,6 +2613,8 @@ class App:
         e = next((x for x in entries if x.bundle_id == bundle_id), None)
         if e is None:
             raise TaskError("BariStore did not install this app.")
+        if e.options.keep_signature:
+            raise TaskError("An app installed as it is signed cannot be changed.")
         if icon is not None:
             if icon and icons.custom_icon(icon) is None:
                 raise TaskError("The icon you chose is gone: choose it again.")
@@ -2605,7 +2685,7 @@ class App:
             raise TaskError("LiveContainer did not open. Is it installed and trusted (Settings › General › VPN & Device "
                             "Management)?")
 
-    def lc_install(self, key, index, expected=None):
+    def lc_install(self, key, index, expected=None, review=None):
         """Install to LiveContainer, for an app from a source. An app from one
         of the user's AltSources goes through LiveContainer's own Sources:
         when LiveContainer does not list that source yet, it gets it
@@ -2616,6 +2696,13 @@ class App:
         app, v = self.selected(key, index, expected)
         if v.get("account"):
             raise TaskError("Private downloads cannot be shared.")
+        if v.get("platform") == "tv":
+            raise TaskError(install.FOR_TV)
+        from . import modules
+        plan = modules.approved(self.modules, review, app["bundle_id"], key if app.get("module") else "")
+        if plan:
+            # LiveContainer gets the changed IPA from BariStore: the one its source has is not it.
+            return self.lc_send(modules.for_elsewhere(self, plan, self.fetch(modules.release_of(plan, v))))
         source = next((s for s in store.sources() if s["url"] == v["source_url"]), None)
         listed = None
         if source:
@@ -2670,13 +2757,19 @@ class App:
         listed = d.get("LCAltStoreSourceURLs") if isinstance(d, dict) else None
         return [u for u in listed if isinstance(u, str)] if isinstance(listed, list) else []
 
-    def lc_install_local(self, path):
+    def lc_install_local(self, path, review=None):
         """Install to LiveContainer, for an added IPA: BariStore hands the file
         to LiveContainer from its own address (a path made for this one file)
         and stays until it was all sent: the page's Picture in Picture keeps
         a-Shell running behind LiveContainer meanwhile."""
-        from . import web
+        from . import modules
         self._received(path)
+        install.fits(path, {})
+        plan = modules.approved(self.modules, review, bundle.peek(path).id)
+        return self.lc_send(modules.for_elsewhere(self, plan, path) if plan else path)
+
+    def lc_send(self, path):
+        from . import web
         info = bundle.peek(path)
         share = web.Share(path)
         try:
@@ -3077,12 +3170,12 @@ class App:
         services.uninstall(s, bundle_id)
         entries = install.installed()
         e = next((x for x in entries if x.bundle_id == bundle_id), None)
-        if e and sum(1 for o in entries if o.ipa_path == e.ipa_path) == 1:
+        install.save_installed([x for x in entries if x.bundle_id != bundle_id])
+        if e and e.ipa_path not in stored_ipas():
             try:
                 os.remove(e.ipa_path)
             except OSError:
                 pass
-        install.save_installed([x for x in entries if x.bundle_id != bundle_id])
         try:
             self.load_device_apps()
         except Exception:
@@ -3569,7 +3662,7 @@ def prune_files():
             os.remove(path)
         except OSError:
             pass
-    entries = install.installed()
+    entries = install.installed() + devices.all_apps()
     keep = {e.ipa_path for e in entries}
     keep |= {os.path.join(icons.custom_dir(), n) for e in entries for n in (e.options.icon, e.custom_icon) if n}
     hour_ago = time.time() - 3600
@@ -3594,8 +3687,8 @@ def prune_files():
 
 
 def stored_ipas():
-    """The IPAs installed apps are signed from."""
-    return {e.ipa_path for e in install.installed()}
+    """The IPAs installed apps are signed from, those on a module's devices too."""
+    return {e.ipa_path for e in install.installed() + devices.all_apps()}
 
 
 def remove_ipas(which, busy):

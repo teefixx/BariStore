@@ -81,6 +81,16 @@ def _read_name(p, i):
     return ".".join(labels), end if end is not None else i
 
 
+def txt(rdata):
+    """A TXT record's keys and values."""
+    out, i = {}, 0
+    while i < len(rdata):
+        k, _, v = rdata[i + 1:i + 1 + rdata[i]].decode("utf-8", "replace").partition("=")
+        out.setdefault(k, v)
+        i += 1 + rdata[i]
+    return out
+
+
 def parse(p):
     """(flags, questions [(name, type, class)], records [(section, owner, type,
     class, ttl, rdata, target)]); target: the name a PTR points to, else

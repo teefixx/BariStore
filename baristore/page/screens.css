@@ -55,16 +55,17 @@
 .lclink { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 24px; color: var(--acc); font-size: 13.5px; font-weight: 600; }
 .lclink svg.i { width: 18px; height: 18px; }
 .facts { display: flex; margin: 16px 20px 0; padding: 11px 0; border-top: .5px solid var(--line); border-bottom: .5px solid var(--line); }
-.facts > * { flex: 1 1 auto; max-width: 34%; min-width: 0; text-align: center; position: relative; padding: 0 4px; }
+.facts > * { flex: 1 1 auto; min-width: min-content; text-align: center; position: relative; padding: 0 4px; }
 .facts > * + *::before { content: ""; position: absolute; inset-inline-start: 0; top: 6px; bottom: 6px; width: .5px; background: var(--line); }
+.facts button { align-self: flex-start; }
 .facts button span { display: block; }
 .facts button .k { display: flex; justify-content: center; align-items: center; }
 .facts button .chev { width: 10px; height: 10px; margin-inline-start: 2px; }
 .version-change { display: flex; align-items: center; gap: 4px; max-width: 100%; min-height: 26px; color: var(--acc); }
 .version-change .chev { flex: none; width: 12px; height: 12px; }
 .full-version { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.facts .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
-.facts .v { font-size: 16px; font-weight: 700; margin-top: 3px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.facts .k { white-space: nowrap; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+.facts .v { font-size: 16px; font-weight: 700; margin-top: 3px; color: var(--muted); line-height: 1.2; }
 .shots { gap: 10px; padding: 16px 20px 2px; scroll-padding: 0 20px; }
 .shots .pic { flex: none; position: relative; height: 400px; min-width: 150px; max-width: 82vw; border-radius: 22px; overflow: hidden;
   background: var(--chip); scroll-snap-align: start; cursor: zoom-in; }
@@ -426,6 +427,7 @@ body.down #ovl { visibility: hidden; }
   .large h1, h1.ptitle, .thin .grow.t, .shortcut .addhome span, .duo .btn span, .dhead .dl span, .rowacts button { transition: none !important; }
 }
 
+.rowopen .b { line-height: 1.2; overflow-wrap: anywhere; }
 .rowopen { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: center; text-align: start; min-height: 44px; }
 .address, .preview { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .preview { white-space: pre-wrap; text-align: start; max-height: 35vh; overflow: auto; font-size: 13px; }
@@ -450,13 +452,12 @@ body.down #ovl { visibility: hidden; }
   .swipe .li.tap { gap: 6px; padding-inline: 10px; }
   .swipe .rowopen { gap: 6px; }
   .swipe .rowopen .small { font-size: 12px; }
+  .facts { margin-inline: 12px; }
+  .facts > * { padding-inline: 3px; }
   .facts .v { font-size: 13px; }
-  .facts .k { font-size: 10px; letter-spacing: 0; }
+  .facts .k { font-size: 9.5px; letter-spacing: 0; }
   .back { min-width: 44px; }
   .back span { display: none; }
-  .li.tap:has(> .grow.t.ell) { gap: 8px; padding-inline: 12px; }
-  .li.tap > .grow.t.ell { font-size: 16px; }
-  .li.tap > .val.ell { font-size: 14px; max-width: 42%; }
   .duo .btn { gap: 5px; padding-inline: 6px; }
   .dhead .btn.dl { padding-inline: 6px; }
 }

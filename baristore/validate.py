@@ -17,7 +17,7 @@ page/mine.js page/nav.js page/options.js page/screens.css page/setup.js page/sou
 pairing/__init__.py pairing/announcer.py pairing/flow.py pairing/host.py pairing/identity.py pairing/mdns.py
 pairing/netinfo.py pairing/opack.py pairing/siphash.py pairing/tlv8.py pairing/ways.py png.py sign/__init__.py
 sign/bundle.py sign/codesign.py sign/p12.py sign/zipwriter.py srp.py state.py store.py switch.py texts.py
-modules.py page/modules.js update.py web.py validate.py
+devices.py modules.py package.py programs.py page/modules.js update.py web.py validate.py
 """.split()
 
 

@@ -18,7 +18,10 @@ PAGE = 1 << PAGE_SHIFT
 LC_SEGMENT_64 = 0x19
 LC_CODE_SIGNATURE = 0x1D
 LC_UUID = 0x1B
+LC_LOAD_DYLIB = 0xC
+LC_LOAD_WEAK_DYLIB = 0x80000018
 MH_EXECUTE = 2
+MH_DYLIB = 6
 CPU_ARCH_ABI64 = 0x01000000     # a fat slice's cputype: 64-bit code (arm64, x86_64)
 
 CSMAGIC_REQUIREMENT = 0xFADE0C00
@@ -198,6 +201,72 @@ class Thin:
         struct.pack_into("<Q", d, c + 32, vmsize)
         struct.pack_into("<Q", d, c + 48, size)
         return bytes(d)
+
+
+    def encrypted(self):
+        """Whether the App Store encrypted its code (LC_ENCRYPTION_INFO_64's cryptid)."""
+        off = 32
+        for _ in range(self.ncmds):
+            cmd, size = _le32(self.head, off), _le32(self.head, off + 4)
+            if cmd == 0x2C and size >= 20:
+                return _le32(self.head, off + 16) != 0
+            off += size
+        return False
+
+    def loads(self):
+        """The libraries it loads, by the names in its load commands."""
+        out, off = [], 32
+        for _ in range(self.ncmds):
+            cmd, size = _le32(self.head, off), _le32(self.head, off + 4)
+            if cmd & 0x7FFFFFFF in (0xC, 0x18, 0x1F, 0x23) and size > 24:
+                at = _le32(self.head, off + 8)
+                out.append(bytes(self.head[off + at:off + size]).split(b"\0", 1)[0].decode("utf-8", "replace"))
+            off += size
+        return out
+
+    def loading(self, name, weak):
+        """The head with one more library to load, `name`; None when it loads it already. The command goes into the
+        room the linker left before the first section, with room kept for a signature's own command."""
+        if name in self.loads():
+            return None
+        raw = name.encode() + b"\0"
+        size = (24 + len(raw) + 7) & ~7
+        at = 32 + self.sizeofcmds
+        end = at + size + (0 if self.signature else 16)
+        if self.first_section is None or self.first_section < end or len(self.head) < end or any(self.head[at:end]):
+            raise SignError("no room for another library in this binary")
+        d = bytearray(self.head)
+        struct.pack_into("<II", d, 16, self.ncmds + 1, self.sizeofcmds + size)
+        struct.pack_into("<IIIIII", d, at, LC_LOAD_WEAK_DYLIB if weak else LC_LOAD_DYLIB, size, 24, 2, 0x10000, 0x10000)
+        d[at + 24:at + 24 + len(raw)] = raw
+        return bytes(d)
+
+
+def slices(f, length):
+    """Where the 64-bit code of the Mach-O file `f` starts and how long each part is: itself when it is thin."""
+    f.seek(0)
+    first = f.read(8)
+    if first[:4] != b"\xca\xfe\xba\xbe":
+        return [(0, length)]
+    head = first + f.read(20 * min(struct.unpack(">I", first[4:])[0], 16))
+    return [(at, size) for cpu, _, at, size in (s[:4] for s in fat_slices(head)) if cpu & CPU_ARCH_ABI64]
+
+
+def load_library(f, length, name, weak=False):
+    """Makes every 64-bit slice of the Mach-O file `f` (open for reading and writing) load `name`. Nothing is
+    written unless every slice has the room; whether anything changed."""
+    changes = []
+    for at, size in slices(f, length):
+        f.seek(at)
+        head = read_head(f, size)
+        head += read_exact(f, min(1024, size - len(head)))      # the new command's room
+        new = Thin(head, size).loading(name, weak)
+        if new is not None:
+            changes.append((at, new))
+    for at, new in changes:
+        f.seek(at)
+        f.write(new)
+    return bool(changes)
 
 
 def macho_uuid(data):

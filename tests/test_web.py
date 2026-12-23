@@ -309,7 +309,7 @@ class Web(unittest.TestCase):
         # read: it downloads the app itself (1.4.0).
         from baristore import store
         from baristore.device import session
-        app = {"name": "X"}
+        app = {"name": "X", "bundle_id": "x.y"}
         version = {"url": "https://s.example/x.ipa", "source_url": "https://s.example/s.json"}
         opened = []
         saved = store.sources, self.app._version, self.app.lc_sources, self.app.open_livecontainer

@@ -11,8 +11,12 @@ An app listing is optional. A news feed, a language pack or one install option c
 | icon | A single Base64 PNG without a data URL prefix, up to 64 KiB and 1024 × 1024. Used for the module and its actions. |
 | sources | An array of up to 100 public HTTPS source URLs. The Sources action asks before using BariStore's normal importer. |
 | featured | Up to 24 catalog bundle IDs or direct IPA listings. See the catalog example below. |
-| folder | Up to 24 original bundle IDs. A custom ID or team suffix applied by BariStore does not change the match. The host builds the My Apps view. |
-| news | An array of objects with a plain title and body. The module's News entry opens an article picker. |
+| minBariStore | The oldest BariStore that can use the module, such as `1.6.6`. Set it when you use anything newer than your users may have: the user is told which version is needed. BariStore before 1.6.6 only says that the module is not valid. |
+| assets | Files packed beside the manifest: a dictionary from a name to its lowercase SHA-256. Put them in an `assets` folder beside the JSON file and `pack.py` adds and checks them. The whole package is at most 12 MiB. |
+| appActions | Up to eight [buttons on your own apps](runtime.md#add-buttons-to-your-apps) in My Apps. |
+| devices | `tv`, `mobile` or both: [other devices](runtime.md#work-with-other-devices) the user can pair for this module. |
+| folder | `true` for the apps this module installed, shown as "Apps from …" in My Apps. Or up to 24 original bundle IDs. A custom ID or team suffix applied by BariStore does not change the match. The host builds the My Apps view. |
+| news | An array of objects with a plain title and body, and optionally a `date` (YYYY-MM-DD) and an https `url`. The module's News entry opens an article picker. |
 | language | A name and strings dictionary. See [the Italian example](examples/italiano.json) for the complete navigation allowlist. Select the pack under Language. Account, permission and signing text stays under host control. |
 | commands | A dictionary from a simple lower-case command name to settings, sources, featured, folder, news or requests. For a custom command, map its name to `run` and declare `runtime`. See [the guide command](examples/edition.json). |
 | settings | Boolean switches for declared features such as news, folder or processor. Installation choices stay on the app page. |
@@ -22,9 +26,9 @@ An app listing is optional. A news feed, a language pack or one install option c
 | processor | A fixed request for rename (string), icon (true to use the module PNG), increased_memory or remove_extensions (booleans). |
 | renameChoices | A list of up to 12 names including the default rename value. The user can choose one in Advanced. |
 | conflicts | A list of incompatible module IDs. Listing on either side is enough. |
-| wasm | Base64 WebAssembly. Use it for a [program](runtime.md) with `runtime` or a simple [eligibility check](#configure-installation) without it. |
-| runtime | Set `abi` to `json-1` and declare the [output fields](runtime.md#what-an-installation-can-request) in `outputs`. A command-only program can use `[]`. Requires `wasm`. |
-| preferences | Up to 16 module settings. Each has a title and a boolean default. Your program receives the chosen values. Requires `runtime`. See [an example](runtime.md#connect-your-own-code). |
+| wasm | Base64 WebAssembly, or the name of an asset. Use it for a [program](runtime.md) with `runtime` or a simple [eligibility check](#configure-installation) without it. |
+| runtime | Set `abi` to `json-1` and declare the [output fields](runtime.md#what-an-installation-can-request) in `outputs`. A command-only program can use `[]`. `access` and `handles` are for [programs that work on the IPA or with devices](runtime.md). Requires `wasm`. |
+| preferences | Up to 16 module settings. Each has a title and a default: true or false for a switch, a text for a line of text, or one of its `choices` (2–24 texts). Your program receives the chosen values. Requires `runtime`. See [an example](runtime.md#connect-your-own-code). |
 | destination | An alternative installer. See below. |
 | requests | A list containing apps, pairing or certificate. See below. |
 | updateURL | A direct public HTTPS URL to the next .bsm package, not a release page. |
@@ -43,7 +47,11 @@ Use a `featured` entry like the following in your manifest.
 
 The app joins its regular Featured category, search and All apps. Its detail page shows the module name. Sources → Module sources lists the provider separately from ordinary sources. Disabling it hides its listings. Supported categories are `games`, `entertainment`, `stores`, `utilities`, `developer`, `photo-video`, `social`, `lifestyle` and `other`. Each direct bundle ID must be unique within the module. The host checks the downloaded IPA's identifier before signing.
 
-A string entry references a matching app in an existing source and retains that source's attribution. Legacy entries with only a name and IPA URL use the normal Add IPA flow. Use a bundle ID for a full catalog page.
+A string entry references a matching app in an existing source and retains that source's attribution. A direct listing can also have `icon`, `description`, `screenshots` (up to 12 addresses), `size` in bytes, `date`, `minOS` and `notes`. Set `"platform": "tv"` for an Apple TV app: it is offered for a paired Apple TV and cannot be installed on this device. BariStore looks into the IPA as well, so an app for another kind of device, or for a newer system, is refused with the reason before it is signed.
+
+If your module changes the app or its install and another module or a source offers it too, the user is asked where to install it from. A copy that already came from you is not asked about again.
+
+Legacy entries with only a name and IPA URL use the normal Add IPA flow. Use a bundle ID for a full catalog page.
 
 ## Add a destination
 
@@ -90,11 +98,11 @@ Use `installOptions` to define a switch or a picker without adding anything to t
 }
 ```
 
-For a switch use `changes` and a boolean default. For a picker use 2–12 `choices` with a label and changes per choice. Zero means Off, 1 selects the first choice. Omitting the default starts off. The user can change either kind of control under Advanced before approving the installation. Pick a unique lowercase option ID starting with a letter. Digits and underscores are allowed. Option-level `targets` can further narrow the package's target list. Both lists use exact original IDs. The host rechecks the actual IPA before it applies any changes, independently of the custom signing ID.
+For a switch use `changes` and a boolean default. For a picker use 2–12 `choices` with a label and changes per choice. Zero means Off, 1 selects the first choice. Omitting the default starts off. The user can change either kind of control under Advanced before approving the installation. On your own app a default-on option is applied unless they turn it off. Pick a unique lowercase option ID starting with a letter. Digits and underscores are allowed. An option of a module with `ownAppsOnly` can be `"required": true`: it is a part of your app, on from the start and shown without Off. It needs a default, and your `settings` cannot hold `processor`. The user sees it on the app's page, in Permissions and in the review. [An example](examples/archive.json). Option-level `targets` can further narrow the package's target list. Both lists use exact original IDs. The host rechecks the actual IPA before it applies any changes, independently of the custom signing ID.
 
-Standard changes are `rename`, `icon`, `remove_extensions` and `increased_memory`. The `entitlements` form above requests the same memory capability. See [program outputs](runtime.md#what-an-installation-can-request) for resources, Info.plist, build selection and other profile flags. Modules cannot execute arbitrary signing code, add unapproved entitlements or obtain a signing key. A request is not a guarantee that Apple will grant the capability.
+Standard changes are `rename`, `icon`, `remove_extensions` and `increased_memory`. The `entitlements` form above requests the same memory capability. See [program outputs](runtime.md#what-an-installation-can-request) for files, libraries, Info.plist, build selection and other profile flags. Modules cannot add unapproved entitlements or obtain a signing key. A request is not a guarantee that Apple will grant the capability.
 
-BariStore owns the review sheet, signing and installation. Even a default-on change requires explicit review. The module has no access to the original archive, profiles, signing material, logs or other module data. A conflict in even one field blocks the combination. A revision change invalidates a pending approval. Accepted options belong to the installed app for later re-signing. The module itself does not rerun on refresh.
+BariStore owns the review sheet, signing and installation. Even a default-on change requires explicit review. The module has no access to profiles, signing material, logs or other module data. A conflict in even one field blocks the combination. A revision change invalidates a pending approval. Accepted options belong to the installed app for later re-signing. The module itself does not rerun on refresh.
 
 Use the [JSON runtime](runtime.md) for custom programs. Without a runtime declaration, the original integer decision function remains available. Export `accept(i32) -> i32`. Input bit 0 means Remove Extensions, bit 1 means Increased Memory Limit. Returning 1 allows the declared patch. Other results, a trap or a timeout stop it. Only type, function, export and code sections are allowed. No memory, imports, DOM or host callbacks. The code must fit 32 KiB. BariStore runs it in a disposable worker with a 1.2 second deadline. [The example](examples/sandbox.json) accepts every input. Its WebAssembly text is `(module (func (export "accept") (param i32) (result i32) i32.const 1))`. WebKit support on an actual device is still unverified.
 
@@ -142,7 +150,7 @@ The optional signature.json contains Base64 key and signature fields. Sign the e
 
 A repository serves `{"schema":1,"modules":[{"id":"org.example.labels","name":"Labels","url":"https://example.org/Labels.bsm","sha256":"…"}]}`. Supply the full lowercase SHA-256 of the archive. Each entry is checked again when downloaded. Users can add a repository by URL. Submit a module through [Community Modules](https://github.com/barismd/BariStore-Modules).
 
-Removing a module deletes its package, preferences and access preferences. Installed apps, applied app options, explicitly imported sources and files already delivered to another app are independent user data. Remove those separately if necessary.
+Removing a module deletes its package, preferences, permissions and paired devices. Installed apps, applied app options, explicitly imported sources and files already delivered to another app are independent user data. Remove those separately if necessary.
 
 ## Offer a private download
 

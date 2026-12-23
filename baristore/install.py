@@ -9,12 +9,14 @@ import json
 import os
 import pkgutil
 import plistlib
+import re
 import secrets
+import shutil
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from . import der, icons, state, store
+from . import der, icons, package, state, store
 from .apple import portal as portal_mod
 from .device import services
 from .log import line as log
@@ -64,26 +66,38 @@ class Options:
     (an app installed before 1.3.4 has an App ID for each); keep_id: signed
     with a certificate, the app keeps its own identifier, so the
     notifications sent to it reach it (issue 57; an app installed before
-    keeps the identifier it has)."""
+    keeps the identifier it has); entitlements: what a module asks of the main
+    app's profile (True: it must grant it, False: it is left out);
+    keep_signature: a module's app installed as it is signed, by whom it is,
+    with nothing of BariStore's in it; effects: 1.6's modules (modules.settle)."""
 
     def __init__(self, remove_extensions=False, increased_memory=False, icon="", copy="", main_profile=False,
-                 keep_id=False, rename="", effects=None):
+                 keep_id=False, rename="", effects=None, entitlements=None, keep_signature=False):
         self.remove_extensions, self.increased_memory, self.icon = remove_extensions, increased_memory, icon
         self.rename = clean_name(rename)
         self.effects = dict(effects) if isinstance(effects, dict) else {}
+        self.entitlements = {k: v for k, v in entitlements.items() if isinstance(k, str) and isinstance(v, bool)} \
+            if isinstance(entitlements, dict) else {}
+        self.keep_signature = keep_signature
         self.copy = copy if copy in LIVECONTAINER_COPIES else ""
         self.main_profile, self.keep_id = main_profile, keep_id
 
     def json(self):
         return {"remove_extensions": self.remove_extensions, "increased_memory": self.increased_memory,
-                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id, "rename": self.rename, **({"effects": self.effects} if self.effects else {})}
+                "icon": self.icon, "copy": self.copy, "main_profile": self.main_profile, "keep_id": self.keep_id, "rename": self.rename,
+                **{k: getattr(self, k) for k in ("effects", "entitlements", "keep_signature") if getattr(self, k)}}
+
+    def but(self, **changes):
+        """These options with `changes`."""
+        return Options.of({**self.json(), **changes})
 
     @classmethod
     def of(cls, d):
         d = d if isinstance(d, dict) else {}
         text = lambda k: d.get(k) if isinstance(d.get(k), str) else ""
         return cls(d.get("remove_extensions") is True, d.get("increased_memory") is True, text("icon"), text("copy"),
-                   d.get("main_profile") is True, d.get("keep_id") is True, text("rename"), d.get("effects"))
+                   d.get("main_profile") is True, d.get("keep_id") is True, text("rename"), d.get("effects"), d.get("entitlements"),
+                   d.get("keep_signature") is True)
 
 
 # Installed: what BariStore keeps of an app it installed (installed.json).
@@ -91,7 +105,7 @@ FIELDS = {"bundle_id": "", "original_id": "", "name": "", "version": "", "source
           "team": "", "expires": 0, "installed_at": 0, "icon_url": "", "ids": {}, "increased_memory": False,
           "kind": "", "cert_serial": "", "store_key": "", "origin": "", "channel": "", "custom_icon": "",
           "lc_cert": "", "jit_requests": [], "jit_read": False, "version_date": "", "ipa_version": "",
-          "ipa_build": "", "ipa_id": "", "profile_groups": {}}
+          "ipa_build": "", "ipa_id": "", "profile_groups": {}, "modules": {}}
 
 
 class Installed:
@@ -108,6 +122,7 @@ class Installed:
     the IPA it was signed from says (CFBundleShortVersionString,
     CFBundleVersion), written at every signing: a refresh never changes them
     (issue 56);
+    modules: what changed it before it was signed (modules.remembered);
     jit_requests: the kinds of JIT request found in its code when it was
     signed (codesign.jit_requests), or since (`jit_read`: whether its code
     was read; apps 1.3.2 and older signed were not)."""
@@ -151,9 +166,7 @@ class Installed:
     def signing_options(self):
         """The options the app is signed with again (an update, a full
         refresh): its own, and Increased Memory Limit kept once it has it."""
-        o = self.options
-        return Options(o.remove_extensions, o.increased_memory or self.increased_memory, o.icon, o.copy,
-                       o.main_profile, o.keep_id, o.rename, o.effects)
+        return self.options.but(increased_memory=self.options.increased_memory or self.increased_memory)
 
 
 def custom_identifier(typed, team):
@@ -343,7 +356,8 @@ class Context:
     user's choice (None: cancelled), the App ID choice, and on a refresh the
     app's identifier and its bundles' identifiers (`previous`)."""
 
-    def __init__(self, gs, account, team, udid, device_name, session, ask, reuse=None, previous=None):
+    def __init__(self, gs, account, team, udid, device_name, session, ask, reuse=None, previous=None, tv=False):
+        self.tv = tv
         self.gs, self.account, self.team = gs, account, team
         self.udid, self.device_name, self.session, self.ask = udid, device_name, session, ask
         self.reuse, self.previous = reuse or Reuse(), previous
@@ -547,9 +561,6 @@ def read_ipa(ipa_path, opts, team, status, progress):
     if opts.copy:
         bundle.livecontainer_copy(ipa, opts.copy, team)
     main = ipa.main_app()
-    if opts.effects:
-        from . import modules
-        modules.apply_resources(ipa, main, opts)
     if opts.rename:
         bundle.rename_app(ipa, main, opts.rename)
     if opts.icon:
@@ -564,6 +575,82 @@ def read_ipa(ipa_path, opts, team, status, progress):
     return ipa, main
 
 
+def wanted_entitlements(opts, entitlements):
+    """What a module asked of the main app's profile (`Options.entitlements`)."""
+    for key, on in opts.entitlements.items():
+        if not on:
+            entitlements.pop(key, None)
+        elif entitlements.get(key) is not True:
+            raise InstallError("The signing profile does not allow %s." % key)
+
+
+NOT_FOR_TV, FOR_TV = "This app is not made for Apple TV.", "This app is for Apple TV."
+
+
+def fits(ipa_path, facts, tv=False):
+    """Raises InstallError when the app in `ipa_path` is not for the device it would go to: another kind of device, an
+    iPad's app on an iPhone, a newer system. Asked before anything is signed: iOS says it only after all of it was
+    sent. `facts`: the device's ProductType and OSVersion, as far as they are known; `tv`: it is an Apple TV."""
+    pack = package.Package(ipa_path)
+    try:
+        info = pack.info()
+    finally:
+        pack.close()
+    platforms = info.get("CFBundleSupportedPlatforms")
+    if isinstance(platforms, list) and platforms and ("AppleTVOS" if tv else "iPhoneOS") not in platforms:
+        raise InstallError(NOT_FOR_TV if tv else FOR_TV if "AppleTVOS" in platforms else
+                           "This app is not made for iPhone and iPad.")
+    families = info.get("UIDeviceFamily")
+    families = [str(f) for f in (families if isinstance(families, list) else [families]) if f]
+    if families and "3" in families and len(families) == 1 and not tv:
+        raise InstallError(FOR_TV)
+    if families == ["2"] and str(facts.get("ProductType") or "").startswith(("iPhone", "iPod")):
+        raise InstallError("This app is for iPad only.")
+
+    def number(v):
+        parts = [int(n) for n in re.findall(r"\d+", str(v or ""))[:3]]
+        return parts + [0] * (3 - len(parts)) if parts else None
+    wants, has = number(info.get("MinimumOSVersion")), number(facts.get("OSVersion"))
+    if wants and has and wants > has:
+        raise InstallError("This app needs %s %s; the device has %s." % (
+            "tvOS" if tv else "iOS", info["MinimumOSVersion"], facts["OSVersion"]))
+
+
+def as_signed(ipa_path, udid):
+    """An IPA installed as whoever made it signed it (`Options.keep_signature`): what is looked at is whether iOS can
+    take it at all, so a wrong one is said here and not after it was sent. No profile inside is an App Store app:
+    it does not expire, and runs where its licence (SC_Info) is this device's Apple ID's."""
+    pack = package.Package(ipa_path)
+    try:
+        info = pack.info()
+        executable, main_id = info.get("CFBundleExecutable"), info.get("CFBundleIdentifier")
+        if not isinstance(executable, str) or not isinstance(main_id, str):
+            raise InstallError("The app's Info.plist cannot be read.")
+        signed, encrypted = pack.signature(executable)
+        if not signed:
+            raise InstallError("This app is not signed: it cannot be installed as it is.")
+        files = {p.casefold() for p, _ in pack.list()}
+        if encrypted and "sc_info/%s.sinf" % executable.casefold() not in files:
+            raise InstallError("This App Store app has no licence in its IPA: iOS would not open it.")
+        expires = 0
+        if "embedded.mobileprovision" in files:
+            p = bundle.profile_plist(pack.read("embedded.mobileprovision"))
+            expires = der.unix(p.get("ExpirationDate")) or 0
+            devices = p.get("ProvisionedDevices")
+            if 0 < expires <= now():
+                raise InstallError("This app's signature has expired.")
+            if isinstance(devices, list) and udid and udid not in devices:
+                raise InstallError("This app is signed for other devices.")
+        version = info.get("CFBundleShortVersionString") or info.get("CFBundleVersion") or ""
+        ids = {pack.root.rstrip("/") + ("/" + d if d else ""): i for d, i, _ in pack.bundles()
+               if i and (not d or d.endswith(".appex"))}
+    finally:
+        pack.close()
+    with open(ipa_path, "rb") as src, open(signed_path(), "wb") as out:
+        shutil.copyfileobj(src, out, 1 << 20)
+    return Prepared(signed_path(), os.path.getsize(ipa_path), main_id, expires, str(version), ids, False, "", "", [])
+
+
 def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
     """Prepares App IDs/profiles and signs. First Apple is asked what every
     app needs (`holder[0]`, the task's Shared, unless it has it already),
@@ -574,7 +661,7 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
     SideStore's Use Main Profile and AltSign sign them (an extension's
     identifier need not match its profile's App ID; LiveContainer's own
     guide installs it so)."""
-    portal = portal_mod.Portal(ctx.gs, ctx.account)
+    portal = portal_mod.Portal(ctx.gs, ctx.account, ctx.tv)
     team = ctx.team.id
     if holder[0] is None:
         holder[0] = shared(portal, team, ctx.udid, ctx.device_name, ctx.session, ctx.ask)
@@ -667,9 +754,8 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
             entitlements.pop(INCREASED_MEMORY, None)
         entitlements["application-identifier"] = "%s.%s" % (team, app_id)
         entitlements["com.apple.developer.team-identifier"] = team
-        if opts.effects and b.dir == main.dir:
-            from . import modules
-            modules.profile_effects(opts, main.id, entitlements)
+        if b.dir == main.dir:
+            wanted_entitlements(opts, entitlements)
         plan_bundles[b.dir] = bundle.Signing(ids[b.dir], profile, entitlements)
     # Bundle names alone are not proof of origin. Before embedding the
     # private key, let the host check the user's grant for this exact IPA.
@@ -972,8 +1058,25 @@ def landed(entry, before, apps):
     app = lambda listed: next((a for a in listed if a.get("CFBundleIdentifier") == entry.bundle_id), None)
     old, new = app(before), app(apps)
     return bool(new and entry.ipa_build and entry.ipa_version and new.get("CFBundleVersion") == entry.ipa_build and
-                new.get("CFBundleShortVersionString") == entry.ipa_version and new.get("ProfileValidated") is True and
+                new.get("CFBundleShortVersionString") == entry.ipa_version and
+                (new.get("ProfileValidated") is True or entry.options.keep_signature) and
                 (old is None or bool(old.get("Path") and new.get("Path")) and old["Path"] != new["Path"]))
+
+
+def store_licence(ipa_path):
+    """What iOS is told of an App Store app beside its IPA: its iTunesMetadata.plist and its licence, as the App Store's
+    own tools send them. None for an app with a profile."""
+    with bundle.archive(ipa_path) as z:
+        names = z.namelist()
+        if any(n.count("/") == 2 and n.endswith("/embedded.mobileprovision") for n in names):
+            return None
+        out = {}
+        if "iTunesMetadata.plist" in names:
+            out["iTunesMetadata"] = z.read("iTunesMetadata.plist")
+        sinf = next((n for n in names if n.count("/") == 3 and "/SC_Info/" in n and n.endswith(".sinf")), None)
+        if sinf:
+            out["ApplicationSINF"] = z.read(sinf)
+        return out
 
 
 def install_signed(session, signed, entry, status, confirm=None):
@@ -981,7 +1084,8 @@ def install_signed(session, signed, entry, status, confirm=None):
     there after all when the answer to the install was lost."""
     try:
         try:
-            services.install(session, signed, status)
+            services.install(session, signed, status,
+                             store_licence(signed) if entry.options.keep_signature else None)
         except services.InstallUnconfirmed:
             # A lost reply is not permission to send the package twice.
             if confirm is None or not confirm():

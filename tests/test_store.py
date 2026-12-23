@@ -213,8 +213,8 @@ class Store(unittest.TestCase):
                                      % len(ipa) + ipa)
 
         threading.Thread(target=serve, daemon=True).start()
-        old = store._client
-        store._client = http.Client(timeout=10, fresh=True)
+        old = dict(store._clients)
+        store._clients[False] = http.Client(timeout=10, fresh=True)
         try:
             v = lambda name, **kw: {"url": "http://127.0.0.1:%d/%s" % (port, name), "version": "1", "date": name,
                                     "size": kw.get("size", 0), "sha256": kw.get("sha256", "")}
@@ -232,7 +232,8 @@ class Store(unittest.TestCase):
                     store.download(v(name, **kw), lambda d, t: None)
                 self.assertFalse(os.path.exists(store.cache_path(v(name, **kw))))
         finally:
-            store._client = old
+            store._clients.clear()
+            store._clients.update(old)
             helpers.stop(listener)
 
     def test_appnest_nightly(self):
@@ -744,7 +745,7 @@ class MainProfile(unittest.TestCase):
     def setUp(self):
         self.portal = FakePortal(self.cert.der)
         saved = install.portal_mod.Portal, install.chain_for
-        install.portal_mod.Portal = lambda gs, account: self.portal
+        install.portal_mod.Portal = lambda gs, account, tv=False: self.portal
         install.chain_for = lambda leaf_info: []   # a self-signed certificate: no Apple chain
         self.addCleanup(lambda: (setattr(install.portal_mod, "Portal", saved[0]),
                                  setattr(install, "chain_for", saved[1])))

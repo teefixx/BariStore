@@ -7,8 +7,10 @@ import base64
 import json
 import socket
 
-from .. import crypto
-from ..pairing import tlv8
+from .. import crypto, srp
+from ..log import line as log
+from ..pairing import opack, tlv8
+from ..pairing.identity import MODEL, HostIdentity, PairingRecord, Peer
 
 WIRE_VERSION = 19
 
@@ -19,6 +21,14 @@ class NotPaired(Exception):
 
 class VerifyError(Exception):
     pass
+
+
+class WrongPin(VerifyError):
+    """The code typed is not the one the device shows."""
+
+
+class Stranger(VerifyError):
+    """What answered did not prove that it is the paired device: it is told nothing more."""
 
 
 class Refused(VerifyError):
@@ -95,23 +105,37 @@ class Control:
         except (OSError, ValueError) as e:
             raise VerifyError(str(e)) from e
 
-    def _pairing_data(self, data, new_session):
+    def _pairing_data(self, data, new_session, kind="verifyManualPairing", **more):
         self._send_plain({"event": {"_0": {"pairingData": {"_0": {
-            "data": base64.b64encode(data).decode(), "kind": "verifyManualPairing", "startNewSession": new_session}}}}})
+            "data": base64.b64encode(data).decode(), "kind": kind, "startNewSession": new_session, **more}}}}})
 
     def _recv_pairing_data(self):
         reply = self._recv()
+        while _at(reply, "message", "plain", "_0", "event", "_0", "awaitingUserConsent") is not None:
+            reply = self._recv()        # its user is asked first
         data = _at(reply, "message", "plain", "_0", "event", "_0", "pairingData", "_0", "data")
         if not isinstance(data, str):
-            raise VerifyError("no pair-verify data in %s" % json.dumps(reply)[:300])
+            raise VerifyError("no pairing data in %s" % json.dumps(reply)[:300])
         try:
             return tlv8.decode(base64.b64decode(data))
         except Exception as e:
             raise VerifyError(str(e)) from e
 
     @classmethod
-    def open(cls, host, port, record):
-        """Raises NotPaired, Refused (nothing listens there) or VerifyError."""
+    def open(cls, host, port, record, identified=False):
+        """Raises NotPaired, Refused (nothing listens there) or VerifyError; with `identified` Stranger for one that
+        does not prove it is the paired device."""
+        c, _ = cls.dial(host, port)
+        try:
+            c._verify(record, identified)
+        except BaseException:
+            c.close()
+            raise
+        return c
+
+    @classmethod
+    def dial(cls, host, port):
+        """A connection greeted: (it, what the device says of itself)."""
         try:
             sock = socket.create_connection((host, port), timeout=8)
         except socket.timeout:
@@ -125,14 +149,85 @@ class Control:
         c = cls(sock)
         try:
             c._send_plain(handshake())
-            c._recv()
-            c._verify(record)
+            reply = c._recv()
         except BaseException:
             c.close()
             raise
-        return c
+        about = _at(reply, "message", "plain", "_0", "response", "_1", "handshake", "_0", "peerDeviceInfo")
+        return c, about if isinstance(about, dict) else {}
 
-    def _verify(self, record):
+    @classmethod
+    def pair(cls, host, port, name, pin):
+        """Pairs with a device that shows a code (an Apple TV on its Remote App and Devices page): pair-setup M1-M6 as
+        the controller, the other side of pairing/host.py. `pin(its name)`: the code its user reads there, None to
+        stop. The PairingRecord, with an identity made for this device alone; WrongPin for another code."""
+        c, about = cls.dial(host, port)
+        try:
+            return c._setup(HostIdentity.generate(), name, about, pin)
+        finally:
+            c.close()
+
+    def _setup(self, identity, name, about, pin):
+        said = lambda d, k: d[k] if isinstance(d.get(k), str) else ""
+        send = lambda new, *entries, **more: self._pairing_data(tlv8.encode(entries), new, "setupManualPairing", **more)
+        send(True, (tlv8.METHOD, b"\x00"), (tlv8.STATE, b"\x01"), sendingHost=name)
+        m2 = self._recv_pairing_data()
+        if tlv8.ERROR in m2 or tlv8.SALT not in m2 or tlv8.PUBLIC_KEY not in m2:
+            raise VerifyError("the device did not start pairing")
+        code = pin(said(about, "name"))
+        if code is None:
+            raise VerifyError("cancelled")
+        client = srp.Client(srp.PAIR_SETUP)
+        salt = m2[tlv8.SALT]
+        session = client.process(b"Pair-Setup", salt, m2[tlv8.PUBLIC_KEY],
+                                 srp.x_with_user(srp.PAIR_SETUP, salt, b"Pair-Setup", code.encode()))
+        send(False, (tlv8.STATE, b"\x03"), (tlv8.PUBLIC_KEY, client.public()), (tlv8.PROOF, session.client_proof))
+        m4 = self._recv_pairing_data()
+        if tlv8.ERROR in m4:
+            raise WrongPin()
+        if not srp.same(m4.get(tlv8.PROOF, b""), session.server_proof):
+            raise VerifyError("the device's proof is wrong")
+        key = crypto.hkdf_sha512(session.key, b"Pair-Setup-Encrypt-Salt", b"Pair-Setup-Encrypt-Info")
+        signed = crypto.hkdf_sha512(session.key, b"Pair-Setup-Controller-Sign-Salt",
+                                    b"Pair-Setup-Controller-Sign-Info")
+        own, public = identity.identifier.encode(), identity.public_key()
+        info = opack.encode({
+            "altIRK": identity.alt_irk, "btAddr": "11:22:33:44:55:66", "mac": bytes((0x11, 0x22, 0x33, 0x44, 0x55, 0x66)),
+            "remotepairing_serial_number": "AAAAAAAAAAAA", "accountID": identity.identifier, "model": MODEL,
+            "name": name})
+        inner = tlv8.encode([(tlv8.IDENTIFIER, own), (tlv8.PUBLIC_KEY, public),
+                             (tlv8.SIGNATURE, identity.sign(signed + own + public)), (tlv8.INFO, info)])
+        send(False, (tlv8.ENCRYPTED_DATA, crypto.chacha_seal(key, b"\0\0\0\0PS-Msg05", inner)), (tlv8.STATE, b"\x05"))
+        m6 = self._recv_pairing_data()
+        try:
+            device = tlv8.decode(crypto.chacha_open(key, b"\0\0\0\0PS-Msg06", m6[tlv8.ENCRYPTED_DATA]))
+            info = opack.decode(device[tlv8.INFO]) if tlv8.INFO in device else {}
+        except (KeyError, ValueError) as e:
+            raise VerifyError("the device did not finish pairing") from e
+        info = info if isinstance(info, dict) else {}
+        irk = info.get("altIRK")
+        return PairingRecord(identity, Peer(
+            said(about, "udid") or said(info, "remotepairing_udid"), said(about, "identifier"),
+            said(about, "name") or said(info, "name"), said(about, "model") or said(info, "model"),
+            irk if isinstance(irk, bytes) else b"", device.get(tlv8.PUBLIC_KEY, b"")))
+
+    def _identified(self, m2, key, record, public, device):
+        """Whether M2 is signed by the device of `record`; the log says why when it is not. This device's own answers
+        come through the loopback and need no proof; whatever answers on the Wi-Fi does."""
+        why = ""
+        try:
+            inner = tlv8.decode(crypto.chacha_open(key, b"\0\0\0\0PV-Msg02", m2[tlv8.ENCRYPTED_DATA]))
+            if not crypto.ed25519_valid(record.peer.public_key, inner[tlv8.SIGNATURE],
+                                        device + inner[tlv8.IDENTIFIER] + public):
+                why = "the signature is not the paired device's"
+        except KeyError:
+            why = "it sent no signature"
+        except ValueError:
+            why = "its signature cannot be read"
+        log("device: its identity: %s" % (why or "proven"))
+        return not why
+
+    def _verify(self, record, identified):
         private, public = crypto.x25519_pair()
         self._pairing_data(tlv8.encode([(tlv8.STATE, b"\x01"), (tlv8.PUBLIC_KEY, public)]), True)
         m2 = self._recv_pairing_data()
@@ -143,6 +238,8 @@ class Control:
             raise VerifyError("pair-verify M2 without a 32-byte key")
         self.psk = crypto.x25519_shared(private, device)
         key = crypto.hkdf_sha512(self.psk, b"Pair-Verify-Encrypt-Salt", b"Pair-Verify-Encrypt-Info")
+        if not self._identified(m2, key, record, public, device) and identified:
+            raise Stranger()
         identifier = record.host.identifier.encode()
         signature = record.host.sign(public + identifier + device)
         inner = tlv8.encode([(tlv8.IDENTIFIER, identifier), (tlv8.SIGNATURE, signature)])

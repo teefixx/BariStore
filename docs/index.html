@@ -121,11 +121,8 @@ section { padding: 72px 0 0; }
   background:#fff9; border:1px solid #132d6255; transition:width .2s; }
 .seg button[aria-selected=true]::before { width:30px; background:#fff; }
 .caption { text-align:center; font-size:14px; max-width:300px; }
-.tasks, .quick { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:center; }
+.quick { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:center; }
 .quick { margin:16px auto; gap:12px 24px; }
-.tasks { max-width:340px; }
-.tasks button { color:inherit; background:none; border:1px solid currentColor; font:inherit; font-size:14px; cursor:pointer; border-radius:18px; padding:8px 12px; }
-.tasks button[aria-pressed=true] { color:#102d60; background:white; }
 #start-install .cmd { display:flex; }
 /* Four facts: one card, four tiles, each with its icon */
 .facts { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 0; }
@@ -384,11 +381,6 @@ section > :not(.head) { grid-column:2; min-width:0; }
           <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/my-apps.jpg"><img draggable="false" src="screens/my-apps.jpg" alt="My Apps: installed apps and the days they have left" loading="lazy" data-ta="alt"></picture>
           <picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/lc-apps.jpg"><img draggable="false" src="screens/lc-apps.jpg" alt="My Apps › In LiveContainer" loading="lazy" data-ta="alt"></picture>
         </div>
-      </div>
-      <div class="tasks">
-        <button type="button" data-shot="0" data-t>Sources and updates</button>
-        <button type="button" data-shot="2" data-t>Install</button>
-        <button type="button" data-shot="3" data-t>My Apps</button>
       </div>
       <div class="seg" role="tablist" aria-label="Screens" data-ta="aria-label">
         <button type="button" role="tab" aria-selected="false" aria-label="Featured" data-ta="aria-label"></button>
@@ -712,13 +704,10 @@ const captions = ["Apps and sources to install", "What your sources post", "An a
 let shot = 2;
 function showShot(i) {
   shot = (i + shots.length) % shots.length;
-  for (const b of document.querySelectorAll("[data-shot]"))
-    b.setAttribute("aria-pressed", String(+b.dataset.shot === (shot < 2 ? 0 : shot === 2 ? 2 : 3)));
   shots.forEach((s, k) => { s.classList.toggle("on", k === shot); s.hidden = k !== shot; });
   segs.forEach((b, k) => b.setAttribute("aria-selected", String(k === shot)));
   document.getElementById("caption").textContent = t(captions[shot]);
 }
-for (const b of document.querySelectorAll("[data-shot]")) b.onclick = () => showShot(+b.dataset.shot);
 segs.forEach((b, k) => b.addEventListener("click", () => { showShot(k); }));
 document.querySelector(".seg").addEventListener("keydown", e => {
   if (!["ArrowLeft","ArrowRight"].includes(e.key)) return;

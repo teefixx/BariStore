@@ -2,18 +2,133 @@
 
 Use a program when the result depends on an app, a user choice or a calculation. For a fixed change, [one installation option](reference.md#configure-installation) is enough.
 
-## Run the example
+There are two kinds, and `runtime.access` tells them apart.
 
-1. In the project root run `python3 docs/modules/pack.py docs/modules/examples/edition.json Edition.bsm`.
-2. Add the file in Modules. Open Notes Edition and tap **guide**. The same command works from Shortcuts or `baristore module org.example.edition guide`.
-3. For your own test IPA, change `org.demo.notes` in [edition.json](examples/edition.json) to its original bundle ID and repack into a new file. Remove the old example before importing the same version.
-4. Open Advanced for that IPA, enable Notes Edition and review the file change. The signed app gets `edition.txt`. The source IPA stays unchanged.
+| | Without `access` | With `"access"`: `ipa`, `devices`, `documents` |
+| --- | --- | --- |
+| Runs | While the user reviews the install, or on a command | Inside the install or the command, with its progress on screen |
+| Can do | Calculate and answer with changes | Read and change every file of the app, show its progress, ask the user, work with paired devices |
+| Imports | None | `baristore.call` and `baristore.take` |
+| Limits | 128 KiB program, 1 MiB memory, 1.2 seconds | 4 MiB program, 64 MiB memory, as long as it needs |
 
-[Program source](examples/edition.wat) · [Manifest with compiled program](examples/edition.json)
+Neither kind has a network, sockets, the page, files of BariStore or a signing key. Everything goes through BariStore, which checks each request.
 
-## Connect your own code
+## Change an IPA
 
-Compile a standalone WebAssembly module. For the sample, use `wat2wasm docs/modules/examples/edition.wat -o edition.wasm`. Base64-encode the binary into the manifest's `wasm` field. Declare the output fields your code can request.
+[workshop.wat](examples/workshop.wat) adds a file to an app, sets an Info.plist key, reports its progress and renames the app. [Its manifest](examples/workshop.json) declares the access:
+
+```json
+{
+  "minBariStore": "1.6.6",
+  "targets": ["org.demo.notes"],
+  "assets": {"welcome.txt": "<sha256>"},
+  "wasm": "<base64 or the name of an asset>",
+  "runtime": {"abi": "json-1", "access": ["ipa", "documents"], "outputs": ["rename"], "handles": ["rename"]},
+  "installOptions": [{"id": "workshop", "title": "Add the notebook", "changes": {}}]
+}
+```
+
+Try it with `python3 docs/modules/pack.py docs/modules/examples/workshop.json Workshop.bsm`, then change `org.demo.notes` to the original bundle ID of your own test IPA and turn the option on under Advanced.
+
+The program works on a copy. What it changed is written as one new IPA after it ended well, then signed and installed. If it stops, traps, is cancelled or fails, nothing is installed and the original stays as it was. On a refresh the changed IPA is signed again without running the program. An update of the app runs it again with the same choices while the module is unchanged. Otherwise BariStore asks the user to install the app again.
+
+### The two calls
+
+```
+(import "baristore" "call" (func (param i32 i32 i32 i32) (result i32)))
+(import "baristore" "take" (func (param i32 i32) (result i32)))
+```
+
+`call(request, size, data, dataSize)` sends one JSON request, with bytes beside it for `write` (otherwise 0, 0). It returns the size of the answer. A negative number means the request was refused: its absolute value is the size of the reason. `take(pointer, capacity)` copies the next part of the answer into memory and returns how much it copied. Call it until it returns 0, or ignore the answer.
+
+Export **memory** (one, with a maximum of at most 1024 pages) and **run(i32) → i32**. BariStore writes the input as JSON at offset zero and passes its size. Return the size of your JSON result, also at offset zero. A refused request is not the end: the program may go on. A trap ends it.
+
+### Requests
+
+| Request | Answer |
+| --- | --- |
+| `{"op":"stage","text":"Adding files","percent":40}` | Shown on the task's square at once. `percent` is optional. |
+| `{"op":"ask","text":"Which theme?","options":["Light","Dark"]}` | `{"index":0}`. The user can also cancel the task. |
+| `{"op":"files","path":"Frameworks"}` | `{"files":[{"path","size"}]}`. Without `path` the whole app. |
+| `{"op":"bundles"}` | `{"bundles":[{"path","id","executable"}]}`: the app (`""`), its extensions and frameworks. |
+| `{"op":"read","path":"Theme.json","at":0,"length":65536}` | The bytes, at most 4 MiB at a time. `asset` instead of `path` reads one of the module's own files. |
+| `{"op":"write","path":"Theme.json"}` with bytes | Replaces or adds a file. With `at` the bytes go there, so a large file is written in pieces of up to 4 MiB. With `asset` that file of the module is written. |
+| `{"op":"remove","path":"Watch"}` | A file or a whole folder. The main executable and Info.plist stay. |
+| `{"op":"info"}` | Info.plist as JSON. With `set` its keys are changed, `null` removes one. `bundle` names another bundle than the app. |
+| `{"op":"load","path":"Frameworks/Kit.dylib"}` | The app loads this arm64 library when it starts. `weak: true` lets the app start without it, `bundle` names an extension. |
+
+Paths are the app's own, such as `Frameworks/Kit.dylib`, and cannot leave it. Binary values of Info.plist are `{"$data":"<base64>"}`. The bundle identifier and executable of existing bundles stay, because BariStore signs by them. To add an extension, first use `info` with `bundle` and `set` naming its identifier and executable, then write its files. Everything the app contains is signed by BariStore afterwards.
+
+The input is `{"event":"process","bundleID","version","build","values","preferences","ios"}`. Return `{"changes":{}}` or signing choices declared in `outputs`: `rename`, `icon`, `remove_extensions`, `increased_memory` and `entitlements`.
+
+### Take over a step
+
+`handles` lists what the module does itself: `rename`, `icon` or `remove_extensions`. The matching control disappears from Advanced and BariStore leaves that step out, so the two cannot undo each other. Checks that protect the user (identifiers, paths, signing, the device's compatibility) cannot be taken over.
+
+### Several modules
+
+Modules run one after another, each on what the one before left. A file, an Info.plist key or an option belongs to the first module that changed it. If a second one wants something else there, the install stops before anything is installed. Libraries add up.
+
+## Install an app as it is signed
+
+`{"changes":{"keep_signature":true}}` installs an IPA with the signature it has. BariStore does not sign it, needs no Apple ID for it and does not refresh it. It cannot be combined with changes to the app. [archive.json](examples/archive.json) is a store that does this and lists its apps in My Apps.
+
+iOS still decides. It opens an ad hoc or enterprise app only while its profile is valid for the device, and an App Store IPA only with its own licence for the Apple ID on the device. BariStore looks at the signature, the date, the device list and whether the licence file is there before it sends the app. It does not remove or replace App Store protection.
+
+## Work with other devices
+
+A module with `"devices": ["tv","mobile"]` gets **Paired devices** in its settings, a row for each device in My Apps ("Ada's iPad", "Living Room") and **Other Installs → Install on …** on app pages. No program is needed for that. Pairing, signing, installing, the list of installed apps, Refresh and Delete are BariStore's.
+
+* The user is asked before the module may use other devices and can turn it off again in its settings. Removing the module removes the pairings.
+* The user pairs each device on that device. `tv` is an Apple TV on **Settings → Remotes and Devices → Remote App and Devices**, `mobile` an iPhone or iPad on **Settings → Privacy & Security → Developer Mode**.
+* BariStore connects only to paired devices on the same Wi-Fi. If the address changed, it looks for the device again and lets it prove its identity before anything is sent. Nothing runs in the background.
+* A module never gets an address, a socket or a pairing record.
+* Each app is checked for the device: Apple TV apps go to an Apple TV only, iPhone and iPad apps not to an Apple TV, and the system version must fit.
+
+A program with `"access": ["devices"]` can also use these requests, from a command or during an install. [sideload.wat](examples/sideload.wat) refreshes every device.
+
+| Request | Answer |
+| --- | --- |
+| `{"op":"devices"}` | `{"devices":[{"id","name","kind","apps":[{"bundleID","name","version","expires"}]}]}`, only this module's devices |
+| `{"op":"device_refresh","device":"<id>"}` | `{"message"}` |
+| `{"op":"device_install","device":"<id>","ipa":"https://…"}` | The user confirms, then `{"message"}` |
+| `{"op":"device_remove","device":"<id>","bundleID":"…"}` | The user confirms, then `{"message"}` |
+
+A command returns `{"message":"Done"}`, shown as plain text. Its input is `{"event":"command","command","preferences"}`. Commands with access need BariStore's page open.
+
+## Add buttons to your apps
+
+`appActions` puts up to eight buttons on the page and in the menu of the apps your module installed or changed, never on others.
+
+```json
+"appActions": [
+  {"id": "open", "title": "Open the notebook", "open": "demonotes://notebook"},
+  {"id": "note", "title": "Write a first note", "targets": ["org.demo.notes"]}
+]
+```
+
+- With `open` the button opens the app by its own URL scheme. The app must declare the scheme in its Info.plist: BariStore checks this, so the link cannot go to another app. The address is fixed, up to 500 characters.
+- Without `open` it runs your program, which needs `access`. Its input is `{"event":"action","action":"note","preferences","app"}`. `app` has `bundleID`, `originalID`, `name`, `version`, `expires` (0 when it does not expire) and `device`. Answer with `{"message":"…"}`.
+- On an app of a paired device only the program's buttons are shown, and `device` has that device's id.
+
+With `"access": ["documents"]` a button's program can use these requests for the app it was pressed on. The user is asked once for each module and can turn it off in its settings.
+
+| Request | Answer |
+| --- | --- |
+| `{"op":"documents","path":"Notebook"}` | `{"names":[…]}`. Without `path`, the Documents folder itself |
+| `{"op":"document_read","path"}` | The file's bytes. 4 MB a file, 32 MB in one run |
+| `{"op":"document_write","path"}` with bytes | Writes the file, 4 MB at most. Its folders are made |
+| `{"op":"document_remove","path"}` | Removes a file or an empty folder |
+
+iOS opens the documents of an app signed for development. An app installed as it is signed must share its documents itself (`UIFileSharingEnabled`), otherwise the request fails and your program is told why.
+
+## When the page is loaded again
+
+iOS reloads BariStore's page when the user comes back to a-Shell. The program then starts again from the untouched app. Answers of `ask`, `devices`, `device_install`, `device_refresh` and `device_remove` it already had are given again without asking or doing anything twice, as long as the program makes the same requests in the same order. Do not base their order on random values. A program that asks for nothing for 60 seconds is stopped, so call `stage` during long calculations.
+
+## A program without access
+
+Use this for a decision or a small text file. [edition.wat](examples/edition.wat) with [its manifest](examples/edition.json) is one.
 
 ```json
 {
@@ -24,40 +139,36 @@ Compile a standalone WebAssembly module. For the sample, use `wat2wasm docs/modu
 }
 ```
 
-Export **memory** and **run(i32) → i32**. BariStore writes UTF-8 JSON at offset zero and passes its byte length to run. Read it before replacing it with your UTF-8 JSON response at offset zero. Return the new byte length. Use a JSON parser in production. The tiny example only checks the event's first letter.
-
 | Event | Input | Return |
 | --- | --- | --- |
 | command | command name and your preferences | `{"message":"Hello"}` |
 | install | original bundleID, version, build, selected values, your preferences and options | `{"changes":{"resources":{"edition.txt":"Notes Edition"}}}` |
 
-Example install input
-
 ```json
 {"event":"install","bundleID":"org.demo.notes","version":"1.0","build":"","values":{"edition":1},"preferences":{"compact":false},"options":{"removeExtensions":false,"increasedMemory":false}}
 ```
 
-Only enabled choices appear. Each value is a 1-based index. For a command-only program, set `outputs` to `[]`. To handle commands and installations together, declare the installation outputs and handle both events. Messages appear as plain text inside a host dialog. Program output is validated again by BariStore. Two processors cannot own the same output group.
-
-**Limits** — 128 KiB program, 32 KiB input and output each, 1–16 memory pages with an explicit maximum, 1.2 seconds per worker. No imports, start function, tables, network, DOM, file handles, provider sessions or signing identities. A failed worker stops the request. Programs run only on the user's command or selected installation path.
+Only enabled choices appear. Each value is a 1-based index. Input and output are at most 32 KiB each, the memory has 1–16 pages with an explicit maximum, and there are no imports. For a command-only program, set `outputs` to `[]`.
 
 ## What an installation can request
 
 | Output | Accepted value |
 | --- | --- |
 | rename, icon, remove_extensions, increased_memory | [Standard options](reference.md#configure-installation) |
-| resources | Up to 16 UTF-8 files totaling 32 KiB. Use simple names such as `theme.json` or `fr.lproj/Localizable.strings`. Allowed extensions are txt, json, csv and strings. Existing resources can be replaced. Executables, links and InfoPlist.strings are excluded. |
-| info | UIUserInterfaceStyle (Light, Dark or Automatic) or boolean UIRequiresFullScreen, UIStatusBarHidden, UIFileSharingEnabled, LSSupportsOpeningDocumentsInPlace and UISupportsDocumentBrowser. File sharing can expose the app's documents. |
+| resources | Files by their path in the app: a text, or `{"asset":"name"}` for one of the module's own files. Existing files can be replaced. |
+| info | Info.plist keys and their values, `null` to remove one. The bundle's identifier and executable stay. |
+| libraries | Names of assets that are arm64 dylibs. They go to Frameworks and the app loads them. |
 | entitlements | Increased Memory Limit uses the existing signing flow. Other supported profile flags can be required with true or omitted with false. |
+| keep_signature | `true`: [installed as it is signed](#install-an-app-as-it-is-signed). |
 | build | A named complete IPA supplied by the signed module for its own app. |
 
-Supported profile flags under `com.apple.developer.` are `kernel.extended-virtual-addressing`, `game-center`, `networking.wifi-info` and `networking.multicast`. Use the full key. A true request fails if the selected main profile does not already grant it. Never send a profile to the module.
+A program with `ipa` access writes files itself, so it returns only the signing choices. Supported profile flags under `com.apple.developer.` are `kernel.extended-virtual-addressing`, `game-center`, `networking.wifi-info` and `networking.multicast`. Use the full key. A true request fails if the selected main profile does not already grant it.
 
-BariStore applies approved changes before signing. On refresh it uses the approved resource, info and profile data only while the same package and its processor remain enabled. Removing a module clears those records. Reinstall to approve changes after a package update.
+The user reviews the changes before the install. For a program with `ipa` access the review says that it can change everything inside the app.
 
 ## Supply a processed IPA
 
-Process your own app in your build system. You can publish a complete build with a library already linked. Put `ownAppsOnly: true` at the top level and sign your module. Add this array to a direct featured listing with a bundleID.
+Process your own app in your build system. Put `ownAppsOnly: true` at the top level and sign your module. Add this array to a direct featured listing with a bundleID.
 
 ```json
 "builds": [
@@ -65,4 +176,4 @@ Process your own app in your build system. You can publish a complete build with
 ]
 ```
 
-Replace the hash with the actual lowercase SHA-256. Users can select a build in the version picker. To choose from code, declare `build` in outputs and return `{"changes":{"build":"Studio"}}`. The review displays the host and digest. After approval BariStore downloads the chosen IPA, checks the digest and original ID, applies local changes and signs it. The program cannot redirect an arbitrary local IPA or upload it. For private builds use the [provider protocol](reference.md#offer-a-private-download).
+Replace the hash with the actual lowercase SHA-256. Users can select a build in the version picker. To choose from code, declare `build` in outputs of a program without access and return `{"changes":{"build":"Studio"}}`. The review displays the host and digest. For private builds use the [provider protocol](reference.md#offer-a-private-download).
