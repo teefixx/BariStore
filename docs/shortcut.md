@@ -8,11 +8,16 @@ BariStore shows the same steps in Options › Shortcuts, with each command ready
 - [Refresh all](#refresh-all): renews every app, in the background too.
 - [Refresh by itself](#refresh-by-itself): an automation runs Refresh all for you.
 - [Open an app with JIT](#open-an-app-with-jit): one tap starts an app with JIT.
+- [A module's devices](#a-modules-devices): renews its apps on an Apple TV or another iPhone or iPad.
+- [When the apps expire](#when-the-apps-expire): for a notification or a widget of your own.
 
 Execute Command's **Show More** has **Open the app to execute the commands?**: **Yes** opens a-Shell. **Execute Long
 Command** (iOS 27) runs the command in the background for as long as it takes, BariStore telling it how far it got,
 and gives its output to the Shortcut. Execute Command with **No** gives up after 10 seconds ("The operation took too
 long").
+
+Below iOS 27 there is no Execute Long Command: where it stands here, use **Execute Command** with **Open the app: Yes**
+and leave out Show Notification, as Options › Shortcuts shows. a-Shell opens, so an automation needs the device unlocked.
 
 The first step connects your loopback VPN with iOS's own **Set VPN**: **Connect**, and the VPN as Settings › VPN
 names it (**Clash Mi**, or LocalDevVPN). BariStore waits a few seconds for it to connect.
@@ -115,3 +120,29 @@ Use the URL for the installed edition of a-Shell and replace org.example.Reader 
 - a-Shell mini: `ashellmini://baristore%20open%20lcstart%20org.example.Reader`
 
 Use lcjit instead of lcstart to start with JIT. The first tap can show BariStore while it starts the guest.
+
+## A module's devices
+
+A module that installs on other devices (an Apple TV, another iPhone or iPad) has its own command,
+`baristore refresh` and the module's identifier; Options › Shortcuts shows it for each such module.
+Untested on device.
+
+1. In the module's settings, turn on **Run without asking** (off at first).
+2. **Execute Long Command** (a-Shell): `baristore refresh org.example.module`
+3. **Show Notification**: the result of Execute Long Command.
+
+BariStore reaches those devices over Wi-Fi, so this one needs no loopback VPN.
+
+It needs no page, so an automation can run it while this device is locked. The other devices must be on, on the same
+Wi-Fi. One line answers for all of them and names a device that did not answer. With the switch on, a Shortcut also
+runs the module's own commands (`baristore module ID COMMAND`) without **Review actions**; those that work with files or
+devices still need BariStore's page. A link never does: it always asks.
+
+## When the apps expire
+
+`baristore expiry` prints a line for each app, the first to expire first: `UTM: 2027-01-02 14:05`. It reads what
+BariStore keeps, so it needs no network and no VPN. Run it with **Execute Command**, Open the app: **No**; then **Get
+Dates from Input**, or **Show Notification**.
+
+`baristore expiry --json` gives a list for a widget app that runs scripts: `name`, `bundle_id`, `device` (empty for this
+one), `expires` (seconds since 1970) and `days`. a-Shell gives BariStore no widget of its own.

@@ -297,7 +297,7 @@ body.typing #tabs { visibility: hidden; }
   line-height: 1.35; text-align: start; overflow-wrap: anywhere; word-break: break-all; max-height: 30vh; overflow-y: auto; }
 .linkwait { position: relative; height: 34px; margin-top: 6px; }
 .alert .tx { padding: 20px 18px 16px; overflow-y: auto; text-align: center; }
-.alert h3 { font-size: 17px; font-weight: 650; margin: 0 0 4px; }
+.alert .tx h3 { text-align: center; font-size: 17px; font-weight: 650; margin: 0 0 4px; overflow-wrap: anywhere; }
 .alert p { font-size: 14px; margin: 6px 0 0; }
 .alert .field { background: var(--bg); margin-top: 12px; padding: 11px 12px; font-size: 16px; }
 /* A two-factor code: six boxes in two threes, as iOS asks for Apple's code; one field under them takes the typing
@@ -480,6 +480,12 @@ body.down #ovl { visibility: hidden; }
 .mheading { display:flex; align-items:center; gap:9px; margin:20px 4px 8px; font-weight:600; }
 .mheading .micon,.mheading .sq { width:23px; height:23px; border-radius:6px; }
 .mcontrols .grow,.mmeta { overflow-wrap:anywhere; }
+.news { margin:0; padding:4px 0; list-style:none; }
+.news li { position:relative; padding:9px 0; padding-inline:30px 16px; line-height:1.4; }
+.news li::before { content:""; position:absolute; inset-inline-start:14px; top:17px; width:5px; height:5px; border-radius:50%; background:var(--acc); }
+.mbox .news { padding:0; }
+.mbox .news li { padding-inline:16px 6px; }
+.mbox .news li::before { inset-inline-start:2px; }
 .mrisks { margin:8px 0 0; padding:0; list-style:none; }
 .mrisks li { padding:9px 0; border-top:0.5px solid var(--sep); line-height:1.35; }
 .mrisks .mhigh { font-weight:700; color:var(--bad); }

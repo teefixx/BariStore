@@ -2,7 +2,7 @@
 parser, and the system resolver as a probe of mDNSResponder's cache.
 
 The announcement is one response (QR, AA; id 0; no questions) with PTR, SRV,
-TXT and A records; SRV, TXT and A carry the cache-flush bit. The same shape siboot and BariStore's rootshell build send (device-proven)."""
+TXT and A records; SRV, TXT and A carry the cache-flush bit. The same shape siboot sends (device-proven)."""
 
 import socket
 import struct

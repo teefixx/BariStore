@@ -7,6 +7,7 @@ let rev = "", failures = 0, polling = false, boot = null;
 try { boot = sessionStorage.getItem("boot"); } catch (e) {}
 function dropKept() {
   closed = true;      // nothing is kept again, and the page going away tells BariStore nothing
+  endProgram();
   try { for (const k of ["nav", "last", "boot"]) sessionStorage.removeItem(k); } catch (e) {}
 }
 async function poll() {
@@ -48,6 +49,7 @@ async function poll() {
     // Starting again into a new build (after an update), making its listener again (after iOS took it), or gone.
     failures++;
     if (failures >= 2 && !closed) stopped(true);
+    if (failures > 15) endProgram();        // no one is there to answer it
   } finally { polling = false; pipFollow(); }
 }
 const OVER = new Set(["task", "question", "pairing_code", "pairing_waiting", "program", "rev"]);
@@ -113,26 +115,25 @@ function bridgeAgain() {
 }
 
 // ---------------------------------------------------------------- the page comes
-/** The last state, catalog and language, kept for the session as the page goes hidden or away: a-Shell loads
+/** The last state, catalog, modules and language, kept for the session as the page goes hidden or away: a-Shell loads
  *  the page again each time it comes back in front, and the screen is drawn as it was at once, from them, then
- *  brought up to date (M6). A catalog too big to keep is loaded instead. */
-let savedCatalog = null, oversizedCatalog = null, lastSaved = null;
+ *  brought up to date (M6). Modules or a catalog too big to keep are loaded instead (`from`: the first that fit). */
+let kept = { C: null, mods: null, base: "", from: 0 };
 function keepLast() {
   if (!S || closed) return;
   // Only navigation data. Never serialize one-time codes, export data, passwords or pending links.
   const safe = { ...S, lc_links: [], task: null, question: null, link: null, pairing_code: "", pairing_waiting: false, added: null, program: null };
-  const base = JSON.stringify({ S: safe, lang: [LANG_CODE, LANG] });
-  if (lastSaved === base && savedCatalog === C) return;
-  try {
-    const last = JSON.parse(base);
-    if (oversizedCatalog !== C) {
-      try { sessionStorage.setItem("last", JSON.stringify({ ...last, C })); }
-      catch (e) { oversizedCatalog = C; }
-    }
-    if (oversizedCatalog === C) sessionStorage.setItem("last", base);
-    savedCatalog = C;
-    lastSaved = base;
-  } catch (e) { try { sessionStorage.removeItem("last"); } catch (e) {} }
+  const last = { S: safe, lang: [LANG_CODE, LANG] }, base = JSON.stringify(last), same = kept.C === C && kept.mods === mods;
+  if (same && kept.base === base) return;
+  const parts = [{ C, mods }, { C }, {}];
+  for (let from = same ? kept.from : 0; from < parts.length; from++) {
+    try {
+      sessionStorage.setItem("last", JSON.stringify({ ...last, ...parts[from] }));
+      kept = { C, mods, base, from };
+      return;
+    } catch (e) {}
+  }
+  try { sessionStorage.removeItem("last"); } catch (e) {}
 }
 function readLast() {
   try {
@@ -151,12 +152,14 @@ function readLast() {
   if (last) {
     S = last.S;
     if (last.C) C = last.C;
+    if (last.mods) mods = last.mods;
     if (Array.isArray(last.lang) && last.lang[0] !== "en") applyLanguage(last.lang[0], last.lang[1] || {});
   }
   const asked = poll(), fresh = Promise.all([asked, loadCatalog()]);
   if (!last || !last.C) await fresh;
-  // What was kept may be of another run: BariStore's first answer says so (a moment's wait; else it is drawn).
-  else if (boot) await Promise.race([asked, new Promise((ok) => setTimeout(ok, 300))]);
+  // What was kept may be of another run: BariStore's first answer says so (a moment's wait; else it is drawn). It
+  // brings the modules too: where they were not kept, a page with their apps would be drawn empty, its scroll lost.
+  else if (boot) await Promise.race([asked, new Promise((ok) => setTimeout(ok, last.mods?.rev ? 300 : 3000))]);
   if (closed) return;
   await makeEntries();
   reopenPages();
@@ -191,8 +194,10 @@ function readLast() {
     poll();
     refreshTimes();
     act("front");
+    // Another tool may have refreshed an app meanwhile (issue 116): the device's dates are read again.
+    if (S?.setup.paired && !(S.task && !S.task.done) && Date.now() - checkedAt > 30000) check();
   });
-  addEventListener("pagehide", () => { saveNav(); keepLast(); hidden(true); });
+  addEventListener("pagehide", () => { endProgram(); saveNav(); keepLast(); hidden(true); });
   // Setup's first step moves on by itself once the loopback VPN answers.
   setInterval(() => {
     if (S && needsSetup() && !S.setup.paired && S.setup.vpn !== true && !S.task) check();

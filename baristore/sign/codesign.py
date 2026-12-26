@@ -125,7 +125,7 @@ class Thin:
         if len(head) < 32:
             raise SignError("truncated Mach-O")
         if is_32bit(head):
-            raise SignError("this IPA contains a 32-bit binary; iOS 27 cannot run it")
+            raise SignError("this IPA contains a 32-bit binary; iOS cannot run it")
         if head[:4] != THIN:
             raise SignError("not a little-endian 64-bit Mach-O")
         self.head, self.len = head, length
@@ -555,7 +555,7 @@ def sign_macho(data, target, identity):
         if not is_32bit(data[off:off + 4]):
             slices.append((cpu, sub, max(align, 4), _sign_in_memory(data[off:off + size], target, identity)))
     if not slices:
-        raise SignError("this IPA contains a 32-bit binary; iOS 27 cannot run it")
+        raise SignError("this IPA contains a 32-bit binary; iOS cannot run it")
     count = len(slices)
     pos = 8 + count * 20
     placed = []

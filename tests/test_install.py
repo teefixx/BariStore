@@ -77,13 +77,6 @@ class Install(unittest.TestCase):
         return r.stdout.decode() + r.stderr.decode()
 
     def test_install_reinstall_and_command(self):
-        # What the pairing tool this branch held before left.
-        lab = os.path.join(self.docs, "BariStore")
-        os.makedirs(os.path.join(lab, "pairing"))
-        os.makedirs(os.path.join(lab, "data"))
-        for name in ("pair.py", "page.html", "pairing/host.py", "data/pairing.plist"):
-            with open(os.path.join(lab, name), "w") as f:
-                f.write("x")
         out = self.install()
         self.assertIn("baristore %s" % version_now(), out)
         self.assertIn("BariStore is installed.", out)
@@ -95,8 +88,6 @@ class Install(unittest.TestCase):
         command = os.path.join(self.docs, "bin", "baristore")
         self.assertTrue(os.access(command, os.X_OK))
         self.assertTrue(os.path.isfile(os.path.join(self.docs, ".baristore", "app", "baristore", "page", "index.html")))
-        self.assertEqual(sorted(os.listdir(lab)), ["data"])
-        self.assertTrue(os.path.isfile(os.path.join(lab, "data", "pairing.plist")))
         self.assertFalse(os.path.exists(os.path.join(self.docs, ".baristore", "install")))
         # The command alone (#!/usr/bin/env python3), from anywhere.
         r = subprocess.run([command, "--version"], capture_output=True, env=self.env(), cwd="/", timeout=30)
@@ -118,14 +109,12 @@ class Install(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.join(self.docs, ".baristore")))
 
     def test_nothing_outside_a_shell(self):
-        # Open Minis's and rootshell's lines reach the same script: it says where BariStore went.
         out = self.install(TERM_PROGRAM="")
-        self.assertIn("BariStore now runs in a-Shell", out)
-        self.assertIn("Switch to a-Shell", out)
+        self.assertIn("BariStore runs in a-Shell", out)
         self.assertEqual(os.listdir(self.docs), [])
         with open(os.path.join(ROOT, "docs", "install.sh")) as f:
             script = f.read()
-        r = subprocess.run(["sh", "-c", script], capture_output=True, env=self.env(TERM_PROGRAM="rootshell"),
+        r = subprocess.run(["sh", "-c", script], capture_output=True, env=self.env(TERM_PROGRAM="another"),
                            cwd=self.docs, timeout=60)
         self.assertIn("curl -fsSL https://barismd.github.io/BariStore/install.sh | sh", r.stdout.decode())
         self.assertEqual(os.listdir(self.docs), [])

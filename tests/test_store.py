@@ -21,6 +21,8 @@ import time
 import unittest
 import urllib.parse
 import zipfile
+import zlib
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -707,7 +709,7 @@ class FakePortal:
     def add_increased_memory(self, team, app):
         self.memory.add(app.identifier)
 
-    def profile(self, team, app):
+    def profile(self, team, app, watch=False):
         self.profiles.append(app.identifier)
         ents = {"application-identifier": "%s.%s" % (team, app.identifier), "keychain-access-groups": [team + ".*"],
                 "get-task-allow": True, "com.apple.developer.team-identifier": team}
@@ -718,6 +720,101 @@ class FakePortal:
         d = {"AppIDName": app.name, "Entitlements": ents, "DeveloperCertificates": [self.cert],
              "ExpirationDate": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)}
         return b"\x30\x80" + plistlib.dumps(d) + b"\x00\x00"
+
+
+def bundle_of(folder):
+    return type("Bundle", (), {"dir": folder})()
+
+
+class WatchApp(unittest.TestCase):
+    """An app with an Apple Watch app: the paired watches are registered before the watch app's profile is asked for,
+    as one for watchOS. Without a watch, or a watch app, all is as for any extension."""
+    MAIN, WATCH = "Payload/A.app", "Payload/A.app/Watch/W.app"
+
+    def sign(self, dirs, session="session", watches=("W-1",), error=None, main_profile=False, wanted=True, bare=False):
+        ident, _, _ = helpers.identity()
+        cert = type("Cert", (), {"der": ident.leaf, "key": ident.key, "serial": "5E21A1", "machine_id": ""})()
+        path, files = os.path.join(helpers.scratch("watch-app"), "a.ipa"), []
+        for d in dirs:
+            info = {"CFBundleIdentifier": "com.a" + (".watch" if d == self.WATCH else ""), "CFBundleExecutable": "E"}
+            files += [(d + "/Info.plist", plistlib.dumps(info), 0o644), (d + "/E", helpers.macho(0x8000), 0o755)]
+        helpers.make_ipa(path, files)
+        calls = []
+
+        class Portal(FakePortal):
+            def ensure_device(self, team, udid, name, watch=False):
+                calls.append(("device", udid, watch))
+                if error:
+                    raise error
+                return True
+
+            def profile(self, team, app, watch=False):
+                calls.append(("profile", app.identifier, watch))
+                return super().profile(team, app)
+        ctx = install.Context(None, None, portal.Team("TEAMID1234", "Team", "Individual", True), "UDID", "Device",
+                              session, lambda *a: "Cancel")
+        with patch.object(install.portal_mod, "Portal", lambda *a: Portal(cert.der)), \
+                patch.object(install, "chain_for", lambda leaf: []), \
+                patch.object(install.services, "paired_watches", return_value=list(watches)) as asked:
+            got = install.prepare_and_sign(ctx, [install.Shared(cert, [], [])], path,
+                                           install.Options(main_profile=main_profile, watch_app=wanted,
+                                                           remove_extensions=bare),
+                                           lambda s: None, lambda s, p: None)
+        return got, calls, asked.call_count
+
+    def test_the_watch_is_registered_first(self):
+        widget = self.MAIN + "/PlugIns/P.appex"
+        for dirs, main_profile in (([self.MAIN, self.WATCH], False), ([self.MAIN, widget, self.WATCH], True)):
+            got, calls, _ = self.sign(dirs, main_profile=main_profile)
+            self.assertEqual(calls[0], ("device", "W-1", True))
+            self.assertEqual(sorted(calls[1:]), [("profile", "com.a.TEAMID1234", False),
+                                                 ("profile", "com.a.TEAMID1234.watch", True)])
+            self.assertEqual(got.ids[self.WATCH], "com.a.TEAMID1234.watch")
+            self.assertTrue(got.for_watch)
+            with zipfile.ZipFile(got.path) as z:
+                profile = bundle.profile_plist(z.read(self.WATCH + "/embedded.mobileprovision"))
+            self.assertEqual(profile["Entitlements"]["application-identifier"], "TEAMID1234.com.a.TEAMID1234.watch")
+
+    def test_no_watch_app_asks_nothing(self):
+        got, calls, asked = self.sign([self.MAIN])
+        self.assertEqual((got.for_watch, calls, asked), (None, [("profile", "com.a.TEAMID1234", False)], 0))
+
+    def test_no_watch_takes_no_app_id(self):
+        for more in ({"watches": ()}, {"session": ["com.b"]}):
+            got, calls, _ = self.sign([self.MAIN, self.WATCH], main_profile=True, **more)
+            self.assertEqual((got.for_watch, calls), (False, [("profile", "com.a.TEAMID1234", False)]))
+
+    def test_only_when_asked_for(self):
+        """Without Install on Apple Watch an app with a watch app takes no App ID more, and no watch is looked for."""
+        got, calls, asked = self.sign([self.MAIN, self.WATCH], main_profile=True, wanted=False)
+        self.assertEqual((got.for_watch, calls, asked), (None, [("profile", "com.a.TEAMID1234", False)], 0))
+        self.assertTrue(install.Options.of(install.Options(watch_app=True).json()).watch_app)
+        self.assertNotIn("watch_app", install.Options().json())
+
+    def test_beside_the_other_options(self):
+        """Use main profile keeps the other extensions on one App ID; Remove extensions takes the watch app out, and
+        nothing is said or asked about a watch then."""
+        widget = self.MAIN + "/PlugIns/P.appex"
+        main, watch = ("profile", "com.a.TEAMID1234", False), ("profile", "com.a.TEAMID1234.watch", True)
+        for main_profile, profiles in ((True, 2), (False, 3)):
+            got, calls, _ = self.sign([self.MAIN, widget, self.WATCH], main_profile=main_profile)
+            asked = [c for c in calls if c[0] == "profile"]
+            self.assertEqual((len(asked), main in asked, watch in asked), (profiles, True, True))
+        for main_profile in (True, False):
+            got, calls, asked = self.sign([self.MAIN, widget, self.WATCH], main_profile=main_profile, bare=True)
+            self.assertEqual((got.for_watch, calls, asked), (None, [main], 0))
+
+    def test_too_few_app_ids_names_the_watch(self):
+        own = [bundle_of(self.MAIN), bundle_of(self.WATCH)]
+        self.assertEqual(install.fewer(own, install.Options(watch_app=True, main_profile=True)),
+                         " Install on Apple Watch needs more of them.")
+        self.assertEqual(install.fewer(own, install.Options()), " Use main profile needs only one.")
+        self.assertEqual(install.fewer(own[:1], install.Options()), "")
+
+    def test_a_watch_that_cannot_be_registered(self):
+        got, calls, _ = self.sign([self.MAIN, self.WATCH], error=portal.PortalError("full", 35))
+        self.assertTrue(got.size)
+        self.assertIn(("profile", "com.a.TEAMID1234.watch", True), calls)
 
 
 class MainProfile(unittest.TestCase):
@@ -840,12 +937,12 @@ class MainProfile(unittest.TestCase):
         services.install_profile = lambda session, profile: sent.append(profile)
         self.addCleanup(setattr, services, "install_profile", saved)
         sh = install.Shared(self.cert, [portal.AppId("id", main, "A", {}, 1)], [main])
-        out = install.install_profiles(lambda: None, install.fetch_profiles(self.portal, self.TEAM, [e], sh, lambda s: None), lambda s: None)
+        out = install.install_profiles(lambda: None, install.fetch_profiles(self.portal, self.TEAM, [e], sh, lambda s: None), lambda s: None, self.TEAM)
         self.assertEqual(out[0][0], "ok")
         self.assertEqual((self.portal.profiles, len(sent)), ([main], 1))
         # Without it each extension's App ID is wanted: one gone needs the full refresh.
         e.options = install.Options()
-        self.assertEqual(install.install_profiles(lambda: None, install.fetch_profiles(self.portal, self.TEAM, [e], sh, lambda s: None), lambda s: None)[0][0], "full")
+        self.assertEqual(install.install_profiles(lambda: None, install.fetch_profiles(self.portal, self.TEAM, [e], sh, lambda s: None), lambda s: None, self.TEAM)[0][0], "full")
 
     def test_expired_local_app_without_ipa(self):
         from unittest.mock import patch
@@ -855,7 +952,7 @@ class MainProfile(unittest.TestCase):
         sh = install.Shared(self.cert, [portal.AppId("id", main, "A", {}, 1)], [main])
         def refresh():
             fetched = install.fetch_profiles(self.portal, self.TEAM, [entry], sh, lambda s: None)
-            return install.install_profiles(lambda: None, fetched, lambda s: None)[0]
+            return install.install_profiles(lambda: None, fetched, lambda s: None, self.TEAM)[0]
         with patch.object(services, "install_profile") as send:
             self.assertEqual(refresh()[0], "ok")
             send.assert_called_once()
@@ -874,7 +971,7 @@ class MainProfile(unittest.TestCase):
         sh = install.Shared(self.cert, [], [main])
         def refresh():
             fetched = install.fetch_profiles(self.portal, self.TEAM, [entry], sh, lambda s: None)
-            return install.install_profiles(lambda: None, fetched, lambda s: None)[0]
+            return install.install_profiles(lambda: None, fetched, lambda s: None, self.TEAM)[0]
         with patch.object(services, "install_profile") as send:
             self.assertEqual(refresh()[0], "ok")
             self.assertEqual(self.portal.added, [main])
@@ -1168,6 +1265,32 @@ class Portal(unittest.TestCase):
             p.profile("T", portal.to_app_id({"appIdId": "1", "identifier": "a.b"}))
             self.assertEqual(sent, {"listDevices": None, "addDevice": said, "downloadTeamProvisioningProfile": said})
 
+    def test_an_apple_watch_is_asked_for_as_one(self):
+        """The iOS service, told watchOS: a watch is registered once, and its app's profile names it."""
+        sent, known = [], []
+
+        class Gs:
+            class http:
+                def post(url, headers, body):
+                    body = plistlib.loads(body)
+                    sent.append((url.split("/ios/")[1].split(".")[0], body.get("DTDK_Platform"), body.get("subPlatform")))
+                    if "deviceNumber" in body:
+                        known.append({"deviceNumber": body["deviceNumber"]})
+                    return type("Reply", (), {"status": 200, "read": lambda _: plistlib.dumps(
+                        {"resultCode": 0, "devices": known, "provisioningProfile": {"encodedProfile": b"p"}})})()
+
+            def portal_headers(self):
+                return type("H", (), {"pairs": lambda self: []})()
+
+            def base_headers(self, json):
+                return {}
+        p = portal.Portal(Gs(), type("A", (), {"xcode_token": "t", "adsid": "d"})())
+        self.assertTrue(p.ensure_device("T", "0000-WATCH", "Watch", watch=True))
+        self.assertFalse(p.ensure_device("T", "0000-watch", "Watch", watch=True))
+        p.profile("T", portal.to_app_id({"appIdId": "1", "identifier": "a.b"}), watch=True)
+        self.assertEqual(sent, [(e, "watchos", None) for e in (
+            "listDevices", "addDevice", "listDevices", "downloadTeamProvisioningProfile")])
+
     def test_names_are_cleaned(self):
         self.assertEqual(portal.clean_name("LiveContainer+SideStore"), "LiveContainer SideStore")
         self.assertEqual(portal.clean_name("!!!"), "BariStore App")
@@ -1319,6 +1442,18 @@ class Http(unittest.TestCase):
 
     def test_an_answer_cut_short_is_no_answer(self):
         import gzip
+        # No more of an answer than asked for is unpacked, however small it was sent.
+        bomb = gzip.compress(bytes(50 << 20))
+        r = http.Response.__new__(http.Response)
+        r.raw = type("Raw", (), {"read1": lambda s, n, d=io.BytesIO(bomb): d.read(n), "length": 0, "will_close": True,
+                                 "close": lambda s: None})()
+        r._conn, r._release, r._done, r._inflating = None, None, False, False
+        r._inflate = zlib.decompressobj(47)
+        self.assertLessEqual(len(r.read(3 << 20)), 4 << 20)
+        whole = 0
+        while piece := r.chunk():
+            whole += len(piece)
+        self.assertEqual(whole, 47 << 20)
         packed = gzip.compress(b"x" * 1000)
         cut = (b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf",
                b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n" + packed[:-9])
@@ -1719,7 +1854,7 @@ class Refreshes(unittest.TestCase):
         plans = [[], ("its App ID b.TEAM expired and is registered again", install.APP_ID_EXPIRED),
                  ("it is signed with another certificate", install.ANOTHER_CERTIFICATE)]
         install.fetch_profiles = lambda portal_, team, entries, sh, status: (cert, plans[:len(entries)], {})
-        install.install_profiles = lambda device, fetched, status: [
+        install.install_profiles = lambda device, fetched, status, team: [
             ("ok", now + 6 * self.DAY + 3600, "C1") if p == [] else ("full",) + p for p in fetched[1]]
 
         def restore():
@@ -2368,6 +2503,72 @@ class MobileData(NetCase):
             a.pair()
         self.assertEqual(str(e.exception), "Pairing needs Wi-Fi. Join Wi-Fi and try again.")
 
+    def test_what_sidestore_hands_over_is_taken_once(self):
+        """Only the answer to BariStore's own question, and nothing of it on the page or in the log."""
+        a, opened, tasks, ok = self.app, [], [], [True]
+        a.open_app = lambda url: opened.append(url) or ok[0]
+        a.spawn = lambda title, retry, job, renew=True: tasks.append((title, retry, job)) or True
+        a.import_certificate = lambda data, password: (data, password)
+        a.import_pairing = lambda data: data
+        link = lambda what, key: {"kind": "sidestore", "parts": [what, key, "c2VjcmV0", "12AB"]}
+        with self.assertRaisesRegex(app_mod.TaskError, "Sign in to Apple first"):
+            a.ask_sidestore("certificate")
+        a.team = lambda: "team"
+        lines = []
+        self.addCleanup(setattr, app_mod, "log", app_mod.log)
+        app_mod.log = lines.append
+        for what, title, got in (("certificate", "Importing a certificate", ("c2VjcmV0", "12AB")), ("pairing", "Pairing", b"secret")):
+            a.ask_sidestore(what)
+            self.assertTrue(opened[-1].startswith("sidestore://%s?" % what))
+            key = a.sidestore[1]
+            self.assertIsNone(a.open_link(link(what, key)))
+            self.assertIsNone(a.i["link"])
+            self.assertEqual((tasks[-1][0], tasks[-1][1], tasks[-1][2](a)), (title, None, got))
+            for bad in (link(what, key), link(what, "0" * 16)):        # again, or never asked for
+                a.open_link(bad)
+                self.assertEqual((a.i["link"]["error"], a.i["link"]["parts"]), ("This link cannot be opened.", []))
+            a.i["link"] = None
+        a.ask_sidestore("pairing")
+        a.sidestore = a.sidestore[:2] + (0,)
+        a.open_link(link("pairing", a.sidestore[1]))
+        self.assertEqual((a.i["link"]["error"], len(tasks)), ("This link cannot be opened.", 2))
+        self.assertNotIn("c2VjcmV0", "".join(lines))
+        ok[0] = False
+        with self.assertRaisesRegex(app_mod.TaskError, "SideStore did not open"):
+            a.ask_sidestore("pairing")
+        self.assertIsNone(a.sidestore)
+
+    def test_a_pairing_file(self):
+        """Taken once the device took it; one it refuses leaves the pairing there was."""
+        from baristore.pairing import flow, identity
+        a = self.app
+        self.net.update(wifi=True, vpn=True)
+        path = flow.record_path()
+        before = state.read_text("pairing.plist")
+        self.addCleanup(lambda: state.write_private(path, before) if before else os.remove(path))
+        state.write_private(path, "")
+        host = identity.HostIdentity.generate()
+        data = identity.PairingRecord(host, identity.Peer()).remote_only_xml()
+        closed = []
+        reached = type("S", (), {"udid": "UDID", "close": lambda s: closed.append(1), "properties": {
+            "DeviceName": "My iPhone", "ProductType": "iPhone12,1", "OSVersion": "18.7"}})()
+
+        def refuse(record, wait=True):
+            raise self.session.NotPaired()
+        a.device = lambda *args, **more: None
+        a._open_session = refuse
+        with self.assertRaisesRegex(app_mod.TaskError, "does not accept this pairing file"):
+            a.import_pairing(data)
+        self.assertIsNone(flow.load_record())
+        with self.assertRaisesRegex(app_mod.TaskError, "not a pairing file"):
+            a.import_pairing(b"hello")
+        a._open_session = lambda record, wait=True: reached
+        self.assertEqual(a.import_pairing(data), "Paired with My iPhone.")
+        kept = flow.load_record()
+        self.assertEqual((kept.host.identifier, kept.host.seed, kept.peer.udid, kept.peer.model, closed),
+                         (host.identifier, host.seed, "UDID", "iPhone12,1", [1]))
+        self.assertTrue(a.i["setup"]["paired"])
+
     def test_apple_first_then_airplane_mode(self):
         a, events = self.app, []
         cert = type("Cert", (), {"serial": "C1"})()
@@ -2383,7 +2584,7 @@ class MobileData(NetCase):
         install.fetch_profiles = lambda p, team, es, sh, status: events.append("profiles from Apple") or (
             cert, [[], ("signed with another", install.ANOTHER_CERTIFICATE)], {})
 
-        def put_profiles(device, fetched, status):
+        def put_profiles(device, fetched, status, team):
             events.append("profiles on the device: %s" % device())
             return [("ok", 0, "C1"), ("full", "signed with another", install.ANOTHER_CERTIFICATE)]
         install.install_profiles = put_profiles
@@ -2419,10 +2620,10 @@ class DiskImage(NetCase):
         self.refuse = [False]
         self.identity = {"Cryptex1,Version": "26.4", "Manifest": {"Cryptex1,GenericDmg": {"Digest": b"\x01\x02"}}}
         self.chip = {"img4_chip_ecid": 77}
-        jit.ddi_kept = lambda: self.kept[0]
-        jit.ddi_download_size = lambda client: 0 if self.kept[0] else 21_000_000
+        jit.ddi_kept = lambda image: self.kept[0]
+        jit.ddi_download_size = lambda client, image: 0 if self.kept[0] else 21_000_000
 
-        def files(client, progress):
+        def files(client, progress, image):
             if not self.kept[0]:
                 self.events.append("files on %s" % ("mobile data" if self.net["cellular"] else "nothing"))
             self.kept[0] = True
@@ -2486,6 +2687,28 @@ class DiskImage(NetCase):
         self.in_task(self.app.jit_device)
         self.assertEqual(self.events[-2:], ["Apple on Wi-Fi", "installed on session 1 with ticket-nonce-1"])
         self.assertEqual(self.jit.kept_ticket(self.identity, self.chip, b"nonce-1")[0], b"ticket-nonce-1")
+
+    def test_before_ios_26_4_the_image_mounter_takes_it(self):
+        from baristore.device import mounter
+        stored = [None]
+        for name, fake in (("mounted", lambda s: False), ("kept_ticket", lambda s, image: stored[0]),
+                           ("signing", lambda s: self.events.append("asked %s" % s) or ("about", 77, b"nonce")),
+                           ("ticket", lambda client, *about: self.events.append("Apple signs") or b"new"),
+                           ("mount", lambda s, image, trust, ticket: self.events.append((image, trust, ticket)))):
+            self.addCleanup(setattr, mounter, name, getattr(mounter, name))
+            setattr(mounter, name, fake)
+        self.jit.ddi_files = lambda client, progress, image: (None, ["image", "trust"])
+        self.net["wifi"] = self.kept[0] = True
+        self.app.facts = {"ProductType": "iPhone12,1", "OSVersion": "18.7"}
+        self.assertEqual(self.in_task(self.app.jit_device), "session 2")
+        self.assertEqual(self.events, ["asked session 1", "Apple signs", ("image", "trust", b"new")])
+        # The ticket the device kept: no Apple.
+        self.events.clear()
+        stored[0] = b"kept"
+        self.in_task(self.app.jit_device)
+        self.assertEqual(self.events, [("image", "trust", b"kept")])
+        self.app.facts["OSVersion"] = "26.4"
+        self.assertIs(self.app.disk_image(), self.jit.CRYPTEX)
 
     def test_airplane_mode_asks_nothing_and_goes_to_the_device(self):
         self.net["cellular"] = False
@@ -2581,6 +2804,47 @@ class SelfUpdate(unittest.TestCase):
             update.published = lambda: published
             a.check_self_update()
             self.assertEqual(a.snapshot()["self_update"], shown)
+
+    def test_what_is_new(self):
+        """Shown once after an update, with the news of every version in between; never at a first start (issue 111)."""
+        from unittest.mock import patch
+        from baristore import update
+        news = update.listed_changes({"9.0.0": {"en": ["c", 1], "tr": ["ç"]}, "9.1.0": {"en": ["d"]}, "8.0.0": {"en": ["b"]},
+                                      "x": {"en": ["?"]}, "6.0.0": {"tr": ["?"]}, "5.0.0": 1})
+        self.assertEqual([c["version"] for c in news], ["9.1.0", "9.0.0", "8.0.0"])
+        self.assertEqual(news[1]["notes"], {"en": ["c"], "tr": ["ç"]})
+        self.assertEqual(update.listed_changes([1]), [])
+        self.addCleanup(state.save_settings, {"version_seen": "", "setup_done": False})
+        for version, seen, done, shown in (
+                ("9.1.0", "8.0.0", True, ["9.1.0", "9.0.0"]), ("9.1.0", "9.1.0", True, []),
+                ("9.1.0", "", True, ["9.1.0"]),                       # updated from one that kept no version
+                ("9.1.0-alpha.2", "9.1.0-alpha.1", True, ["9.1.0"]),  # each test build
+                ("9.2.0", "9.1.0", True, []), ("9.1.0", "", False, [])):
+            state.save_settings({"version_seen": seen, "setup_done": done})
+            with patch.object(update, "VERSION", version), patch.object(update, "listed_changes", return_value=news):
+                self.assertEqual([c["version"] for c in update.unseen() or []], shown, (version, seen))
+        self.assertEqual(state.settings()["version_seen"], "9.1.0", "a first start has seen its own")
+
+    def test_when_the_apps_expire(self):
+        """`baristore expiry`, for a widget or a Shortcut (issue 65): the first to expire first, no network."""
+        import json
+        from unittest.mock import patch
+        from baristore import main
+        self.addCleanup(install.save_installed, [])
+        now, out = int(time.time()), []
+        install.save_installed([install.Installed(bundle_id="b", name="B", expires=now + 3 * 86400 + 60),
+                                install.Installed(bundle_id="a", name="A", expires=now + 60),
+                                install.Installed(bundle_id="n", name="N")])
+        with patch.object(main, "say", out.append):
+            self.assertEqual((main.expiry(False), main.expiry(True)), (0, 0))
+            install.save_installed([])
+            main.expiry(False)
+            main.expiry(True)
+        at = time.strftime("%Y-%m-%d %H:%M", time.localtime(now + 60))
+        self.assertEqual(out[0], "A: " + at)
+        self.assertTrue(out[1].startswith("B: "))
+        self.assertEqual([(x["name"], x["device"], x["days"]) for x in json.loads(out[2])], [("A", "", 0), ("B", "", 3)])
+        self.assertEqual(json.loads(out[4]), [])
 
 
 class ReadJson(unittest.TestCase):

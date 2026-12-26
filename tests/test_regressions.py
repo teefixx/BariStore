@@ -1,17 +1,20 @@
 """Regression checks for catalog changes, interrupted writes and report previews."""
 
+import ast
+import importlib
 import os
 from pathlib import Path
 import shutil
 import sys
 import threading
 import time
+import types
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers
-from baristore import app, doctor, install, lcapps, state, store, switch, validate, web
+from baristore import app, doctor, install, lcapps, state, store, validate, web
 
 URL = "https://source.example/apps"
 
@@ -21,6 +24,42 @@ def source(name="A", url=URL):
     a = dict(name=name, bundleIdentifier="example.app", versions=[v])
     apps = store.parse_source({"apps": [a]}, store.source(url, name))[1]
     return dict(url=url, name=name, identifier=name, apps=apps, news=[], at=100)
+
+
+class Names(unittest.TestCase):
+    def test_every_name_taken_from_a_module_is_there(self):
+        """A function taken out while something still calls it shows only once that runs (issue 124: 1.7.0 took out
+        crypto.aes_gcm_open, and no sign-in could end)."""
+        root, missing, seen = Path(app.__file__).parent, [], 0
+        for file in sorted(root.rglob("*.py")):
+            if file.name == "command.py":
+                continue        # runs as it is imported
+            name = ".".join(("baristore", *file.relative_to(root).with_suffix("").parts)).removesuffix(".__init__")
+            package = name if file.name == "__init__.py" else name.rpartition(".")[0]
+            tree = ast.parse(file.read_text("utf-8"))
+            own = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+            own |= {n.arg for n in ast.walk(tree) if isinstance(n, ast.arg)}
+            here = {}
+            for n in ast.walk(tree):
+                if not isinstance(n, ast.ImportFrom) or not n.level:
+                    continue
+                source = importlib.import_module("." * n.level + (n.module or ""), package)
+                for x in n.names:
+                    if not hasattr(source, x.name):
+                        try:
+                            importlib.import_module(source.__name__ + "." + x.name)
+                        except ImportError:
+                            missing.append("%s:%d %s" % (name, n.lineno, x.name))
+                            continue
+                    if isinstance(getattr(source, x.name), types.ModuleType) and (x.asname or x.name) not in own:
+                        here[x.asname or x.name] = getattr(source, x.name)
+            for n in ast.walk(tree):
+                if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in here:
+                    seen += 1
+                    if not hasattr(here[n.value.id], n.attr):
+                        missing.append("%s:%d %s.%s" % (name, n.lineno, n.value.id, n.attr))
+        self.assertEqual(missing, [])
+        self.assertGreater(seen, 1000)
 
 
 class Changes(unittest.TestCase):
@@ -62,7 +101,7 @@ class Changes(unittest.TestCase):
         from baristore.device.tcp import TcpError
         bid = "org.nxnative.game.TESTTEAM01"
         entry = install.Installed(bundle_id=bid, name="Game", ipa_version="1", ipa_build="2")
-        prepared = Mock(path=state.path("test.ipa"), size=100, main_id=bid)
+        prepared = Mock(path=state.path("test.ipa"), size=100, main_id=bid, for_watch=None)
         shell = dict(CFBundleIdentifier="a.shell", Path="/A")
         found = lambda path, build="2": dict(CFBundleIdentifier=bid, CFBundleVersion=build, Path=path,
                                              CFBundleShortVersionString="1", ProfileValidated=True)
@@ -92,7 +131,7 @@ class Changes(unittest.TestCase):
 
     def test_another_tools_refresh_is_seen(self):
         """iLoader X or SideStore renewed an app's profiles (issue 89): My Apps shows until when they last now. One of
-        another certificate, an older one, or one for only some of its App IDs changes nothing."""
+        another certificate or an older one changes nothing, nor does an extension it left as it was hold it back."""
         import datetime
         import plistlib
         from baristore import der
@@ -113,16 +152,55 @@ class Changes(unittest.TestCase):
             entry("two", ids={"a": "two", "b": "two.widget"}), entry("half", ids={"a": "half", "b": "half.widget"}),
             entry("old"), entry("theirs")])
         profiles = [b"junk", profile("lc", 5), profile("lc", 8), profile("two", 9), profile("two.widget", 8),
-                    profile("half", 9), profile("old", 3), profile("theirs", 9, other.leaf)]
+                    profile("half", 9), profile("half.widget", 6), profile("old", 3), profile("theirs", 9, other.leaf)]
         with patch.object(self.app, "device", return_value=object()), \
                 patch.object(services, "installed_apps", return_value=[
                     dict(CFBundleIdentifier=e.bundle_id) for e in install.installed()]), \
                 patch.object(services, "installed_profiles", return_value=profiles) as listed:
             self.app.load_device_apps()
             days = {e.bundle_id: e.expires // 86400 for e in install.installed()}
-            self.assertEqual(days, {"lc": 8, "two": 8, "half": 6, "old": 6, "theirs": 6})
+            self.assertEqual(days, {"lc": 8, "two": 8, "half": 9, "old": 6, "theirs": 6})
             listed.side_effect = services.ServiceError("no")
             self.app.load_device_apps()
+
+    def test_old_profiles_go_once_a_new_one_is_there(self):
+        """Issue 117: of a free team's profiles only the newest of each App ID stays; one that has a certificate, an
+        entitlement or a group the newest lacks, another team's and a paid one are left."""
+        import datetime
+        import plistlib
+        from baristore.device import services
+
+        def profile(uuid, app_id, day, certs=(b"a",), local=True, **ents):
+            at = lambda d: datetime.datetime(2026, 12, 1) + datetime.timedelta(days=d)
+            return b"\x30\x80" + plistlib.dumps({
+                "UUID": uuid, "DeveloperCertificates": list(certs), "LocalProvision": local, "CreationDate": at(day - 7),
+                "ExpirationDate": at(day), "Entitlements": {"application-identifier": app_id, **ents}}) + b"\0\0"
+        g = lambda *names: {"com.apple.security.application-groups": list(names)}
+        there = [
+            profile("new", "TEAM.lc", 9, (b"a", b"b"), **g("x", "y")), profile("old1", "TEAM.lc", 8, **g("x")),
+            profile("old2", "TEAM.lc", 3, **g("x")), profile("cert", "TEAM.lc", 8, (b"c",), **g("x")),
+            profile("group", "TEAM.lc", 8, **g("z")), profile("memory", "TEAM.lc", 8, more=True),
+            profile("only", "TEAM.other", 2), profile("t1", "TEAMX.lc", 2), profile("t2", "TEAMX.lc", 3),
+            profile("p1", "TEAM.paid", 2, local=False), profile("p2", "TEAM.paid", 3, local=False), b"junk"]
+        sent = []
+
+        class Conn:
+            open = classmethod(lambda cls, session, names: cls())
+            close = lambda self: None
+
+            def request(self, r):
+                sent.append(r)
+                return {"Status": 0, "Payload": there} if r["MessageType"] == "CopyAll" else {"Status": status}
+        with patch.object(services, "ServiceConn", Conn):
+            status = 0
+            install.tidy_profiles(object(), "TEAM")
+            self.assertEqual(sent[1:], [{"MessageType": "Remove", "ProfileID": u, "ProfileType": "Provisioning"}
+                                        for u in ("old2", "old1")])
+            status = 1          # refused: the install it follows went well all the same
+            install.tidy_profiles(object(), "TEAM")
+            sent.clear()
+            install.tidy_profiles(object(), "")
+            self.assertEqual(sent, [])
 
     def test_lc_link_is_not_an_installation(self):
         raw = "livecontainer://livecontainer-launch?bundle-name=Demo +.app&container-folder-name=Work"
@@ -293,7 +371,7 @@ class Changes(unittest.TestCase):
                 raise TcpError("the tunnel closed: the connection closed")
             return []
         entry = install.Installed(bundle_id="a.T", name="A", original_id="a")
-        prepared = Mock(path="x", size=1, main_id="a.T")
+        prepared = Mock(path="x", size=1, main_id="a.T", for_watch=None)
         self.app.i["task"] = {"done": False, "step": "", "progress": None, "note": ""}
         job = app.Job(dead, None, Mock(), "", "")
         with patch.object(app.services, "installed_apps", apps), patch.object(self.app, "device", return_value=new), \
@@ -301,6 +379,26 @@ class Changes(unittest.TestCase):
             self.app._put(job, app.Ready(entry, prepared, install.Options(), True, ""))
             self.app._put(job, app.Ready(entry, prepared, install.Options(), True, ""))
         self.assertEqual(sent, [new, new])
+
+    def test_a_free_teams_watch_app_goes_to_the_watch(self):
+        """A paid team's is installed by the device itself. What fails on the watch is said, and the app is kept."""
+        missed = " Its Apple Watch app was not installed. Unlock the watch and try again."
+        old = " Its Apple Watch app needs Series 9, Ultra 2, SE 3 or newer."
+        for for_watch, free, error, sent, end in ((True, True, None, 1, ""), (True, True, OSError("gone"), 1, missed),
+                                                  (True, True, app.watch.TooOld("Watch6"), 1, old),
+                                                  (True, False, None, 0, ""), (False, True, None, 0, " No paired Apple Watch was found."),
+                                                  (None, True, None, 0, "")):
+            install.save_installed([install.Installed(bundle_id="other"), install.Installed(bundle_id="another")])
+            entry = install.Installed(bundle_id="a.T", name="A", original_id="a")
+            prepared = Mock(path=state.path("test.ipa"), size=1, main_id="a.T", for_watch=for_watch)
+            self.app.i["task"] = {"done": False, "step": "", "progress": None, "note": ""}
+            job = app.Job(object(), None, Mock(free=free), "", "")
+            with self.subTest((for_watch, free, error)), patch.object(app.services, "installed_apps", return_value=[]), \
+                    patch.object(install.services, "install"), \
+                    patch.object(app.watch, "install", side_effect=error) as send:
+                said = self.app._put(job, app.Ready(entry, prepared, install.Options(watch_app=True), True, ""))
+            self.assertEqual((send.call_count, said), (sent, "A is installed." + end))
+            self.assertIn("a.T", [e.bundle_id for e in install.installed()])
 
     def test_the_pages_check_leaves_a_tasks_tunnel_open(self):
         from baristore.device.tcp import TcpError
@@ -427,26 +525,11 @@ class Changes(unittest.TestCase):
         self.assertGreater(store.news_time({"date": "2026-12-15T22:30:00Z"}),
                            store.news_time({"date": "2026-12-16T01:00:00+03:00"}))
 
-    def test_interrupted_switch(self):
-        state.write_private(state.path("team"), "old")
-        state.write_private(state.path("settings.json"), "{}")
-        rename = os.replace
-
-        def fail(src, dst):
-            if src.endswith("/new/team"):
-                raise OSError("interrupted")
-            rename(src, dst)
-
-        with patch.object(os, "replace", fail):
-            with self.assertRaises(OSError):
-                switch.put_in_place({"team": b"new"})
-        switch.recover()
-        self.assertEqual(state.read_text("team"), "old")
-        self.assertEqual(state.read_text("settings.json"), "{}")
-
     def test_package(self):
         package = os.path.join(helpers.ROOT, "baristore")
         validate.check(package)
+        # Builds installed before 1.7.0 refuse an update without it (their own validate.REQUIRED).
+        self.assertTrue(os.path.getsize(os.path.join(package, "switch.py")))
         exists = os.path.isfile
         with patch.object(os.path, "isfile", lambda p: not p.endswith("/page/store.js") and exists(p)):
             with self.assertRaises(ValueError):

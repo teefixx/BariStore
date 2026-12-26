@@ -1,4 +1,4 @@
-"""The device connection on Linux: the Rust build's own XPC and JIT unit tests, TLS-PSK
+"""The device connection on Linux: XPC and JIT, TLS-PSK
 against OpenSSL (both suites), and a stand-in for the device's RemotePairing
 service: pair-verify with the saved record, createListener, the TLS-PSK
 tunnel, CDTunnel, and the first packet of our TCP stack through it (a SYN to
@@ -19,18 +19,20 @@ import threading
 import time
 import unittest
 import uuid
+import zipfile
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import helpers  # noqa: E402,F401  (a scratch BARISTORE_HOME)
 import mock_pairing_device  # noqa: E402
-from baristore import awake, crypto  # noqa: E402
-from baristore.device import jit, rppairing, services, session, tls_psk, xpc  # noqa: E402
-from baristore.pairing import identity, tlv8  # noqa: E402
+from baristore import app as app_mod, awake, crypto  # noqa: E402
+from baristore.device import jit, mounter, rppairing, services, session, tls_psk, watch, xpc  # noqa: E402
+from baristore.pairing import flow, identity, tlv8  # noqa: E402
 
 
 class Xpc(unittest.TestCase):
-    """The Rust build's src/device/xpc.rs tests."""
+    """RemoteXPC's messages."""
 
     def test_roundtrip(self):
         v = {"MessageType": "Handshake", "n": 7, "u": uuid.UUID(bytes=bytes([1]) * 16), "ok": True,
@@ -50,7 +52,7 @@ class Xpc(unittest.TestCase):
 
 
 class Jit(unittest.TestCase):
-    """The Rust build's src/device/jit.rs tests."""
+    """debugserver's replies and the choice of a script."""
 
     def test_stop_reply_registers(self):
         stop = "T05thread:1a2b;name:main;00:0100000000000000;01:0040000000000000;10:0100000000000000;20:f0debc9a78563412;"
@@ -510,29 +512,216 @@ class DiskImage(unittest.TestCase):
         forget()
         self.addCleanup(forget)
         serve(1)
-        self.assertFalse(jit.ddi_kept())
-        payloads = jit.ddi_files(Client(), lambda m: None)[1]
+        self.assertFalse(jit.ddi_kept(jit.CRYPTEX))
+        payloads = jit.ddi_files(Client(), lambda m: None, jit.CRYPTEX)[1]
         self.assertEqual(payloads, [b"%s 1" % k.encode() for k in jit.PAYLOADS])
-        self.assertTrue(jit.ddi_kept())
+        self.assertTrue(jit.ddi_kept(jit.CRYPTEX))
         asked.clear()
-        jit.ddi_files(Client(), lambda m: None)
+        jit.ddi_files(Client(), lambda m: None, jit.CRYPTEX)
         self.assertEqual(asked, [], "downloaded once")
         # One cut short by an older BariStore, while a newer image is out.
         name = [n for n in served if n != jit.MANIFEST][0]
         with open(os.path.join(state.path("ddi"), name), "wb") as f:
             f.write(b"Cry")
-        self.assertFalse(jit.ddi_kept())
+        self.assertFalse(jit.ddi_kept(jit.CRYPTEX))
         serve(2)
-        self.assertEqual(jit.ddi_files(Client(), lambda m: None)[1], [b"%s 2" % k.encode() for k in jit.PAYLOADS])
-        self.assertTrue(jit.ddi_kept())
+        self.assertEqual(jit.ddi_files(Client(), lambda m: None, jit.CRYPTEX)[1], [b"%s 2" % k.encode() for k in jit.PAYLOADS])
+        self.assertTrue(jit.ddi_kept(jit.CRYPTEX))
         # A manifest cut short is no manifest; files that never match are said so.
         with open(os.path.join(state.path("ddi"), jit.MANIFEST), "wb") as f:
             f.write(served[jit.MANIFEST][:300])
-        self.assertFalse(jit.ddi_kept())
+        self.assertFalse(jit.ddi_kept(jit.CRYPTEX))
         served[name] = b"other"
         with self.assertRaisesRegex(jit.JitError, "do not match"):
             state.remove_tree(state.path("ddi"))
-            jit.ddi_files(Client(), lambda m: None)
+            jit.ddi_files(Client(), lambda m: None, jit.CRYPTEX)
+
+
+class ImageMounter:
+    """The device's image mounter and lockdown (a session and each connection to it), as the image before iOS 26.4
+    needs them: it closes the connection after a command it refuses."""
+    IDENTIFIERS = {"BoardId": 14, "ChipID": 0x8120, "Ap,OSLongVersion": "18.3.0.0.0", "SomethingElse": 1}
+
+    def __init__(self, stored=None):
+        self.stored, self.mounted, self.image, self.asked = stored, None, b"", []
+
+    def connect(self, names):
+        return self.Conn(self, names[0])
+
+    class Conn:
+        def __init__(self, device, name):
+            self.device, self.name, self.out, self.waiting, self.signed = device, name, b"", 0, None
+            self.put({"Request": "RSDCheckin"}, {"Request": "StartService"})
+            self.checked = False
+
+        def put(self, *values):
+            for v in values:
+                body = plistlib.dumps(v)
+                self.out += struct.pack(">I", len(body)) + body
+
+        def read_exact(self, n, timeout=60):
+            if len(self.out) < n:
+                raise TimeoutError()
+            got, self.out = self.out[:n], self.out[n:]
+            return got
+
+        def close(self):
+            pass
+
+        def write_all(self, data, timeout=120):
+            d = self.device
+            if self.waiting:
+                d.image += data
+                self.waiting -= len(data)
+                if not self.waiting:
+                    self.put({"Status": "Complete"})
+                return
+            r = plistlib.loads(data[4:])
+            if not self.checked:
+                self.checked = True
+                return
+            command = r.get("Command") or r["Request"]
+            d.asked.append(command)
+            if command == "GetValue":
+                self.put({"Value": 0x1122334455667} if r["Key"] == "UniqueChipID" else {"Error": "MissingValue"})
+            elif command == "LookupImage":
+                self.put({"ImagePresent": bool(d.mounted), "ImageSignature": []})
+            elif command == "CopyDevices":
+                self.put({"EntryList": [{"DiskImageType": "Personalized"}] if d.mounted else []})
+            elif command == "QueryPersonalizationManifest":
+                self.put({"ImageSignature": d.stored} if d.stored else {"Error": "MissingManifest"})
+            elif command == "QueryPersonalizationIdentifiers":
+                self.put({"PersonalizationIdentifiers": d.IDENTIFIERS})
+            elif command == "QueryNonce":
+                self.put({"PersonalizationNonce": b"nonce" * 6})
+            elif command == "ReceiveBytes":
+                self.waiting = r["ImageSize"]
+                self.put({"Status": "ReceiveBytesAck"})
+            elif command == "MountImage":
+                if r["ImageSignature"] != b"ticket":
+                    self.put({"Error": "InternalError", "DetailedError": "bad ticket"})
+                else:
+                    d.mounted = r
+                    self.put({"Status": "Complete"})
+
+
+class OldDiskImage(unittest.TestCase):
+    """The developer disk image before iOS 26.4 (mounter.py)."""
+
+    def setUp(self):
+        import hashlib
+        from baristore import state
+        self.image, self.trust = os.urandom((1 << 20) + 5), b"trust cache"
+        rules = [{"Actions": {"EPRO": True}, "Conditions": {"ApCurrentProductionMode": True, "ApRequiresImage4": True}},
+                 {"Actions": {"EPRO": False}, "Conditions": {"ApCurrentProductionMode": False}},
+                 {"Actions": {"EPRO": False}, "Conditions": {"ApDemotionPolicyOverride": "Demote"}},
+                 {"Actions": {"ESEC": 255}, "Conditions": {"ApRawSecurityMode": True}}]
+
+        def identity_(chip, board, image, trust):
+            return {"ApChipID": chip, "ApBoardID": board, "Manifest": {
+                "PersonalizedDMG": {"Digest": hashlib.sha384(image).digest(), "Trusted": True, "Name": "DeveloperDiskImage",
+                                    "Info": {"Path": "Image.dmg"}},
+                "LoadableTrustCache": {"Digest": hashlib.sha384(trust).digest(), "Trusted": True, "Info": {
+                    "Path": "Image.dmg.trustcache", "RestoreRequestRules": rules}}}}
+        manifest = {"BuildIdentities": [
+            identity_("0x8000", "0x04", b"an older image", b"its"), identity_("0x8120", "0x0E", self.image, self.trust),
+            {"Info": {"Variant": "iOS Customer Developer Disk Image Cryptex"}, "Manifest": {}}]}
+        folder = state.path(mounter.IMAGE.folder)
+        os.makedirs(folder, exist_ok=True)
+        self.addCleanup(state.remove_tree, folder)
+        for name, data in ((jit.MANIFEST, plistlib.dumps(manifest)), ("Image.dmg", self.image),
+                           ("Image.dmg.trustcache", self.trust)):
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(data)
+
+    def test_which_ios(self):
+        for version, old in (("17.4", True), ("18.7.2", True), ("26", True), ("26.3.1", True), ("26.4", False),
+                             ("27.2.1", False), ("", False), (None, False), ("?", False)):
+            self.assertEqual(mounter.needed(version), old, version)
+
+    def test_what_jit_takes_on_each_ios(self):
+        """The image and the way into the app, from iOS 17.4 on: attach and detach wherever there is no TXM, whatever
+        the app asks for; TXM came with iOS 26, the cryptex with 26.4."""
+        old, new = mounter.IMAGE, jit.CRYPTEX
+        for product, version, image, way in (
+                ("iPhone12,1", "17.4", old, jit.DETACH), ("iPhone16,1", "17.7.2", old, jit.DETACH),
+                ("iPhone17,1", "18.7.3", old, jit.DETACH), ("iPad16,3", "18.6", old, jit.DETACH),
+                ("iPhone12,1", "26.0", old, jit.DETACH), ("iPhone16,1", "26.3.1", old, jit.UNIVERSAL_JS),
+                ("iPhone12,1", "26.4", new, jit.DETACH), ("iPhone16,1", "26.5", new, jit.UNIVERSAL_JS),
+                ("iPhone12,1", "27.0", new, jit.UNIVERSAL_JS)):
+            with self.subTest(product=product, version=version):
+                a = app_mod.App()
+                a.facts = {"ProductType": product, "OSVersion": version}
+                self.assertIs(a.disk_image(), image)
+                self.assertEqual(jit.choose("MeloNX", "x.melonx", ["universal"], a.facts), way)
+
+    def test_signed_and_mounted(self):
+        device, sent = ImageMounter(), []
+
+        class Client:
+            def post(self, url, headers, body, timeout):
+                sent.append(plistlib.loads(body))
+                answer = plistlib.dumps({"ApImg4Ticket": b"ticket"}).decode()
+                return type("R", (), {"text": lambda self: "STATUS=0&MESSAGE=SUCCESS&REQUEST_STRING=" + answer})()
+        self.assertFalse(mounter.mounted(device))
+        self.assertTrue(jit.ddi_kept(mounter.IMAGE))
+        _, (image, trust) = jit.ddi_files(None, lambda m: None, mounter.IMAGE)
+        self.assertEqual((image, trust), (self.image, self.trust))
+        self.assertIsNone(mounter.kept_ticket(device, image))
+        ticket = mounter.ticket(Client(), *mounter.signing(device))
+        req = sent[0]
+        self.assertEqual((req["ApChipID"], req["ApBoardID"], req["ApECID"], req["ApNonce"], req["Ap,OSLongVersion"]),
+                         (0x8120, 14, 0x1122334455667, b"nonce" * 6, "18.3.0.0.0"))
+        self.assertNotIn("SomethingElse", req)
+        # The rules that apply add what they say; the others, and 255, add nothing. Info stays out.
+        self.assertEqual({k: v for k, v in req["PersonalizedDMG"].items() if k != "Digest"},
+                         {"Trusted": True, "Name": "DeveloperDiskImage", "EPRO": True})
+        mounter.mount(device, image, trust, ticket)
+        self.assertEqual((device.image, device.mounted["ImageTrustCache"]), (self.image, self.trust))
+        self.assertTrue(mounter.mounted(device), "listed without a signature")
+        self.assertEqual(mounter.kept_ticket(ImageMounter(b"ticket"), image), b"ticket")
+
+    def test_refused(self):
+        with self.assertRaisesRegex(jit.JitError, "bad ticket"):
+            mounter.mount(ImageMounter(), self.image, self.trust, b"another")
+        for chip in (0x8000, 0x9999):
+            with self.assertRaisesRegex(jit.JitError, "does not support this device"):
+                mounter.ticket(None, {"BoardId": 4, "ChipID": chip}, 1, b"n")
+
+
+class PairingFiles(unittest.TestCase):
+    """A pairing file made on a computer, the only way below iOS 27."""
+
+    @staticmethod
+    def file(**more):
+        host = identity.HostIdentity.generate()
+        # As idevice writes it: a lower-case identifier, no alt_irk before a device paired.
+        return host, plistlib.dumps({"public_key": host.public_key(), "private_key": host.seed,
+                                     "identifier": host.identifier.lower(), **more}, fmt=plistlib.FMT_BINARY)
+
+    def test_read(self):
+        host, data = self.file()
+        self.assertEqual(flow.read_file(data).host.identifier, host.identifier.lower())
+        _, both = self.file(HostID="A", HostPrivateKey=b"k")
+        flow.read_file(both)        # one file of both kinds, as SideStore keeps them
+        with self.assertRaisesRegex(flow.NotAPairingFile, "lockdown pairing file"):
+            flow.read_file(plistlib.dumps({"HostID": "A", "HostPrivateKey": b"k", "DeviceCertificate": b"c"}))
+        for bad in (b"", b"PK\x03\x04", plistlib.dumps(["a"]), plistlib.dumps({"a": 1}), self.file(alt_irk="x")[1],
+                    self.file(public_key=b"0" * 32)[1], self.file(identifier=7)[1], self.file(private_key="x")[1]):
+            with self.assertRaisesRegex(flow.NotAPairingFile, "not a pairing file"):
+                flow.read_file(bad)
+
+    def test_which_ios(self):
+        self.assertEqual([flow.by_file(v) for v in ("17.4", "18.7", "26.5", "27.0", "28", None, "")],
+                         [True, True, True, False, False, False, False])
+
+    def test_the_device_takes_it(self):
+        host, data = self.file()
+        device = MockDevice(host.public_key())
+        device.start()
+        rppairing.Control.open("127.0.0.1", device.port, flow.read_file(data)).close()
+        device.join(10)
+        self.assertTrue(device.verified)
 
 
 class Awake(unittest.TestCase):
@@ -953,6 +1142,157 @@ class Tunnel(unittest.TestCase):
         self.assertIsNone(d.error)
 
 
+class SocketConn:
+    """A socket with TcpConn's methods."""
+
+    def __init__(self, sock):
+        self.sock = sock
+
+    def write_all(self, data, timeout=30):
+        self.sock.sendall(data)
+
+    def read_exact(self, n, timeout=30):
+        out = b""
+        while len(out) < n:
+            try:
+                piece = self.sock.recv(n - len(out))
+            except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
+                piece = b""
+            if not piece:
+                raise watch.TcpError("closed")
+            out += piece
+        return out
+
+    def close(self):
+        self.sock.close()
+
+
+class FakeWatch:
+    """A watch behind companion_proxy: lockdown and streaming_zip_conduit, both behind real TLS that takes only the
+    host certificate it was paired with."""
+
+    def __init__(self, results):
+        self.key, self.results, self.record = crypto.rsa_generate(), results, None
+        self.public = watch.pem(b"RSA PUBLIC KEY", crypto.rsa_public_pkcs1(self.key))
+        self.pairs, self.received, self.errors, self.open = 0, [], [], set()
+        self.model = "Watch7,5"
+        self.tunnel = self.stack = self
+
+    def companion(self, _, request):
+        port = request["GizmoRemotePortNumber"]
+        if request["Command"] == "StopForwardingServicePort":
+            self.open.discard(port)
+            return {"Command": "ComandSuccess"}
+        self.open.add(port)
+        return {"CompanionProxyServicePort": port + 1}
+
+    def connect(self, port):
+        assert port - 1 in self.open
+        ours, theirs = socket.socketpair()
+        ours.settimeout(20)
+        theirs.settimeout(20)
+        threading.Thread(target=self.serve, args=(theirs, port), daemon=True).start()
+        return SocketConn(ours)
+
+    def serve(self, sock, port):
+        try:
+            (self.lockdown if port == watch.LOCKDOWN_PORT + 1 else self.conduit)(sock)
+        except watch.TcpError:
+            pass
+        except Exception as e:
+            self.errors.append(e)
+        finally:
+            sock.close()
+
+    def secure(self, sock):
+        folder = helpers.scratch("fake-watch")
+        os.makedirs(folder, exist_ok=True)
+        mine, root = os.path.join(folder, "device.pem"), os.path.join(folder, "root.pem")
+        with open(mine, "wb") as f:
+            f.write(watch.pem(b"PRIVATE KEY", crypto.rsa_to_der(self.key)) + self.record["DeviceCertificate"])
+        with open(root, "wb") as f:
+            f.write(self.record["RootCertificate"])
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(mine)
+        context.load_verify_locations(root)
+        context.verify_mode = ssl.CERT_REQUIRED
+        return services.ServiceConn(SocketConn(context.wrap_socket(sock, server_side=True)))
+
+    def lockdown(self, sock):
+        c = services.ServiceConn(SocketConn(sock))
+        while True:
+            r = c.recv()
+            if r["Request"] == "GetValue":
+                said = {"DevicePublicKey": self.public, "ProductType": self.model}.get(r["Key"])
+                c.send({"Value": said} if said else {"Error": "PasswordProtected"})
+            elif r["Request"] == "Pair":
+                self.pairs += 1
+                self.record = r["PairRecord"]
+                c.send({"Error": "PairingDialogResponsePending"} if self.pairs == 1 else {})
+            elif r["Request"] == "StartSession":
+                if self.record is None or r["HostID"] != self.record["HostID"]:
+                    c.send({"Error": "InvalidHostID"})
+                else:
+                    c.send({"EnableSessionSSL": True, "SessionID": "1"})
+                    c = self.secure(sock)
+            elif r["Request"] == "StartService":
+                c.send({"Port": 5000, "EnableServiceSSL": True})
+
+    def conduit(self, sock):
+        c = self.secure(sock)
+        c.recv()
+        files = {}
+        while True:
+            if c.conn.read_exact(4) == b"PK\x01\x02":
+                break
+            head = struct.unpack("<HHHHHIIIHH", c.conn.read_exact(26))
+            name = c.conn.read_exact(head[8]).decode()
+            c.conn.read_exact(head[9])
+            files[name] = c.conn.read_exact(head[7])
+            assert zlib.crc32(files[name]) == head[5]
+        self.received.append(files)
+        c.send({"InstallProgressDict": {"Status": "CreatingStagingDirectory", "PercentComplete": 5}})
+        c.send(self.results.pop(0))
+
+
+class WatchInstall(unittest.TestCase):
+    def test_sends_the_watch_app_over_a_pairing_it_keeps(self):
+        from unittest.mock import patch
+        folder = helpers.scratch("watch-install")
+        os.makedirs(folder, exist_ok=True)
+        ipa = os.path.join(folder, "a.ipa")
+        big = os.urandom(70000)
+        with zipfile.ZipFile(ipa, "w") as z:
+            for name, data in (("Payload/A.app/Info.plist", b"phone"), ("Payload/A.app/Watch/W.app/W", big),
+                               ("Payload/A.app/Watch/W.app/Info.plist", b"watch"),
+                               ("Payload/A.app/Watch/W.app/PlugIns/X.appex/X", b"")):
+                z.writestr(name, data)
+        done = {"Status": "DataComplete"}
+        busy = {"InstallProgressDict": {"Error": "E", "ErrorDescription": "IXErrorDomain Code=48"}}
+        refused = {"InstallProgressDict": {"Error": "ApplicationVerificationFailed", "ErrorDescription": "why"}}
+        fake, said = FakeWatch([busy, done, refused, done]), []
+        send = lambda: watch.install(fake, ipa, lambda: said.append("trust"), lambda: said.append("installing"))
+        with patch.object(watch, "companion", fake.companion), patch.object(watch.time, "sleep"):
+            send()
+            self.assertEqual(said, ["trust", "installing"])
+            self.assertEqual((fake.pairs, len(fake.received), fake.open), (2, 2, set()))
+            got = {k: v for k, v in fake.received[1].items() if k.startswith("Payload/")}
+            self.assertEqual(got, {"Payload/W.app/W": big, "Payload/W.app/Info.plist": b"watch",
+                                   "Payload/W.app/PlugIns/X.appex/X": b""})
+            with self.assertRaisesRegex(services.ServiceError, "ApplicationVerificationFailed: why"):
+                send()
+            self.assertEqual((fake.pairs, fake.open), (2, set()))       # the kept pairing was used
+            fake.record = None                                          # the watch forgot us
+            send()
+            self.assertEqual(fake.pairs, 3)
+            self.assertEqual(said, ["trust", "installing", "installing", "trust", "installing"])
+            fake.model = "Watch6,18"        # runs arm64_32 alone: told before it is asked to trust
+            with self.assertRaises(watch.TooOld):
+                send()
+            self.assertEqual((fake.pairs, len(said), fake.open), (3, 5, set()))
+        self.assertEqual(fake.errors, [])
+
+
 class InstallResponse(unittest.TestCase):
     def test_lost_reply_checks_the_build_without_reinstalling(self):
         from unittest.mock import Mock, patch
@@ -1012,6 +1352,18 @@ class InstallResponse(unittest.TestCase):
         self.assertEqual(events[1:], [("Preparing", None), ("Installing", None), ("Extracting", 24),
                                       ("Verifying", 24), ("Installing", 55), ("Registering", 89),
                                       ("Finishing", None)])
+
+    def test_paired_watches(self):
+        from unittest.mock import patch
+        with patch.object(services.ServiceConn, "open") as conn:
+            conn.return_value.request.side_effect = [{"PairedDevicesArray": ["W-1", "W-2"]}]
+            self.assertEqual(services.paired_watches(None), ["W-1", "W-2"])
+            conn.return_value.request.side_effect = [{"Error": "NoPairedWatches"}]
+            self.assertEqual(services.paired_watches(None), [])
+            conn.return_value.request.side_effect = [{"Error": "Denied"}]
+            with self.assertRaisesRegex(services.ServiceError, "Denied"):
+                services.paired_watches(None)
+            self.assertEqual(conn.return_value.close.call_count, 3)
 
     def test_reset_after_upload(self):
         from unittest.mock import patch

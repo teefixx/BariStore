@@ -134,15 +134,20 @@ def extension_counts(file_names):
     return len(dirs) - 1, removable
 
 
+def has_watch_app(file_names):
+    """Whether an IPA's file names hold an Apple Watch app."""
+    return any(re.fullmatch(r"Payload/[^/]+\.app/Watch/[^/]+\.app/Info\.plist", n) for n in file_names)
+
+
 def _main_info_name(file_names):
     return next((n for n in file_names if n.startswith("Payload/") and n.endswith(".app/Info.plist")
                  and n.count("/") == 2), None)
 
 
 class Peek:
-    def __init__(self, name, id, version, extensions, removable, build=""):
+    def __init__(self, name, id, version, extensions, removable, build="", watch=False):
         self.name, self.id, self.version, self.build = name, id, version, build
-        self.extensions, self.removable = extensions, removable
+        self.extensions, self.removable, self.watch = extensions, removable, watch
 
 
 def main_info(z):
@@ -160,13 +165,14 @@ def peek(path):
     """The app an IPA file holds, read without unpacking it."""
     with archive(path) as z:
         extensions, removable = extension_counts(z.namelist())
+        watch = has_watch_app(z.namelist())
         info = main_info(z)
     text = lambda k: info.get(k) if isinstance(info.get(k), str) else ""
     if not text("CFBundleIdentifier"):
         raise BundleError("The app has no bundle identifier.")
     shown = text("CFBundleDisplayName") or text("CFBundleName") or text("CFBundleExecutable")
     return Peek(shown, text("CFBundleIdentifier"), text("CFBundleShortVersionString"), extensions, removable,
-                text("CFBundleVersion"))
+                text("CFBundleVersion"), watch)
 
 
 def jit_requests(path):

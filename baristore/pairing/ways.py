@@ -1,8 +1,8 @@
 """The ways an announcement gets from a-Shell to this device's own
 mDNSResponder.
 
-a-Shell has no multicast entitlement and lists no NSBonjourServices, so what
-BariStore does in rootshell (a send to 224.0.0.251:5353) is refused with
+a-Shell has no multicast entitlement and lists no NSBonjourServices, so a
+send to 224.0.0.251:5353 is refused with
 EHOSTUNREACH, and so is 255.255.255.255 and IPv6 multicast; DNSServiceRegister
 answers NoAuth and a raw socket EPERM. What iOS lets through is a datagram to
 the Wi-Fi subnet's broadcast address or to one of this device's own Wi-Fi

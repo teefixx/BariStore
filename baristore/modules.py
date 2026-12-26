@@ -13,6 +13,7 @@ by its hash: an approval holds while they are the same, whatever else changed.
 import base64
 import contextlib
 import copy
+import functools
 import hashlib
 import http.client
 import io
@@ -29,9 +30,13 @@ from . import VERSION, links, package, programs, state
 from .http import HttpError, dial, proxy_for, public_address
 from .log import line as log
 
-LIMIT = 512 << 10           # module.json
-PACK = 12 << 20             # the whole package, its assets with it
-PROGRAM, PROGRAM_PAGES = 4 << 20, 1024      # a program with access to an app or a device
+# Sizes bound what is held in memory; how many apps, options or files a module has is bounded by them alone.
+LIMIT = 4 << 20             # module.json
+PACK = 64 << 20             # the whole package, its assets with it
+LISTING = 1 << 20           # a repository's list
+PROGRAM = 16 << 20          # a program with access to an app or a device; its memory: programs.room
+CALM = 4 << 20              # one the page runs by itself, and the pages of memory it gets
+CALM_PAGES = 1024
 ID = r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+){1,12}"
 KEY = r"[a-z][a-z0-9_]{0,31}"
 COMMUNITY = "https://raw.githubusercontent.com/barismd/BariStore-Modules/main/catalog.json"
@@ -42,6 +47,7 @@ FIELDS = {"apiVersion", "id", "name", "author", "version", "updateURL", "icon", 
 OPS = {"rename", "increased_memory", "remove_extensions", "icon"}
 FEATURES = {"sources", "featured", "news", "processor", "destination", "folder", "commands", "language", "requests", "devices"}
 PERMITS = {"devices", "documents"}        # asked for at their first use, a switch in Module settings
+STUCK = 2                   # seconds the page has to say so, before a program that does not stop ends with it
 LOCK = threading.RLock()
 
 
@@ -51,7 +57,14 @@ def require(ok, reason="Invalid module."):
 
 
 def label(s, size=80):
-    require(isinstance(s, str) and 0 < len(s) <= size and s.strip() and s.isprintable())
+    require(isinstance(s, str) and 0 < len(s) <= size and package.readable(s) and
+            any(c.isprintable() and not c.isspace() for c in s))
+    return s
+
+
+def printable(s, size=80):
+    """A label of plain characters alone: an address."""
+    require(label(s, size).isprintable())
     return s
 
 
@@ -67,7 +80,7 @@ def version(s):
 
 def address(s):
     try:
-        url = links.url(label(s, 2048))
+        url = links.url(printable(s, 4096))
     except links.LinkError as e:
         raise ValueError(str(e)) from None
     u = urllib.parse.urlsplit(url)
@@ -84,27 +97,37 @@ def on_the_internet(host):
         raise ValueError("A module may only use addresses on the internet.") from None
 
 
-def download(url, limit=LIMIT):
-    """HTTPS, public addresses only, with DNS pinned for this request, through the proxy too."""
+def download(url, limit=LISTING, etag=None):
+    """HTTPS, public addresses only, with DNS pinned for this request, through the proxy too. `etag`: a list with the
+    answer's ETag of the last time, or nothing: None when the file is still that one, else its new one is put there."""
     for _ in range(5):
         u = urllib.parse.urlsplit(address(url))
         ip = on_the_internet(u.hostname)
-        c = http.client.HTTPSConnection(u.hostname, timeout=10, context=ssl.create_default_context())
-        c._create_connection = lambda *args, **kw: dial(u.hostname, 443, 10, proxy_for("https", u.hostname), ip)
+        c = http.client.HTTPSConnection(u.hostname, timeout=30, context=ssl.create_default_context())
+        c._create_connection = lambda *args, **kw: dial(u.hostname, 443, 30, proxy_for("https", u.hostname), ip)
+        headers = {"User-Agent": "BariStore", "Accept-Encoding": "identity"}
+        if etag:
+            headers["If-None-Match"] = etag[0]
         try:
-            c.request("GET", urllib.parse.urlunsplit(("", "", u.path or "/", u.query, "")),
-                      headers={"User-Agent": "BariStore", "Accept-Encoding": "identity"})
+            c.request("GET", urllib.parse.urlunsplit(("", "", u.path or "/", u.query, "")), headers=headers)
             res = c.getresponse()
+            if etag and res.status == 304:
+                return None
             if res.status in (301, 302, 303, 307, 308):
                 url = urllib.parse.urljoin(url, res.getheader("Location") or "")
                 continue
             require(res.status == 200, "Download failed.")
             data = res.read(limit + 1)
-            require(len(data) <= limit)
+            require(len(data) <= limit, TOO_BIG)
+            if etag is not None:
+                etag[:] = [t for t in [res.getheader("ETag")] if t and t.isascii() and t.isprintable()]
             return data
         finally:
             c.close()
     raise ValueError("Download failed.")
+
+
+TOO_BIG = "This module is too big."
 
 
 def unique(items):
@@ -119,7 +142,7 @@ MEMORY = "com.apple.developer.kernel.increased-memory-limit"
 def targets(obj):
     if "targets" in obj:
         values = obj["targets"]
-        require(isinstance(values, list) and 0 < len(values) <= 64)
+        require(isinstance(values, list) and values)
         for v in values:
             links.identifier(label(v, 180))
 
@@ -131,6 +154,7 @@ OUTPUTS = OPS | GROUPS | {"build"}
 HANDLES = {"rename", "icon", "remove_extensions"}
 CONFLICT = "These modules change the same option."
 AGAIN = "Review the module changes again."
+OLD = "Not a newer version."
 REFUSED = "Not allowed. You can allow it in the module's settings."
 PROFILE_FLAGS = {"com.apple.developer.kernel.extended-virtual-addressing", "com.apple.developer.game-center",
                  "com.apple.developer.networking.wifi-info", "com.apple.developer.networking.multicast"}
@@ -146,7 +170,7 @@ def group(m, k, value):
     if k == "libraries":
         require(isinstance(value, list) and len(set(map(str, value))) == len(value))
         value = {asset_name(m, name): True for name in value}
-    require(isinstance(value, dict) and 0 < len(value) <= 64)
+    require(isinstance(value, dict) and value)
     if k == "info":
         return package.info_changes(value)
     if k == "resources":
@@ -199,11 +223,13 @@ def controls(m):
         choices = [{"label": v if len(values) > 1 else "", "changes": patch_options(m, {field:v})} for v in values]
         result.append(dict(id=field, title="", choices=choices, default=0))
     options = m.get("installOptions", [])
-    require(isinstance(options, list) and len(options) <= 16)
+    require(isinstance(options, list))
+    seen = {c["id"] for c in result}
     for opt in options:
         require(isinstance(opt, dict) and set(opt) <= {"id", "title", "default", "choices", "changes", "targets", "required"})
         key = label(opt.get("id"))
-        require(re.fullmatch(KEY, key) and key not in ("constructor", "prototype") and all(c["id"] != key for c in result))
+        require(re.fullmatch(KEY, key) and key not in ("constructor", "prototype") and key not in seen)
+        seen.add(key)
         targets(opt)
         choices = []
         if "changes" in opt:
@@ -216,7 +242,7 @@ def controls(m):
                 choices.append(dict(label="", changes=patch_options(m, changes)))
         else:
             rows = opt.get("choices")
-            require(isinstance(rows, list) and 2 <= len(rows) <= 12)
+            require(isinstance(rows, list) and len(rows) >= 2)
             for row in rows:
                 require(isinstance(row, dict) and set(row) == {"label", "changes"})
                 choices.append(dict(label=label(row["label"]), changes=patch_options(m, row["changes"])))
@@ -249,7 +275,8 @@ def applies(record, original, origin):
     if not manifest.get("ownAppsOnly"):
         return True
     return enabled(record, "featured") and any(
-        a["key"] == origin and same(a["bundle_id"], original) for a in offers(manifest))
+        isinstance(a, dict) and a.get("bundleID") and offer_key(manifest, a) == origin and same(a["bundleID"], original)
+        for a in manifest["featured"])
 
 
 def app_id(entry):
@@ -293,7 +320,7 @@ def featured(item):
     require(item.get("platform", "tv") == "tv")
     if "builds" in item:
         builds = item["builds"]
-        require("bundleID" in item and isinstance(builds, list) and 1 <= len(builds) <= 12)
+        require("bundleID" in item and isinstance(builds, list) and builds)
         for build in builds:
             require(isinstance(build, dict) and set(build) == {"label", "ipa", "sha256"})
             label(build["label"], 40)
@@ -316,7 +343,7 @@ def featured(item):
         links.identifier(label(item["bundleID"], 180))
     for key in ("category", "version", "minOS"):
         if key in item:
-            label(item[key], 32)
+            label(item[key])
     if "date" in item:
         date(item["date"])
     if "size" in item:
@@ -325,9 +352,9 @@ def featured(item):
         address(item["icon"])
     for key in ("description", "notes"):
         if key in item:
-            text(item[key], 4000)
+            text(item[key], 20000)
     shots = item.get("screenshots", [])
-    require(isinstance(shots, list) and len(shots) <= 12)
+    require(isinstance(shots, list))
     for shot in shots:
         address(shot)
     label(item["name"])
@@ -339,7 +366,7 @@ def date(value):
 
 
 def text(value, size):
-    require(isinstance(value, str) and 0 < len(value.strip()) <= size and value.replace("\n", "").isprintable())
+    require(isinstance(value, str) and 0 < len(value.strip()) <= size and package.readable(value, "\n\r\t"))
     return value
 
 
@@ -349,7 +376,7 @@ def preference(pref):
     label(pref["title"])
     if "choices" in pref:
         choices = pref["choices"]
-        require(isinstance(choices, list) and 2 <= len(choices) <= 24)
+        require(isinstance(choices, list) and len(choices) >= 2)
         for choice in choices:
             label(choice)
         require(len(set(choices)) == len(choices))
@@ -362,21 +389,21 @@ def preference_value(pref, value):
     elif type(pref["default"]) is bool:
         require(type(value) is bool)
     else:
-        require(isinstance(value, str) and len(value) <= 200 and (not value or value.isprintable()))
+        require(isinstance(value, str) and len(value) <= 4000 and package.readable(value))
     return value
 
 
 def app_actions(m):
     """The buttons on the module's own apps (buttons.py)."""
     items = m["appActions"]
-    require(isinstance(items, list) and 1 <= len(items) <= 8)
+    require(isinstance(items, list) and items)
     for a in items:
         require(isinstance(a, dict) and {"id", "title"} <= set(a) <= {"id", "title", "open", "targets"})
         require(re.fullmatch(KEY, label(a["id"])))
         label(a["title"], 40)
         targets(a)
         if "open" in a:
-            url = label(a["open"], 500)
+            url = printable(a["open"], 2000)
             scheme = url.split(":")[0]
             require(":" in url and re.fullmatch("[a-z][a-z0-9.+-]{1,47}", scheme) and scheme not in SCHEMES and
                     not scheme.startswith(("x-apple", "com.apple.")) and not set(' "<>\\') & set(url))
@@ -405,11 +432,13 @@ def runtime(m, options):
 
 
 def program(raw, m):
-    """The WebAssembly's outline: one memory of a bounded size, nothing imported but BariStore's own two calls (and
-    these only with `access`), nothing that starts by itself."""
+    """The WebAssembly's outline: one memory, whose most is declared, nothing imported but BariStore's own two calls (and
+    these only with `access`), nothing that starts by itself. Where its memory's section is (its start, its end) and the
+    pages it asks for (at first, at most), or None without one."""
     run = m.get("runtime")
     access = bool(run and run.get("access"))
-    require(len(raw) <= (PROGRAM if access else 131072 if run else 32768) and raw.startswith(b"\0asm\1\0\0\0"))
+    require(len(raw) <= (PROGRAM if access else CALM), "The program is too big.")
+    require(raw.startswith(b"\0asm\1\0\0\0"))
 
     def number(pos):
         n = 0
@@ -427,11 +456,11 @@ def program(raw, m):
         require(pos + size <= len(raw))
         return raw[pos:pos + size], pos + size
 
-    allowed = {1, 3, 7, 10} | ({0, 5, 6, 11, 12} if run else set()) | ({2, 4, 9} if access else set())
-    memory = False
+    allowed = {1, 3, 7, 10} | ({0, 4, 5, 6, 9, 11, 12} if run else set()) | ({2} if access else set())
+    memory = None
     p = 8
     while p < len(raw):
-        kind = raw[p]
+        kind, start = raw[p], p
         require(kind in allowed)
         size, p = number(p + 1)
         if kind == 2:
@@ -444,17 +473,20 @@ def program(raw, m):
                 _, pos = number(pos + 1)
             require(pos == p + size)
         if kind == 5:
-            require(not memory and raw[p:p+2] == bytes([1, 1]))
+            require(not memory and raw[p:p+2] == bytes([1, 1]), "The program must declare its most memory.")
             initial, pos = number(p + 2)
             maximum, end = number(pos)
-            require(end == p + size and 1 <= initial <= maximum <= (PROGRAM_PAGES if access else 16))
-            memory = True
+            require(end == p + size and 1 <= initial <= maximum <= 65536)
+            require(initial <= (16384 if access else CALM_PAGES), "The program starts with too much memory.")
+            memory = (start, end, initial, maximum)
         p += size
-    require(p == len(raw) and memory == bool(run))
+    require(p == len(raw) and bool(memory) == bool(run))
+    return memory
 
 
 def validate(m, assets=None):
-    """The manifest, checked field by field; `assets`: the package's other files, when it is one being read."""
+    """The manifest, checked field by field; `assets`: the package's other files, when it is one being read, each by what
+    opens it."""
     require(isinstance(m, dict))
     if "minBariStore" in m:
         with part("minBariStore"):
@@ -476,26 +508,28 @@ def validate(m, assets=None):
             address(m["updateURL"])
     with part("assets"):
         listing = m.get("assets", {})
-        require(isinstance(listing, dict) and len(listing) <= 64)
+        require(isinstance(listing, dict))
         for name, sha in listing.items():
             require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,79}", name) and
                     isinstance(sha, str) and re.fullmatch("[0-9a-f]{64}", sha))
         require(len({name.casefold() for name in listing}) == len(listing))
         if assets is not None:
-            require({name: digest(data) for name, data in assets.items()} == listing)
+            require(assets.keys() == listing.keys() and all(file_digest(assets[n]) == sha for n, sha in listing.items()))
     for key in ("sources", "featured", "folder", "news", "conflicts", "requests"):
         with part(key):
             items = m.get(key, [])
             if key == "folder" and items is True:
                 continue
-            require(isinstance(items, list) and len(items) <= (100 if key == "sources" else 24))
+            require(isinstance(items, list))
+            if key == "sources":
+                require(len(items) <= 500)      # one import's most (App.import_sources)
             for item in items:
                 if key == "sources":
                     address(item)
                 elif key == "news":
                     require(isinstance(item, dict) and {"title", "body"} <= set(item) <= {"title", "body", "date", "url"})
                     label(item["title"])
-                    text(item["body"], 4000)
+                    text(item["body"], 20000)
                     if "date" in item:
                         date(item["date"])
                     if "url" in item:
@@ -517,7 +551,7 @@ def validate(m, assets=None):
     if "icon" in m:
         with part("icon"):
             raw = base64.b64decode(m["icon"], validate=True)
-            require(len(raw) <= 65536 and raw.startswith(b"\x89PNG\r\n\x1a\n") and
+            require(len(raw) <= 256 << 10 and raw.startswith(b"\x89PNG\r\n\x1a\n") and
                     all(0 < int.from_bytes(raw[i:i+4], "big") <= 1024 for i in (16, 20)))
     if "destination" in m:
         with part("destination"):
@@ -528,18 +562,18 @@ def validate(m, assets=None):
             require(re.fullmatch("[a-z][a-z0-9.+-]{1,47}", scheme) and scheme not in SCHEMES and
                     not scheme.startswith(("x-apple", "com.apple.")))
             for k in ("all", "any", "absent"):
-                require(isinstance(d.get(k, []), list) and len(d.get(k, [])) <= 12)
+                require(isinstance(d.get(k, []), list))
                 for bid in d.get(k, []):
                     links.identifier(label(bid, 180))
     for k in ("processor", "settings", "commands"):
         with part(k):
-            require(isinstance(m.get(k, {}), dict) and len(m.get(k, {})) <= 20)
+            require(isinstance(m.get(k, {}), dict))
     with part("processor"):
         require(m.get("processor", {}).keys() <= OPS)
     if "renameChoices" in m:
         with part("renameChoices"):
             choices = m["renameChoices"]
-            require(isinstance(choices, list) and 1 <= len(choices) <= 12 and m.get("processor", {}).get("rename") in choices)
+            require(isinstance(choices, list) and m.get("processor", {}).get("rename") in choices)
             for choice in choices:
                 label(choice)
     with part("ownAppsOnly"):
@@ -574,7 +608,7 @@ def validate(m, assets=None):
     if "preferences" in m:
         with part("preferences"):
             prefs = m["preferences"]
-            require("runtime" in m and isinstance(prefs, dict) and 1 <= len(prefs) <= 16)
+            require("runtime" in m and isinstance(prefs, dict) and prefs)
             for key, pref in prefs.items():
                 require(re.fullmatch(KEY, key) and key not in ("constructor", "prototype"))
                 preference(pref)
@@ -586,34 +620,47 @@ def validate(m, assets=None):
             require(options or "runtime" in m)
             if m["wasm"] in listing:
                 if assets is not None:
-                    program(assets[m["wasm"]], m)
+                    with assets[m["wasm"]]() as f:
+                        program(f.read(PROGRAM + 1), m)
             else:
                 program(base64.b64decode(m["wasm"], validate=True), m)
     return m
 
 
 def unpack(data):
-    """A package's (manifest, its key's fingerprint or "", its assets)."""
-    require(len(data) <= PACK, "This module is too big.")
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        names = z.namelist()
-        assets = [n for n in names if n.startswith("assets/") and n != "assets/"]
-        plain = sorted(n for n in names if n not in assets and n != "assets/")
-        require(plain in (["module.json"], ["module.json", "signature.json"]) and len(set(names)) == len(names))
-        infos = {i.filename: i for i in z.infolist()}
-        require(all(i.compress_type in (0, 8) for i in infos.values()) and
-                all(infos[n].file_size <= LIMIT for n in plain) and
-                sum(i.file_size for i in infos.values()) <= 4 * PACK, "This module is too big.")
-        raw = z.read("module.json")
-        key = ""
-        if "signature.json" in names:
-            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-            sig = json.loads(z.read("signature.json"), object_pairs_hook=unique)
-            public = base64.b64decode(sig["key"], validate=True)
-            Ed25519PublicKey.from_public_bytes(public).verify(base64.b64decode(sig["signature"], validate=True), raw)
-            key = hashlib.sha256(public).hexdigest()
-        files = {n[len("assets/"):]: z.read(n) for n in assets}
-        return validate(json.loads(raw.decode(), object_pairs_hook=unique), files), key, files
+    """A package's (manifest, its key's fingerprint or "", its assets, each by what opens it: only the package itself is
+    held in memory)."""
+    require(len(data) <= PACK, TOO_BIG)
+    # The archive's list is read whole before anything else can be looked at: only one of a manifest's size, and none
+    # with a second, bigger list (zip64). Its end is found as zipfile finds it: a comment may follow it.
+    end = len(data) - 22
+    if not (data[end:end + 4] == b"PK\5\6" and data[-2:] == b"\0\0"):
+        end = data.rfind(b"PK\5\6", max(end - 65535, 0))
+    require(0 <= end <= len(data) - 22 and data[max(end - 20, 0):end][:4] != b"PK\6\7")
+    require(int.from_bytes(data[end + 12:end + 16], "little") <= LIMIT, TOO_BIG)
+    z = zipfile.ZipFile(io.BytesIO(data))
+    names = z.namelist()
+    assets = [n for n in names if n.startswith("assets/") and n != "assets/"]
+    plain = sorted(set(names) - set(assets) - {"assets/"})
+    require(plain in (["module.json"], ["module.json", "signature.json"]) and len(set(names)) == len(names))
+    infos = {i.filename: i for i in z.infolist()}
+    require(all(i.compress_type in (0, 8) for i in infos.values()))
+    require(all(infos[n].file_size <= LIMIT for n in plain) and sum(i.file_size for i in infos.values()) <= 4 * PACK, TOO_BIG)
+
+    def plain_file(name):
+        # Never z.read(name): it unpacks everything there is, whatever size the archive's list says.
+        with z.open(name) as f:
+            return f.read(LIMIT + 1)
+    raw = plain_file("module.json")
+    key = ""
+    if "signature.json" in names:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        sig = json.loads(plain_file("signature.json"), object_pairs_hook=unique)
+        public = base64.b64decode(sig["key"], validate=True)
+        Ed25519PublicKey.from_public_bytes(public).verify(base64.b64decode(sig["signature"], validate=True), raw)
+        key = hashlib.sha256(public).hexdigest()
+    files = {n[len("assets/"):]: functools.partial(z.open, n) for n in assets}
+    return validate(json.loads(raw.decode(), object_pairs_hook=unique), files), key, files
 
 
 def path(*parts):
@@ -629,15 +676,21 @@ def write(target, value):
     _kept[0] = None
 
 
+_checked = {}       # the records checked, by their file: state.read_json gives the same one until its file changes
+
+
 def record(mid):
     file = path(check_id(mid), "module.json")
     require(not os.path.islink(path(mid)) and not os.path.islink(file))
     r = state.read_json(file)
-    if r is not None:
+    if r is None:
+        _checked.pop(file, None)
+    elif _checked.get(file) is not r:
         require(isinstance(r, dict) and isinstance(r.get("manifest"), dict) and
                 r["manifest"].get("id") == mid and isinstance(r.get("settings"), dict) and
                 type(r.get("enabled")) is bool and isinstance(r.get("key"), str) and isinstance(r.get("hash"), str))
         validate(r["manifest"])
+        _checked[file] = r
     return r
 
 
@@ -687,18 +740,28 @@ def asset_folder(mid, package_hash):
 
 
 def asset(r, name):
-    """The bytes of a file the module `r` came with."""
+    """A file the module `r` came with, open to be read."""
     try:
-        with open(os.path.join(asset_folder(r["manifest"]["id"], r["hash"]), asset_name(r["manifest"], name)), "rb") as f:
-            return f.read()
+        return open(os.path.join(asset_folder(r["manifest"]["id"], r["hash"]), asset_name(r["manifest"], name)), "rb")
     except FileNotFoundError:
         raise ValueError(AGAIN) from None       # the module was removed or updated meanwhile
 
 
 def code_of(r):
-    """The module's program, in base64 as the page takes it."""
+    """The module's program."""
     wasm = r["manifest"]["wasm"]
-    return base64.b64encode(asset(r, wasm)).decode() if wasm in r["manifest"].get("assets", {}) else wasm
+    if wasm not in r["manifest"].get("assets", {}):
+        return base64.b64decode(wasm)
+    with asset(r, wasm) as f:
+        return f.read()
+
+
+def run(app, r, given, ops, begin=lambda: None):
+    """The program of the module `r` at work in a task (programs.run), with the memory this device has for it."""
+    code, name = code_of(r), r["manifest"]["name"]
+    fits = programs.fitted(code, program(code, r["manifest"]))
+    log("modules: %s: its program starts, with up to %d MB" % (name, programs.room() >> 20))
+    return programs.run(app, name, fits, given, ops, begin)
 
 
 def enabled(r, key):
@@ -709,6 +772,14 @@ def active(mid):
     r = record(mid)
     require(config()["enabled"] and r and r["enabled"], "Module disabled.")
     return r
+
+
+UNASKED = "Turn on Run without asking in the module's settings first."
+
+
+def unasked(mid):
+    """Whether Shortcuts may use the module `mid` with no question: its switch in Module settings, off at first."""
+    return any(r["manifest"]["id"] == mid and r.get("unasked") is True for r in listed())
 
 
 def permit(app, mid, key, why):
@@ -736,8 +807,16 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def inspect(data, old=None):
-    """(the record of the module in the package `data`, its assets)."""
+def file_digest(opened):
+    h = hashlib.sha256()
+    with opened() as f:
+        for piece in iter(lambda: f.read(1 << 20), b""):
+            h.update(piece)
+    return h.hexdigest()
+
+
+def inspect(data, before=lambda mid: None):
+    """(the record of the module in the package `data`, its assets, the record it takes the place of: `before`)."""
     try:
         m, key, assets = unpack(data)
     except ValueError as e:
@@ -749,9 +828,10 @@ def inspect(data, old=None):
                         "build" in m.get("runtime", {}).get("outputs", []) or any(
                             "build" in choice["changes"] for field in controls(m) for choice in field["choices"])),
             "This module must be signed by its publisher.")
+    old = before(m["id"])
     if old:
         prev = old["manifest"]
-        require(m["id"] == prev["id"] and version(m["version"]) > version(prev["version"]), "Not a newer version.")
+        require(m["id"] == prev["id"] and version(m["version"]) > version(prev["version"]), OLD)
         require(key == old["key"], "The signing key changed.")
     settings = {k:v for k,v in m.get("settings", {}).items() if k in FEATURES and k != "requests"}
     for k in PERMITS:
@@ -765,7 +845,11 @@ def inspect(data, old=None):
         except (KeyError, ValueError):
             preferences[k] = pref["default"]
     return {"manifest": m, "key": key, "hash": digest(data), "settings": settings, "preferences": preferences,
-            "revoked": m.get("settings", {}).get("requests") is False, "enabled": True}, assets
+            "revoked": m.get("settings", {}).get("requests") is False, "enabled": True}, assets, old
+
+
+def offer_key(m, item):
+    return "module:" + m["id"] + ":" + item["bundleID"]
 
 
 def offers(m):
@@ -776,7 +860,7 @@ def offers(m):
         if not isinstance(item, dict) or not item.get("bundleID"):
             continue
         bid = item["bundleID"]
-        key = "module:" + m["id"] + ":" + bid
+        key = offer_key(m, item)
         v = dict(source_url="module:" + m["id"], source=m["name"], app_name=item["name"],
                  version=item.get("version",""), channel="", date=item.get("date", ""), size=item.get("size", 0),
                  url=item["ipa"], sha256=item.get("sha256", ""), min_os=item.get("minOS", ""), notes=item.get("notes", ""),
@@ -789,44 +873,54 @@ def offers(m):
             release["offer"] = store.offer_id(key, release)
         result.append(dict(key=key, bundle_id=bid, name=item["name"], category=item.get("category", "other"),
                            developer=m["author"], icon=item.get("icon", ""), description=item.get("description", ""),
-                           screenshots=item.get("screenshots", []), module=m["id"], versions=versions))
+                           screenshots=item.get("screenshots", [])[:12], module=m["id"], versions=versions))
     return result
 
 
+_offered = [None, {}]           # on_offer()'s answer, for the records it was made of
+
+
 def on_offer():
-    """Every app the modules in use offer, by its key (App.offer: their updates)."""
+    """Every app the modules in use offer, by its key (App.offer: their updates, asked at every poll)."""
     with LOCK:
-        if not config()["enabled"]:
-            return {}
-        return {a["key"]: a for r in listed() if r["enabled"] and enabled(r, "featured") for a in offers(r["manifest"])}
+        now = records()
+        if _offered[0] is not now:
+            _offered[:] = now, {a["key"]: a for r in now[0] if r["enabled"] and enabled(r, "featured")
+                                for a in offers(r["manifest"])} if config()["enabled"] else {}
+        return _offered[1]
 
 
 def offered(key):
     parts = key.split(":")
     require(len(parts) == 3 and parts[0] == "module")
-    r = active(parts[1])
-    require(enabled(r, "featured"))
-    return next((a for a in offers(r["manifest"]) if a["key"] == key), None)
+    require(enabled(active(parts[1]), "featured"))
+    return on_offer().get(key)
 
 
 def public(r):
-    return {**r, "offers": offers(r["manifest"]), "controls": controls(r["manifest"]), "manifest": {k: v for k, v in r["manifest"].items() if k != "wasm"},
+    """A module as the page gets it: an app it offers is whole in `offers` alone."""
+    m = {k: v for k, v in r["manifest"].items() if k != "wasm"}
+    if "featured" in m:
+        m["featured"] = [{k: x[k] for k in ("bundleID", "ipa", "account") if k in x}
+                         if isinstance(x, dict) and "bundleID" in x else x for x in m["featured"]]
+    return {**r, "offers": offers(r["manifest"]), "controls": controls(r["manifest"]), "manifest": m,
             "sandbox": "wasm" in r["manifest"]}
 
 
 def model():
     with LOCK:
         good, bad = records()
-        return {**config(), "items": [public(r) for r in good], "broken": [{"id": i, "why": why} for i, why in bad]}
+        return {**config(), "most": PACK, "items": [public(r) for r in good], "broken": [{"id": i, "why": why} for i, why in bad]}
 
 
 def catalogue(url):
+    """The modules a repository lists, each as the page asks for its `preview`: `hash`, what its package has to be."""
     data = json.loads(download(url))
-    require(data.get("schema") == 1 and isinstance(data.get("modules"), list) and len(data["modules"]) <= 100)
+    require(data.get("schema") == 1 and isinstance(data.get("modules"), list))
     result = []
     for x in data["modules"]:
         require(re.fullmatch("[0-9a-f]{64}", x["sha256"]))
-        result.append(dict(id=check_id(x["id"]), name=label(x["name"]), url=address(x["url"]), sha256=x["sha256"]))
+        result.append(dict(id=check_id(x["id"]), name=label(x["name"]), url=address(x["url"]), hash=x["sha256"]))
     return result
 
 
@@ -849,6 +943,7 @@ class Manager:
         self.pending = {}
         self.rev = os.urandom(8).hex()
         self.updates = {}
+        self.asked = {}         # {a module: (its package's hash, its update's ETag, what check found of it)}
 
     def change(self):
         _kept[0] = None
@@ -857,15 +952,11 @@ class Manager:
     def preview(self, data, mid="", expected=""):
         with LOCK:
             require(not expected or digest(data) == expected, "The file changed.")
-            candidate, assets = inspect(data)
-            ident = candidate["manifest"]["id"]
-            require(not mid or ident == mid)
-            old = record(ident)
-            if old:
-                candidate, assets = inspect(data, old)
+            candidate, assets, old = inspect(data, record)
+            require(not mid or candidate["manifest"]["id"] == mid)
             token = os.urandom(16).hex()
-            self.pending = {k: v for k, v in list(self.pending.items())[-3:] if v[0] > time.monotonic()}
-            self.pending[token] = (time.monotonic()+600, candidate, old, assets)
+            # One is reviewed at a time: its package is held in memory until it is added, or another comes.
+            self.pending = {token: (time.monotonic()+600, candidate, old, assets)}
             return {"preview": public(candidate), "token": token, "update": bool(old)}
 
     def commit(self, token):
@@ -873,17 +964,18 @@ class Manager:
         require(until > time.monotonic(), "Review the module again.")
         mid = new["manifest"]["id"]
         require(record(mid) == old and not os.path.islink(path(mid)))
-        require(old or len(listed()) < 64)
         if old:
             new["enabled"] = old["enabled"]
             new["revoked"] = old.get("revoked", False)
+            new["unasked"] = old.get("unasked", False)
             for k in new["settings"]:
                 if k in old["settings"]:
                     new["settings"][k] = old["settings"][k]
         # Its files first, in a folder of their own: the record names them, so a stop here leaves the old version whole.
         folder = asset_folder(mid, new["hash"])
-        for name, data in assets.items():
-            state.write_private(os.path.join(folder, name), data)
+        for name, opened in assets.items():
+            with opened() as f:
+                state.write_private(os.path.join(folder, name), f, sync=False)
         write(path(mid, "module.json"), new)
         for name in os.listdir(path(mid)):
             if name.startswith("assets-") and path(mid, name) != folder:
@@ -897,18 +989,28 @@ class Manager:
             m = r["manifest"]
             if not (r["enabled"] and m.get("updateURL")):
                 return
+            of, etag, found = self.asked.get(m["id"], ("", [], None))
+            etag = list(etag) if of == r["hash"] else []
             try:
-                data = download(m["updateURL"], PACK)
-                new, _ = inspect(data, r)
+                data = download(m["updateURL"], PACK, etag)
+                if data is None:
+                    return found
+                new, _, _ = inspect(data, lambda mid: r)
                 def changed(manifest):
                     # Already-approved news text may change. New features,
                     # program bytes, endpoints and identity always need review.
                     return {k: (True if k == "news" else v) for k, v in manifest.items() if k != "version"}
-                return m["id"], {"version": new["manifest"]["version"], "hash": new["hash"],
-                                 "old": r["hash"], "auto": bool(r["key"] and changed(m) == changed(new["manifest"]))}
-            except Exception:
+                found = m["id"], {"version": new["manifest"]["version"], "hash": new["hash"],
+                                  "old": r["hash"], "auto": bool(r["key"] and changed(m) == changed(new["manifest"]))}
+                self.asked[m["id"]] = r["hash"], etag, found
+                return found
+            except Exception as e:
+                if str(e) == OLD:
+                    self.asked[m["id"]] = r["hash"], etag, None
+                else:
+                    log("modules: %s: no update: %s" % (m["id"], str(e) or type(e).__name__))
                 return
-        with ThreadPoolExecutor(3) as pool:
+        with ThreadPoolExecutor(2) as pool:
             found = dict(x for x in pool.map(fetch, listed() if config()["enabled"] else []) if x)
         with LOCK:
             self.updates = found
@@ -943,9 +1045,18 @@ class Manager:
         op, mid = req.get("op"), req.get("id", "")
         if op == "supporters":
             return {"list": supporters()}
+        if op == "stuck":
+            # A program the page runs by itself does not stop. The page says so first, then its process ends.
+            log("modules: a program the page ran does not stop: ending the page's process")
+            timer = threading.Timer(STUCK, app.page_stuck)
+            timer.daemon = True
+            timer.start()
+            return {}
+        if op == "drop":
+            self.pending.clear()        # its review was cancelled
+            return {}
         if op == "preview":
-            data = base64.b64decode(req["data"], validate=True) if "data" in req else download(req["url"], PACK)
-            return self.preview(data, mid, req.get("hash"))
+            return self.preview(download(req["url"], PACK), mid, req.get("hash"))
         if op == "catalog":
             url = req.get("url") or COMMUNITY
             require(url == COMMUNITY or url in config()["repos"])
@@ -971,7 +1082,6 @@ class Manager:
                 url = address(val)
                 c["repos"] = [u for u in c["repos"] if u != url]
                 if op == "repo":
-                    require(len(c["repos"]) < 20)
                     c["repos"].append(url)
                 write(path("manager.json"), c)
             elif op == "remove":
@@ -1002,6 +1112,9 @@ class Manager:
                     k = req["key"]
                     require(k in r["settings"] and type(val) is bool)
                     write(path(mid, "module.json"), dict(r, settings={**r["settings"], k: val}))
+                elif op == "unasked":
+                    require(r["manifest"].keys() & {"commands", "devices"} and type(val) is bool)
+                    write(path(mid, "module.json"), dict(r, unasked=val))
                 elif op == "revoke":
                     require(r["manifest"].get("requests") and type(val) is bool)
                     write(path(mid, "module.json"), dict(r, revoked=val))
@@ -1010,7 +1123,9 @@ class Manager:
                     require("wasm" in r["manifest"] and not has_access(r["manifest"]) and (
                         (r["settings"].get("processor", True) and controls(r["manifest"])) or
                         (enabled(r, "commands") and "runtime" in r["manifest"])))
-                    return {"program": code_of(r)}
+                    code = code_of(r)
+                    memory = program(code, r["manifest"])
+                    return {"program": base64.b64encode(memory and programs.fitted(code, memory, CALM_PAGES) or code).decode()}
                 elif op == "plan":
                     return {"plan": self.plan(req["selected"], req["original"], req.get("origin", ""))}
                 else:
@@ -1024,10 +1139,10 @@ class Manager:
         {changes, owners (who changes what), programs (the modules whose program works on the IPA), handles, packages
         (their hashes)}. Two modules may ask for the same thing only when they ask for the same value of it."""
         links.identifier(label(original, 180))
-        require(isinstance(selected, list) and 0 < len(selected) <= 64 and len(json.dumps(selected)) <= 1 << 20)
+        require(isinstance(selected, list) and selected and len(json.dumps(selected)) <= 8 << 20)
         ids = [row["id"] for row in selected]
         require(len(set(ids)) == len(ids))
-        changes, owners, chosen, handles, packages = {}, {}, [], {}, {}
+        changes, owners, chosen, handles, packages, named = {}, {}, [], {}, {}, {}
         for row in selected:
             mid, values = row["id"], row["values"]
             r = active(mid)
@@ -1039,7 +1154,7 @@ class Manager:
             require(isinstance(values, dict) and values and values.keys() <= fields.keys())
             for key, index in values.items():
                 require(type(index) is int and 0 < index <= len(fields[key]["choices"]))
-                merge(changes, owners, mid, fields[key]["choices"][index-1]["changes"])
+                merge(changes, owners, mid, fields[key]["choices"][index-1]["changes"], named)
             if has_access(m):
                 if "ipa" in m["runtime"]["access"]:
                     chosen.append(mid)
@@ -1048,7 +1163,7 @@ class Manager:
             elif "runtime" in m:
                 output = row.get("output", {})
                 require(isinstance(output, dict) and output.keys() <= set(m["runtime"].get("outputs", [])))
-                merge(changes, owners, mid, patch_options(m, output) if output else {})
+                merge(changes, owners, mid, patch_options(m, output) if output else {}, named)
             else:
                 require("output" not in row)
         require(all(owners.get(k, mid) == mid for k, mid in handles.items()), CONFLICT)
@@ -1069,7 +1184,17 @@ def has_access(m):
     return bool(m.get("runtime", {}).get("access"))
 
 
-def merge(changes, owners, mid, more):
+def base(k, name):
+    """What `name` of the group `k` is to iOS: "Theme.json" is "theme.json", and KEY~ipad is KEY on an iPad."""
+    return k, name.split("~")[0] if k == "info" else name.casefold()
+
+
+def note(named, k, name, mid):
+    """`named`: {base: [the one module that named it so far, by how many names]}."""
+    named.setdefault(base(k, name), [mid, 0])[1] += 1
+
+
+def merge(changes, owners, mid, more, named):
     """`mid`'s changes into the plan's. A file, a key or an option has one value, whoever asks for it."""
     for k, value in more.items():
         if k not in GROUPS:
@@ -1081,12 +1206,10 @@ def merge(changes, owners, mid, more):
         for name, v in value.items():
             if isinstance(v, dict) and k == "resources" or k == "libraries":
                 v = dict(module=mid, asset=v["asset"] if k == "resources" else name)
-            # "Theme.json" is "theme.json" on iOS, and KEY~ipad is KEY on an iPad.
-            base = (lambda n: n.split("~")[0]) if k == "info" else str.casefold
-            for other in mine:
-                if base(other) == base(name) and (other != name or mine[other] != v) and (
-                        other == name or whose[other] != mid):
-                    raise ValueError(CONFLICT)
+            owner, names = named.get(base(k, name), (mid, 0))
+            require((name not in mine or mine[name] == v) and (owner == mid or names == 1 and name in mine), CONFLICT)
+            if name not in mine:
+                note(named, k, name, mid)
             mine[name] = v
             whose.setdefault(name, mid)
 
@@ -1178,21 +1301,27 @@ def bake(app, plan, path_):
     leaves nothing behind."""
     from .sign import bundle
     changes, owners = copy.deepcopy(plan["changes"]), copy.deepcopy(plan["owners"])
+    named = {}
+    for k in GROUPS & owners.keys():
+        for name, mid in owners[k].items():
+            note(named, k, name, mid)
     out = os.path.join(state.path("ipas"), "module-%s.ipa" % os.urandom(6).hex())
     done, work = False, package.Package(path_)
     try:
         file = lambda c: asset(active(c["module"]), c["asset"])
         for name, content in changes.get("resources", {}).items():
-            work.write(owners["resources"][name], name, file(content) if isinstance(content, dict) else content.encode())
+            with file(content) if isinstance(content, dict) else io.BytesIO(content.encode()) as data:
+                work.write(owners["resources"][name], name, data)
         for mid in dict.fromkeys(owners.get("info", {}).values()):
             work.set_info(mid, {k: v for k, v in changes["info"].items() if owners["info"][k] == mid})
         for name, content in changes.get("libraries", {}).items():
-            work.write(owners["libraries"][name], "Frameworks/" + name, file(content))
+            with file(content) as data:
+                work.write(owners["libraries"][name], "Frameworks/" + name, data)
             work.load(owners["libraries"][name], "Frameworks/" + name)
         for mid in plan["programs"]:
             wanted = work_on(app, plan, mid, work)
             require(all(plan["handles"].get(k, mid) == mid for k in wanted), CONFLICT)
-            merge(changes, owners, mid, wanted)
+            merge(changes, owners, mid, wanted, named)
         if app:
             app.step("Packing the app")
         os.makedirs(state.path("ipas"), exist_ok=True)
@@ -1230,7 +1359,7 @@ def work_on(app, plan, mid, work):
         from . import devices
         ops.update(devices.asked_by(app, mid))
     app.step("%s: %s" % (m["name"], "Working on the app"))
-    out = programs.run(app, m["name"], code_of(r), given, ops, lambda: work.restore(before))
+    out = run(app, r, given, ops, lambda: work.restore(before))
     wanted = out.get("changes") or {}
     require(isinstance(wanted, dict) and wanted.keys() <= set(m["runtime"].get("outputs", [])), "Bad answer.")
     return patch_options(m, wanted) if wanted else {}
@@ -1246,8 +1375,7 @@ def command(app, mid, name):
         from . import devices
         ops.update(devices.asked_by(app, mid))
     app.step("%s: %s" % (m["name"], name))
-    out = programs.run(app, m["name"], code_of(r), {"event": "command", "command": name,
-                                                    "preferences": r["preferences"]}, ops)
+    out = run(app, r, {"event": "command", "command": name, "preferences": r["preferences"]}, ops)
     return programs.text(out.get("message", "Done"), 2000)
 
 
@@ -1474,6 +1602,7 @@ def transfer(app, req):
     require(answer == "Share", "Cancelled.")
     require(active(mid) == r and not app.cancelled.is_set())
     if kind == "certificate":
+        app.work_as(app.account_of(target))
         cert = app.signing_cert(target.cert_serial)
         require(cert.serial == target.cert_serial, "The signing certificate is unavailable.")
         password = install.p12_password()

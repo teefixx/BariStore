@@ -234,6 +234,9 @@ class OwnWebView(Made):
     def loadRequest_(self, request):
         self.loaded = request.url.text
 
+    def _killWebContentProcessAndResetState(self):
+        self.killed = self.reloads      # before the page is loaded again
+
     def reload(self):
         self.reloads += 1
 
@@ -506,6 +509,8 @@ class BridgeTest(unittest.TestCase):
         self.wv.window = False                          # a-Shell's terminal in front
         self.assertFalse(self.b.shown())
         self.assertTrue(self.b.reload())
+        self.assertEqual(self.wv.reloads, 1)
+        self.assertFalse(self.b.end_page(), "a WebKit without the method: the page is left as it is")
         self.assertEqual(self.wv.reloads, 1)
         self.assertTrue(self.b.window_shows("w1"))
         self.assertFalse(self.b.window_shows("w2"))
@@ -856,6 +861,8 @@ class OwnViewTest(unittest.TestCase):
         self.assertTrue(self.b.clear_history())                 # nothing of a-Shell's before the page
         self.assertTrue(self.b.reload())
         self.assertEqual(wv.reloads, 1)
+        self.assertTrue(self.b.end_page())
+        self.assertEqual((wv.killed, wv.reloads), (1, 2))
         self.assertTrue(self.b.start(URL))                      # nothing of a-Shell's to take: still held
         self.assertTrue(self.b.state()["edges"])
         self.b.load(URL + "x")

@@ -5,8 +5,7 @@ Apple ID without a second factor), the second factor's ways (texts and calls
 per trusted number, the devices, again; nowhere to send one), the same
 through BariStore's own HTTP client and GrandSlam's headers against a local
 server playing Apple's endpoints (1.3.0's text-message codes failed there:
-"'Headers' object is not iterable"), and the GrandSlam client against the
-Rust build's code (ORACLE, as in test_pairing.py). Anisette servers on
+"'Headers' object is not iterable"). Anisette servers on
 local ports: another server answering for an identity whose own server is
 down (issue 53), one that cannot use it passed over without losing it, a
 saved session's client info from another server, Manual asking only its
@@ -25,7 +24,6 @@ import json
 import os
 import plistlib
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -36,8 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers  # noqa: E402,F401  (a scratch BARISTORE_HOME)
 from baristore import app as app_mod, crypto, http as bhttp, srp, state  # noqa: E402
 from baristore.apple import anisette, gsa, portal  # noqa: E402
-
-ORACLE = os.environ.get("ORACLE")
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: E402
 
 
 class Headers:
@@ -62,6 +59,8 @@ class Response:
 class Apple:
     """GrandSlam's two SRP requests, and the second factor's endpoints."""
 
+    SESSION_KEY = b"k" * 32
+
     def __init__(self, password, status=None, protocol="s2k", key_on_hash=False, numbers=(), no_devices=False):
         self.password, self.status, self.protocol, self.key_on_hash = password, status or {}, protocol, key_on_hash
         self.numbers, self.no_devices = list(numbers), no_devices
@@ -78,8 +77,18 @@ class Apple:
     def base_headers(self, as_json):
         return {}
 
-    def plist_post(self, url, body):
+    def plist_post(self, url, body, extra=None):
         r = body["Request"]
+        if r["o"] == "apptokens":       # the Xcode token, sealed with the session's key
+            whole = b"000123com.apple.gs.xcode.auth"
+            assert r["checksum"] == hmac.new(self.SESSION_KEY, b"apptokens" + whole, hashlib.sha256).digest()
+            token = plistlib.dumps({"status-code": 200, "t": {"com.apple.gs.xcode.auth": {
+                "token": "xcode-token", "expiry": 4102444800000}}})
+            sealed = AESGCM(self.SESSION_KEY).encrypt(b"n" * 16, token, b"XYZ")
+            return {"Status": {"ec": 0}, "et": b"XYZ" + b"n" * 16 + sealed}
+        # As Apple since 2026-12-25: an exchange that does not name its app is turned away, whatever the account.
+        if not (extra or {}).get("X-Apple-Client-App-Name") or r["u"] == "nobody@example.com":
+            return {"Status": {"ec": -20970, "em": "Your account information was entered incorrectly."}}
         if r["o"] == "init":
             self.email = r["u"]
             self.salt, iterations = os.urandom(16), 1000
@@ -97,7 +106,7 @@ class Apple:
         base = hashlib.sha256(session.premaster).digest() if self.key_on_hash else session.premaster
         key = hmac.new(base, b"extra data key:", hashlib.sha256).digest()
         iv = hmac.new(base, b"extra data iv:", hashlib.sha256).digest()[:16]
-        spd = plistlib.dumps({"adsid": "000123", "GsIdmsToken": "token", "fn": "Test"})
+        spd = plistlib.dumps({"adsid": "000123", "GsIdmsToken": "token", "fn": "Test", "sk": self.SESSION_KEY, "c": b"c"})
         return {"M2": session.server_proof, "spd": crypto.aes_cbc(key, iv, crypto.pkcs7_pad(spd), True),
                 "Status": dict({"ec": 0}, **self.status)}
 
@@ -139,6 +148,23 @@ class SignIn(unittest.TestCase):
     def login(self, apple, password="right"):
         return gsa.srp_login(apple, "a@example.com", password)
 
+    def test_a_whole_sign_in_ends_with_the_xcode_token(self):
+        """The password, a code from the devices, the password again and the token the developer services take, which a
+        refresh renews with no password (issue 124: 1.7.0 could not open it)."""
+        apple = Apple("right", status={"au": "trustedDeviceSecondaryAuth"})
+        asked = []
+
+        def ask(prompt):
+            asked.append(prompt)
+            apple.status = {}       # Apple wants no code once it took one
+            return "123456"
+        account = gsa.login_on(apple, "a@example.com", "right", ask)
+        self.assertEqual((len(asked), account.adsid, account.xcode_token), (1, "000123", "xcode-token"))
+        self.assertTrue(account.token_fresh())
+        account.xcode_token = ""
+        gsa.app_token(apple, account)
+        self.assertEqual(account.xcode_token, "xcode-token")
+
     def test_logged_in_and_the_session_data(self):
         for protocol in ("s2k", "s2k_fo"):
             for key_on_hash in (False, True):
@@ -150,6 +176,11 @@ class SignIn(unittest.TestCase):
         with self.assertRaises(gsa.WrongPassword):
             self.login(Apple("right"), "wrong")
 
+    def test_an_unknown_address_is_not_called_a_wrong_password(self):
+        with self.assertRaises(gsa.UnknownAccount) as e:
+            gsa.srp_login(Apple("right"), "nobody@example.com", "right")
+        self.assertIn("Check the email address", str(e.exception))
+
     def test_what_comes_next(self):
         self.assertEqual(self.login(Apple("right", {"au": "trustedDeviceSecondaryAuth"}))[::2],
                          ("devices", False))
@@ -157,16 +188,6 @@ class SignIn(unittest.TestCase):
         self.assertEqual(self.login(Apple("right", {"hsc": 409}))[::2], ("devices", True))
         # An Apple ID with no second factor: au=repair is signed in, even with hsc 409 (main 1.2.x's fix).
         self.assertEqual(self.login(Apple("right", {"au": "repair", "hsc": 409}))[0], "logged_in")
-
-    @unittest.skipUnless(ORACLE, "no oracle")
-    def test_grandslam_client_against_the_rust_code(self):
-        salt, password = os.urandom(16), hashlib.sha256(b"pw").digest()
-        x = srp.x_without_user(srp.GRANDSLAM, salt, password)
-        server = srp.Server(srp.GRANDSLAM, b"a@example.com", salt, x)
-        a_hex, m1_hex = subprocess.check_output(
-            [ORACLE, "gsclient", salt.hex(), server.public().hex(), "a@example.com", password.hex()],
-            text=True).split()
-        self.assertEqual(server.process(bytes.fromhex(a_hex)).client_proof.hex(), m1_hex)
 
 
 class SecondFactor(unittest.TestCase):
@@ -486,8 +507,12 @@ class AnisetteFallback(unittest.TestCase):
     def test_only_the_identity_s_own_server_can_say_it_is_lost(self):
         a = self.identity(self.refusing_url)
         gs = GrandSlamOverHttp(self.down)
-        with self.assertRaises(RuntimeError):     # forgotten, then provisioning (no socket here) fails
+        with self.assertRaises(anisette.IdentityLost):     # forgotten, then provisioning (no socket here) fails
             a.headers(gsa.http_client(), gs)
+        # A new identity that cannot be made is no lost one: a server or a network did not answer.
+        with self.assertRaises(RuntimeError) as e:
+            anisette.Anisette(self.refusing_url, a.info).headers(gsa.http_client(), gs)
+        self.assertNotIsInstance(e.exception, anisette.IdentityLost)
         self.assertIsNone(anisette.Anisette(self.refusing_url, a.info).adi_pb)
         self.assertEqual(self.ok.asked, [])
 
@@ -527,13 +552,14 @@ class AnisetteFallback(unittest.TestCase):
         self.assertNotIsInstance(e.exception, anisette.IdentityLost)
 
     def test_an_identity_apple_calls_a_mismatch_is_made_anew(self):
-        """-29004 stays with an identity: each is forgotten, and a chosen server makes another for each claim."""
+        """-29004 stays with an identity: each is forgotten and another made, 20 on each of two servers, all on a
+        chosen one; the one Apple takes is kept."""
         from unittest.mock import patch
-        state.save_settings({"anisette": self.ok_url})
-        used = []
+        used, bags = [], []
 
         class Gs:
             def __init__(self, server, adv, claim):
+                bags.append((server, claim))
                 self.anisette_lock, self.info = threading.Lock(), anisette.claim_info(claim, adv)
                 self.anisette = anisette.Anisette.for_claim(server, adv, claim)
 
@@ -544,16 +570,32 @@ class AnisetteFallback(unittest.TestCase):
             used.append(gs.anisette.keychain_id)
             if len(used) <= refusals:
                 gsa.check({"Status": {"ec": -29004, "em": "possible environment mismatch"}})
+            if fails:
+                raise gsa.Other("anisette provisioning socket: closed")
             return "account"
-        for refusals in (3, 9):
-            used.clear()
-            with patch.object(gsa, "GrandSlam", Gs), patch.object(gsa, "login_on", login_on):
-                if refusals == 3:
-                    self.assertEqual(gsa.login("someone@example.com", "password", None, lambda s: None)[1], "account")
-                else:
-                    with self.assertRaises(gsa.IdentityRefused):
-                        gsa.login("someone@example.com", "password", None, lambda s: None)
-            self.assertEqual((len(used), len(set(used))), (4, 4))
+        anisette.SERVERS = [self.ok_url, self.other_url, self.down]
+        first, second = (self.ok_url, anisette.CURRENT_MAC), (self.other_url, anisette.CURRENT_MAC)
+        for chosen, refusals, fails, tries, where in (
+                ("", 3, False, 4, [first]), ("", 25, False, 26, [first, second]), ("", 99, False, 40, [first, second]),
+                (self.ok_url, 99, False, 40, [first]), (self.ok_url, 5, True, 6, [first])):
+            with self.subTest(chosen=chosen, refusals=refusals, fails=fails):
+                state.save_settings({"anisette": chosen})
+                used.clear()
+                bags.clear()
+                said = []
+                with patch.object(gsa, "GrandSlam", Gs), patch.object(gsa, "login_on", login_on):
+                    if tries > refusals and not fails:
+                        gs, account = gsa.login("someone@example.com", "password", None, said.append)
+                        self.assertEqual(account, "account")
+                        self.assertEqual(anisette.Anisette(gs.route[0], gs.info).keychain_id, used[-1])
+                        gs.anisette.forget()
+                    else:
+                        with self.assertRaises(gsa.Other if fails else gsa.IdentityRefused) as e:
+                            gsa.login("someone@example.com", "password", None, said.append)
+                        if not fails:
+                            self.assertIn("Your Apple ID is fine", str(e.exception))
+                self.assertEqual((len(used), len(set(used)), bags), (tries, tries, where))
+                self.assertEqual(said[1], "Signing in to Apple (attempt 2). This can take a few minutes.")
 
     def test_a_sign_in_without_apple_s_url_bag_says_so(self):
         gsa.URL_BAG, anisette.SERVER_LIST = closed_port(self) + "/lookup", closed_port(self) + "/servers.json"
@@ -591,7 +633,9 @@ class SavedSession(unittest.TestCase):
         gsa._save_route("https://down.example", anisette.CURRENT_MAC, {"client_info": MAC, "user_agent": "akd/1.0"})
         self.assertEqual(gsa.saved_route()[2], {"client_info": MAC, "user_agent": "akd/1.0"})
         made = []
-        gsa.GrandSlam = lambda server, adv, claim: made.append((server, adv["client_info"], claim))
+        identity = type("A", (), {"adi_pb": b"kept"})()
+        gsa.GrandSlam = lambda server, adv, claim: (made.append((server, adv["client_info"], claim)),
+                                                    type("Gs", (), {"anisette": identity})())[1]
 
         def asked(client, server):
             raise AssertionError("the route keeps what the server advertised")
@@ -612,6 +656,11 @@ class SavedSession(unittest.TestCase):
             self.assertEqual(isinstance(e.exception, gsa.SessionEnded), ended, error)
             self.assertEqual(isinstance(e.exception, gsa.SignInLost), isinstance(error, gsa.IdentityLost), error)
         self.assertEqual(made[0], ("https://down.example", MAC, anisette.CURRENT_MAC))
+        # Its identity gone (the server that made it said so): a new token cannot come, nobody is asked.
+        identity.adi_pb = None
+        gsa.app_token = lambda gs, account: self.fail("nothing to ask with")
+        with self.assertRaises(gsa.SignInLost):
+            gsa.resume()
 
     def test_saved_token_transient_and_persistent_503(self):
         from unittest.mock import patch
@@ -694,6 +743,31 @@ class SavedSession(unittest.TestCase):
                 self.assertEqual(str(e.exception), gsa.SIGN_IN_LOST)
             self.assertEqual(self.asked, [("password", "The saved sign-in of someone@example.com no longer works. "
                                                        "Enter its password to sign in again.")])
+
+    def test_sign_in_again_is_offered_for_an_ended_sign_in_alone(self):
+        offered = {"label": "Sign in again", "action": "reauthenticate"}
+        cases = (
+            (gsa.SignInLost("refused"), True), (gsa.SessionEnded("-22406"), True), (portal.SessionEnded("ended", 1100), True),
+            (gsa.Other("https://ani.example: it did not answer in time"), False), (gsa.ServiceRefused("HTTP 503"), False),
+            (gsa.Stop("Apple locked this Apple Account"), False), (portal.HeadersUnavailable("HTTP 502 × 4"), False),
+            (portal.PortalError("Invalid name", 35), False), (gsa.WrongPassword("-20101"), False),
+            (gsa.IdentityLost("No compatible anisette server answered (no headers × 4)", False), False),
+            (app_mod.TaskError("Couldn't check the saved sign-in (HTTP 503). Try again."), False), (OSError("no route"), False))
+        for renew in (True, False):
+            for error, offer in cases:
+                with self.subTest(error=error, renew=renew):
+                    store = self.store(None, renews=False)      # no password is given
+                    store.apple_pair = None
+
+                    def fails(a):
+                        raise error
+                    self.assertTrue(store.spawn("Refreshing", {"action": "refresh_all"}, fails, renew))
+                    with store.busy_lock:       # the task's end
+                        task = store.i["task"]
+                    self.assertTrue(task["done"] and task["error"])
+                    self.assertEqual((task["next"], task["retry"]),
+                                     (offered, None) if offer else (None, {"action": "refresh_all"}))
+                    self.assertEqual(len(self.asked), 1 if offer and renew else 0)
 
     def store(self, answer, renews, error=None):
         """A store whose session the developer services refuse at a task's

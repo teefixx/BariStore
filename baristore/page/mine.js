@@ -290,7 +290,9 @@ VIEWS.installed = (p) => {
       ${line(t("Extensions"), i.options.remove_extensions ? t("Removed") : i.options.main_profile ? t("Kept, on the main profile") : t("Kept"))}
       ${line(t("Installed from"), i.source_url ? t("Store") : t("Added IPA"))}
       ${S.setup.enterprise.length ? line(t("Signed by"), i.signer ? esc(S.setup.enterprise.find((c) => c.serial === i.signer)?.team_name || "") : t("Apple ID")) : ""}
+      ${(S.accounts || []).length > 1 && !i.signer ? line(t("Apple ID"), `<bdi>${esc((S.accounts.find((a) => a.team === i.team) || {}).email || t("Not signed in."))}</bdi>`) : ""}
       ${identifierRow(ids.length ? ids : [i.bundle_id])}</div>
+    ${/sidestore/.test(i.kind) ? foot(t("The app itself may show an earlier date. This one is right: a refresh renews the profile, not the app.")) : ""}
     ${appButtonRows(i)}
     ${lab("JIT")}<div class="card">${jitScriptRow(i.bundle_id, t(JIT_NAMES[i.jit_auto] || "Attach only"))}</div>
     <div class="card ics">
@@ -360,7 +362,8 @@ VIEWS.updates = (p) => {
         onclick="actShown('update_app',{bundle_id:this.dataset.id,name:this.dataset.name,offer:this.dataset.offer})">${t("Update")}</button></div>`);
   // BariStore as the other apps are (E21): the version the branch holds, the one it has.
   const self = S.self_update ? `<div class="li"><div class="icon"><img src="logo.png" alt="" class="fade ok"></div>
-      <div class="grow"><div class="b">BariStore</div>${versionChange(S.version, S.self_update)}</div>
+      <button class="grow plain" onclick="push({kind:'changes',next:true})"><div class="b">BariStore</div>
+        <div class="version-change small"><span class="ell">${ver(S.self_update)} · ${t("What's New")}</span>${chev()}</div></button>
       <button class="get" onclick="actShown('update')">${t("Update")}</button></div>` : "";
   const body = p.checking ? `<div class="empty"><div style="position:relative;height:40px"><span class="spin"></span></div>${t("Checking your sources…")}</div>`
     : rows || self || moduleUpdates().length ? `${ups.length + moduleUpdates().filter(x=>x.auto).length > 1 ? `<div class="btns" style="padding-top:4px;padding-bottom:14px"><button class="btn" onclick="updateEverything()">${ic("update")}${t("Update all")}</button></div>` : ""}

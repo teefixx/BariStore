@@ -11,7 +11,8 @@ own apostrophes written %27. The kinds: `source` (an AltSource's address),
 `app` (an app's identifier), `sourceapp` (both), `ipa` (an IPA's address),
 `certificate` (a .p12's address and its profile's), and the Home Screen
 icons' (home.py) `jit` and `lcjit` (an installed app's identifier, or
-LiveContainer's, to open with JIT). Addresses are https://
+LiveContainer's, to open with JIT); `sidestore`, SideStore's answer to
+BariStore's own question (`sidestore_url`), is taken only while one waits. Addresses are https://
 only, with no user, no port 0, no space or backslash, no fragment; each part
 is 4096 characters at most, so is its Base64url. Nothing is added or
 installed from a link: the page asks first, naming what (feature 9); JIT
@@ -31,13 +32,15 @@ import shlex
 import json
 import urllib.parse
 
+from . import home
 from .log import line as log
 
 KINDS = {"module": ("id", "id"), "action": ("json",), "source": ("url",), "app": ("id",), "sourceapp": ("url", "id"), "ipa": ("url",),
          "certificate": ("url", "url"), "jit": ("id",), "lcjit": ("id",)}
 KINDS["lcstart"] = ("id",)  # AppNest guest without JIT
 MOST = 4096
-ID = re.compile(r"[A-Za-z0-9.-]+")
+HANDED_MOST = 1 << 16       # SideStore's certificate or pairing file, in Base64
+ID = re.compile(r"[A-Za-z0-9._-]+")
 
 
 class LinkError(Exception):
@@ -99,12 +102,39 @@ def steps(kind, parts):
         raise LinkError("This link cannot be opened.")
 
 
+def sidestore_url(what, key):
+    """The address that has SideStore hand over its `what` ("certificate": its .p12 and password, "pairing": its
+    pairing file) by opening `baristore open sidestore what key x?data=…` (its URLHandler). It decodes the address it
+    is given to open twice, and adds `://pairingFile?data=…` to a pairing file's itself."""
+    back = home.address(["baristore", "open", "sidestore", what, key, ""]) + "/x"
+    twice = lambda text: urllib.parse.quote(urllib.parse.quote(text, safe=""), safe="")
+    if what == "certificate":
+        return "sidestore://certificate?callback_template=" + twice(back + "?data=$(BASE64_CERT)%20$(PASSWORD)")
+    return "sidestore://pairing?urlname=" + twice(back)
+
+
+def handed(parts):
+    """What SideStore answered: [what, key, the file in Base64, its password]."""
+    what, key, data, password = (parts + [""] * 4)[:4]
+    data = data.rpartition("data=")[2]
+    if what not in ("certificate", "pairing") or not re.fullmatch(r"[0-9a-f]{16}", key) or len(parts) > 4 \
+            or not 0 < len(data) <= HANDED_MOST:
+        raise LinkError("This link cannot be opened.")
+    try:
+        base64.b64decode(data, validate=True)
+    except ValueError:
+        raise LinkError("This link's Base64 is broken.")
+    return [what, key, data, password]
+
+
 def parse(args):
     """The link `baristore open ARGS` stands for: {"kind", "parts"}, or
     LinkError."""
     args = [a for a in args if a != ""]
     if not args:
         raise LinkError("This link opens nothing.")
+    if args[0] == "sidestore":
+        return {"kind": "sidestore", "parts": handed(args[1:])}
     if len(args) == 1 and "." in args[0]:
         kind, *parts = args[0].split(".")
         if kind not in KINDS:

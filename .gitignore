@@ -9,4 +9,3 @@ pairing*.plist
 __pycache__/
 /tests/peers/*/target/
 /tests/peers/*/Cargo.lock
-/tests/peers/oracle/main-src/

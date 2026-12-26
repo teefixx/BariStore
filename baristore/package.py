@@ -10,18 +10,20 @@ lists (`changes`) and the ones its program makes (programs.py), so both have the
 The IPA it started from is never written to."""
 
 import base64
+import collections
 import os
 import plistlib
 import re
 import shutil
 import struct
+import unicodedata
 
 from . import state
 from .sign import bundle, codesign
 from .sign.zipwriter import ZipWriter
 
 PIECE = 4 << 20             # the most one read gives and one write takes
-LISTED = 20000              # the most files one list names
+LISTED = 100000             # the most files one list names
 KEPT_KEYS = ("CFBundleIdentifier", "CFBundleExecutable", "CFBundlePackageType")
 KEY = r"[A-Za-z][A-Za-z0-9._:-]{0,120}(?:~(?:iphone|ipad|ipod|appletv))?"
 
@@ -34,9 +36,16 @@ class Conflict(Exception):
     """Two modules change the same thing: the install ends."""
 
 
+def readable(text, breaks=""):
+    """Whether `text` shows as what it is, in any language: no control character (but `breaks`), and none that turns the
+    direction of what comes after it, which can make one name look like another."""
+    return all(c in breaks or c not in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069" and
+               unicodedata.category(c) not in ("Cc", "Cs", "Zl", "Zp") for c in text)
+
+
 def clean(path):
     """A path inside the app as modules give it."""
-    if not isinstance(path, str) or not 0 < len(path) <= 512 or not path.isprintable() or "\\" in path or any(
+    if not isinstance(path, str) or not 0 < len(path) <= 512 or not readable(path) or "\\" in path or any(
             p in ("", ".", "..") for p in path.split("/")):
         raise PackageError("Not a path in the app.")
     return path
@@ -75,7 +84,7 @@ def plist_value(value, depth=0):
 
 def info_changes(values):
     """{key: value, or None to take the key out}, checked: what `changes.info` and a program's `info` may set."""
-    if not isinstance(values, dict) or not 0 < len(values) <= 64:
+    if not isinstance(values, dict) or not values:
         raise PackageError("Not Info.plist changes.")
     out = {}
     for key, value in values.items():
@@ -85,6 +94,14 @@ def info_changes(values):
             raise PackageError("%s stays as the app has it." % key)
         out[key] = None if value is None else plist_value(value)
     return out
+
+
+def pour(data, out):
+    """`data` into the open file `out`: bytes, or a file read a piece at a time."""
+    if hasattr(data, "read"):
+        shutil.copyfileobj(data, out, 1 << 20)
+    else:
+        out.write(data)
 
 
 class _File:
@@ -108,7 +125,8 @@ class Package:
             raise
 
     def _read(self):
-        self.files, self.order, self.owners, self.folders = {}, [], {}, set()
+        # The files in their order; `folders`: how many files are in each.
+        self.files, self.owners, self.folders = {}, {}, collections.Counter()
         for info in self.zip.infolist():
             name = info.filename
             if info.is_dir() or not name.startswith("Payload/") and name != "iTunesMetadata.plist":
@@ -116,22 +134,28 @@ class Package:
             if name.startswith("/") or ".." in name.split("/"):
                 raise bundle.BundleError("unsafe path in IPA: %s" % name)
             self.files[name] = info
-            self.order.append(name)
         main = bundle._main_info_name(self.files)
         if main is None:
             raise bundle.BundleError("This IPA has no app in Payload/.")
         self.root = main[:-len("Info.plist")]
         self.names = {n.casefold(): n for n in self.files}
         for n in self.files:
-            self._folders_of(n)
+            self.folders.update(self._folders_of(n))
 
     def snapshot(self):
-        """As it is now, for `restore`: a program that starts again (the page was loaded again) starts from there."""
-        return dict(self.files), list(self.order), dict(self.owners), dict(self.names), set(self.folders)
+        """As it is now, for `restore`: a program that starts again (the page was loaded again) starts from there. What
+        is unpacked now stays as it is: the next to write into it gets a copy."""
+        self.owners = {k: who for k, who in self.owners.items() if not k.startswith("copy:")}
+        return dict(self.files), dict(self.owners), dict(self.names), collections.Counter(self.folders)
 
     def restore(self, kept):
-        self.files, self.order, self.owners, self.names, self.folders = (
-            dict(kept[0]), list(kept[1]), dict(kept[2]), dict(kept[3]), set(kept[4]))
+        """What was unpacked or written since goes: each new start would take that much of the device again."""
+        self.files, self.owners, self.names, self.folders = (
+            dict(kept[0]), dict(kept[1]), dict(kept[2]), collections.Counter(kept[3]))
+        used = {os.path.basename(f.path) for f in self.files.values() if isinstance(f, _File)}
+        for name in os.listdir(self.folder):
+            if name not in used:
+                os.remove(os.path.join(self.folder, name))
 
     def close(self):
         self.zip.close()
@@ -141,9 +165,10 @@ class Package:
 
     # -- names ------------------------------------------------------------------------
 
-    def _folders_of(self, name):
+    @staticmethod
+    def _folders_of(name):
         parts = name.casefold().split("/")
-        self.folders.update("/".join(parts[:i]) for i in range(1, len(parts)))
+        return ["/".join(parts[:i]) for i in range(1, len(parts))]
 
     def _name(self, path):
         """The archive's name of `path` (iOS's own file system does not tell upper from lower case)."""
@@ -176,9 +201,8 @@ class Package:
         """[(path, size)] of the app's files, those of the folder `under` alone when it is given."""
         at = self.root + (clean(under) + "/" if under else "")
         out = []
-        for name in self.order:
+        for name, f in self.files.items():
             if name.casefold().startswith(at.casefold()):
-                f = self.files[name]
                 out.append((name[len(self.root):], os.path.getsize(f.path) if isinstance(f, _File) else f.file_size))
         if len(out) > LISTED:
             raise PackageError("Too many files: list one folder.")
@@ -213,7 +237,7 @@ class Package:
     def bundles(self):
         """[(folder, identifier, executable)]: the app ("") and every bundle in it."""
         out = []
-        for name in self.order:
+        for name in list(self.files):
             if not name.startswith(self.root) or not name.endswith("/Info.plist"):
                 continue
             where = name[len(self.root):-len("/Info.plist")] if name != self.root + "Info.plist" else ""
@@ -246,7 +270,8 @@ class Package:
     # -- what modules change -------------------------------------------------------------
 
     def write(self, who, path, data, at=0, new=True):
-        """`data` as the file `path` (`new`), or put into it at `at`: at its end it grows, past it, it is refused."""
+        """`data` (bytes or a file) as the file `path` (`new`), or put into it at `at`: at its end it grows, past it, it
+        is refused."""
         if clean(path).casefold().rsplit("/", 1)[-1] == "info.plist":
             raise PackageError("Info.plist is changed with info.")
         name = self._name(path)
@@ -264,12 +289,12 @@ class Package:
         if new:
             if at:
                 raise PackageError("A new file is written from its start.")
-            if any(k.startswith("load:%s:" % name.casefold()) and v != who for k, v in self.owners.items()):
+            if any(w != who for w in self.owners.get("load:" + name.casefold(), ())):
                 raise Conflict("These modules change the same option.")
             target = self._new_path()
             self.owners["copy:" + target] = who
             with open(target, "wb") as f:
-                f.write(data)
+                pour(data, f)
         else:
             if old is None:
                 raise PackageError("The app has no file %s." % path)
@@ -279,7 +304,7 @@ class Package:
             target = source if self.owners.get("copy:" + source) == who else self._copied(who, source)
             with open(target, "r+b") as f:
                 f.seek(at)
-                f.write(data)
+                pour(data, f)
         mode = old.mode if isinstance(old, _File) else bundle._mode(old) if old else 0o644
         self._put(name, target, mode)
 
@@ -293,15 +318,14 @@ class Package:
 
     def _put(self, name, path, mode):
         if name not in self.files:
-            self.order.append(name)
             self.names[name.casefold()] = name
-            self._folders_of(name)
+            self.folders.update(self._folders_of(name))
         self.files[name] = _File(path, mode)
 
     def remove(self, who, path):
         """A file, or a folder with everything in it; how many files."""
         name = self._name(path)
-        gone = [name] if name in self.files else [n for n in self.order if n.casefold().startswith(
+        gone = [name] if name in self.files else [n for n in self.files if n.casefold().startswith(
             name.casefold() + "/")]
         if not gone:
             raise PackageError("The app has no file %s." % path)
@@ -313,11 +337,10 @@ class Package:
             self._own(who, "file:" + n.casefold())
         for n in gone:
             del self.files[n], self.names[n.casefold()]
-        left = set(self.files)
-        self.order = [n for n in self.order if n in left]
-        self.folders = set()
-        for n in self.files:
-            self._folders_of(n)
+            for folder in self._folders_of(n):
+                self.folders[folder] -= 1
+                if not self.folders[folder]:
+                    del self.folders[folder]
         return len(gone)
 
     def set_info(self, who, values, where=""):
@@ -339,9 +362,13 @@ class Package:
             info, changes = self.info(where), info_changes(values)
         for key in changes:
             self._own(who, "info:%s:%s" % (where.casefold(), key))
+        variants = {}
+        for k in info:
+            if "~" in k and k not in changes:
+                variants.setdefault(k.split("~")[0], []).append(k)
         for key, value in changes.items():
             if "~" not in key:
-                for variant in [k for k in info if k.startswith(key + "~") and k not in changes]:
+                for variant in variants.get(key, ()):
                     self._own(who, "info:%s:%s" % (where.casefold(), variant))
                     del info[variant]
             if value is None:
@@ -390,7 +417,8 @@ class Package:
                     up, name[len(self.root):]), weak)
         except codesign.SignError as e:
             raise PackageError(str(e)) from None
-        self.owners["load:%s:%s" % (program.casefold(), who)] = who
+        loads = "load:" + program.casefold()
+        self.owners[loads] = self.owners.get(loads, ()) + (who,)
         self._put(program, target, 0o755)
 
     def save(self, out):
@@ -398,8 +426,7 @@ class Package:
         done, writer = False, ZipWriter(out)
         try:
             with open(self.source, "rb") as source:
-                for name in self.order:
-                    f = self.files[name]
+                for name, f in self.files.items():
                     if not isinstance(f, _File):
                         writer.copy_raw(source, f)
                         continue

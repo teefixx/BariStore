@@ -61,12 +61,13 @@ async function timed(url, init, ms) {
   finally { clearTimeout(timer); }
 }
 async function api(path, ms = 5000) { const r = await timed(T + path, {}, ms); return r.json(); }
-/** One of BariStore's actions; the state asked again after it, unless `after` is false (what changes no state). */
-async function act(action, extra = {}, after = true) {
+/** One of BariStore's actions; the state asked again after it, unless `after` is false (what changes no state). `ms`:
+ *  how long its answer is waited for. */
+async function act(action, extra = {}, after = true, ms = 120000) {
   try {
     // Some answers wait for the device or Apple (connection check, App IDs).
     const r = await timed(T + "/api/action", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, ...extra }) }, 120000);
+      body: JSON.stringify({ action, ...extra }) }, ms);
     const j = await r.json();
     if (after) await poll();
     return j;
@@ -137,6 +138,7 @@ const P = {
   idc: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="11" r="2"/><path d="M6 16a3 3 0 0 1 6 0M15 10h3M15 13h3"/>',
   cpu: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
   puzzle: '<path d="M10 6.25a2 2 0 0 1 4 0V7.75h4v4h-1.5a2 2 0 0 0 0 4H18v4h-4v-1.5a2 2 0 0 0-4 0V19.75H6v-4h1.5a2 2 0 0 0 0-4H6V7.75h4z"/>',
+  watch: '<rect x="6.5" y="6.5" width="11" height="11" rx="3"/><path d="M9 6.5l.6-4h4.8l.6 4M9 17.5l.6 4h4.8l.6-4M12 9.5V12l1.8 1.2"/>',
   share: '<path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/>',
   sparkle: '<path d="M10.5 3l1.8 5.2L17.5 10l-5.2 1.8L10.5 17l-1.8-5.2L3.5 10l5.2-1.8z"/><path d="M17.5 15l.8 2.2L20.5 18l-2.2.8L17.5 21l-.8-2.2L14.5 18l2.2-.8z"/>',
   wifi: '<path d="M2.5 8.61a14 14 0 0 1 19 0M5.5 12.11a9.5 9.5 0 0 1 13 0M8.8 15.61a5 5 0 0 1 6.4 0"/><path d="M12 19.11h.01"/>',
@@ -310,7 +312,7 @@ function morphNode(a, b) {
  *  is a number) has a translation for each of the language's plural forms. What a catalog lacks stays English, as
  *  do the log, the terminal and the Shortcuts' answers. */
 const LANGUAGES = [["en", "English"], ["es", "Español"], ["pt", "Português (Brasil)"], ["fr", "Français"],
-  ["tr", "Türkçe"], ["ru", "Русский"], ["ar", "العربية"], ["zh", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"]];
+  ["it", "Italiano"], ["nl", "Nederlands"], ["tr", "Türkçe"], ["ru", "Русский"], ["ar", "العربية"], ["zh", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"]];
 let LANG = {}, LANG_CODE = "en", LANG_PATTERNS = [], pluralRules = new Intl.PluralRules("en");
 /** The first of `list` (BCP 47 tags, best first) that BariStore speaks; English when none. Chinese written in
  *  Taiwan, Hong Kong and Macau, or marked Hant, is Traditional (issue 42); other Chinese is Simplified. */
@@ -497,7 +499,6 @@ function toggled(id, value) {
   if (id === "proxy") return askProxy("proxy_on", { on: value });
   if (id.startsWith("mod:")) return moduleToggle(id.split(":"), value);
   if (id.startsWith("opt:")) { cur().opts[id.slice(4)] = value; render(); return; }
-  if (id.startsWith("page:")) { cur()[id.slice(5)] = value; render(); return; }
   if (id.startsWith("draft:")) { cur().draft[id.slice(6)] = value; return; }
   if (!S?.settings) return;
   if (id === "install_main_profile") value = value ? "on" : "off";

@@ -33,8 +33,7 @@ own Python 3.13. Pairing in detail: [pairing.md](pairing.md); the Shortcuts: [sh
 
 a-Shell's Python has threads, every socket option, `http.server`, `ssl`, `cryptography` (3.4.8) and Pillow, and
 it runs a-Shell's own commands for `subprocess` (`ifconfig`, `internalbrowser`, `openurl`, `isForeground`).
-BariStore uses nothing else: no package is installed with pip. a-Shell's WebAssembly has no sockets, so the
-Rust build cannot run there.
+BariStore uses nothing else: no package is installed with pip.
 
 **a-Shell mini** is the same app without the big extras (TeX, Node, clang, the science packages). Read in
 holzschu/a-shell (2026-12-01): the same code sets `TERM_PROGRAM=a-Shell` and runs `internalbrowser`, `openurl`,
@@ -52,16 +51,15 @@ curl -fsSL https://barismd.github.io/BariStore/install.sh | sh
 `docs/install.sh` (the website serves it) downloads main's tarball, puts the `baristore` package in
 `~/Documents/.baristore/app` (in one move: a failed download leaves the installed one as it was) and the
 `baristore` command in `~/Documents/bin`, where a-Shell looks for commands; a file there that starts with
-`#!/usr/bin/env python3` runs through Python. Then `baristore` opens the store. Outside a-Shell (Open Minis's and
-rootshell's old install lines reach the same address) it installs nothing and says where BariStore went.
-
-Coming from BariStore on Open Minis or rootshell, setup's **Switching from another version?** takes the file
-their Options › Switch to a-Shell made instead of setting up: [switching.md](switching.md).
+`#!/usr/bin/env python3` runs through Python. Then `baristore` opens the store. Outside a-Shell
+it installs nothing and says where BariStore runs.
 
 | Command | |
 |---|---|
 | `baristore` | the store (or, when one runs, its page) |
 | `baristore refresh` | Refresh all, without the page (or in the running store); one line of answer |
+| `baristore refresh MODULE` | the apps on a module's devices |
+| `baristore expiry [--json]` | when each app expires |
 | `baristore openjit APP [script]` | an app with JIT |
 | `baristore openjit lc APP [script]` | an app inside LiveContainer with JIT |
 | `baristore update` | the newest build |
@@ -189,7 +187,8 @@ Wi-Fi subnet's broadcast address and the Wi-Fi interface's IPv6 addresses, every
 them into its cache and Settings › Privacy & Security › Developer Mode lists **Pair with BariStore**. You tap it and
 enter the passcode; the device connects, and BariStore makes a 6-digit code (shown in the Picture in Picture and on
 the page). Both sides run SRP pair-setup with it and keep each other's Ed25519 keys. Three tries, each with a new
-code. Everything about it: [pairing.md](pairing.md).
+code. Below iOS 27 Settings pairs with no app: there a computer makes the pairing file, once
+([how](pairing.md#below-ios-27-a-file-from-a-computer)). Everything about it: [pairing.md](pairing.md).
 
 ## A session with the device
 
@@ -220,7 +219,11 @@ A session stays open while BariStore runs and is checked before it is used again
   sent, then the two-factor code. The code goes to your Apple devices or a trusted number; the page offers every
   other way (each number texted or called, the devices, the same way again). An Apple ID with no second factor
   (`au=repair`) is signed in at once. Apple also asks for anisette data, the identity of the "computer" signing in,
-  which an anisette server makes from a random identifier; it never sees your Apple ID.
+  which an anisette server makes from a random identifier; it never sees your Apple ID. The sign-in names the app it
+  is for, as Xcode's does: since 2026-12-25 Apple answers one that names none with -20970. Apple then refuses many
+  new identities (-29004), so BariStore makes others until one is taken, which can take a few minutes.
+- **More than one Apple ID** (Options › Apple ID › Add another Apple ID; `accounts.py`): each keeps its own session,
+  team, key and identity. The one in use signs what you install; every app is refreshed with the one that signed it.
 - **Developer services**, the free provisioning Xcode uses: BariStore registers the device, gets a development
   certificate (the key is made on the device and never leaves it), registers App IDs and app groups, and gets
   provisioning profiles.
@@ -261,7 +264,13 @@ A session stays open while BariStore runs and is checked before it is used again
    is signed, so a big app needs little memory.
 6. **Packing:** changed files are compressed into the signed IPA; the others are copied over still compressed.
 7. **Installing:** AFC sends it to the device and installation_proxy installs it over the app that was there, so its data stays.
-8. **Afterwards:** SideStore, AltStore and StikDebug get the pairing file in their folder, and LiveContainer can get
+8. **Its Apple Watch app,** with Install on Apple Watch on in the app's options (off at first, as it takes App IDs):
+   the watch is registered with your team, and the watch app gets an App ID and a watchOS profile of its own, with Use
+   main profile too. watchOS does not take a free Apple ID's app from the device's Watch app, so BariStore sends it to
+   the watch itself (`device/watch.py`): companion_proxy forwards the watch's lockdown, you tap **Trust** on the watch
+   once, and its streaming_zip_conduit installs the app. It takes a Series 9, Ultra 2, SE 3 or newer: signing leaves
+   the older watches' arm64_32 code out.
+9. **Afterwards:** SideStore, AltStore and StikDebug get the pairing file in their folder, and LiveContainer can get
    the certificate for its JIT-less mode.
 
 ## Refreshing
@@ -275,7 +284,10 @@ A free Apple ID's profiles last 7 days. **Refresh all** (My Apps, `baristore ref
   downloaded again only when its source still lists the version installed, and the download is checked against
   the version and build the app was signed from (an address whose file changed, as a nightly's does, gives
   another version). When the version is gone, the app is left as it is and the answer says to update it.
+- A free Apple ID's Apple Watch app is not renewed: its profile is on the watch. Install the app again.
 - Apps deleted on the device are forgotten.
+- Once the new profiles are there, the same App ID's older ones of your team are removed from the device: iOS never does
+  it, and they add up in Settings.
 - The answer is one line, in the page's language, as a Shortcut shows it: "3 apps refreshed, valid for 6 days.
   Not refreshed: X (why)." Apps signed with a certificate need no refresh (they last as long as its profile) and
   are counted apart.
@@ -286,7 +298,7 @@ A free Apple ID's profiles last 7 days. **Refresh all** (My Apps, `baristore ref
   branch's `apps.json`, made again every hour by GitHub Actions from the projects' GitHub releases, so the store
   never asks GitHub's API) has LiveContainer and its copies, SideStore, AltStore, the apps without a source of
   their own, and BariStore's news. Icons and screenshots are made small (Pillow) and kept.
-- **Featured › Sources:** add one (it is read first: one that does not answer or is no AltSource is not added),
+- **Options › Sources:** add one (it is read first: one that does not answer or is no AltSource is not added),
   import up to 500 at once (pasted, or a TXT or JSON file; each read first), export them as a list, drag them into
   your order, swipe one to turn it off (kept, not read, its apps hidden) or remove it,
   and add the suggested ones again. When a-Shell cannot reach the internet at all, Sources and Featured say so
@@ -315,7 +327,8 @@ A free Apple ID's profiles last 7 days. **Refresh all** (My Apps, `baristore ref
 user name and password or without. It is kept only once GitHub or Apple answered through it (`http.try_proxy`), and its
 switch turns it off without forgetting it. Sources, modules, downloads and Apple go through it (`http.dial`), the device
 never does. The proxy is given the server's name, so a blocked DNS does not matter (a module's server is looked up here
-as well: only public addresses are allowed). The password is kept in `settings.json` and not sent back to the page. With
+as well: only public addresses are allowed; where a VPN's DNS gives one of its own, as Clash Mi's fake-ip does, the real
+one is asked of 1.1.1.1, else 8.8.8.8, over HTTPS). The password is kept in `settings.json` and not sent back to the page. With
 none on, `https_proxy` or `all_proxy` set in a-Shell is used, as `curl` does for the install line.
 
 ## Links
@@ -349,6 +362,8 @@ closes the new one. The `test` branch alone has a page of test links, `docs/dev/
    keeps Apple's ticket with the nonce, the device and the image it was made for, and installs the image again
    with it while they are the same, with no Apple (untested on device: whether the nonce stays across restarts;
    the log says which). Else Apple signs it anew: off Wi-Fi that is Airplane Mode off for Apple and on again.
+   Before iOS 26.4 (`device/mounter.py`, untested on device) it is the personalised image of iOS 17, given to the
+   device's image mounter; the device itself keeps the ticket it was mounted with.
 2. CoreDevice's app service launches the app.
 3. debugserver attaches. Without TXM (before iOS 26, and older devices on iOS 26) that is all JIT needs: it
    detaches at once and the app makes its pages itself. With TXM the app asks the debugger for every region of
@@ -390,12 +405,12 @@ closes the new one. The `test` branch alone has a page of test links, `docs/dev/
 
 Everything stays in a-Shell's Documents folder, in `~/Documents/.baristore`, which the Files app does not show: the
 pairing record, the Apple session, the signing key and certificate (or the enterprise certificate and profile,
-in `enterprise/`), the list of installed apps and their App IDs,
+in `enterprise/`), other Apple IDs (`accounts/`), the pairing with your Apple Watch (`watches/`), the list of
+installed apps and their App IDs,
 the sources, the settings, the kept IPAs, the picture cache, LiveContainer's apps as last read (`lc-apps.json`,
 their icons in `lc-icons/`), your imported JIT scripts (`jit-scripts/`), the log, and BariStore itself (`app/`). The command
 is `~/Documents/bin/baristore`. Files you export (the pairing file, the certificate) go to the share sheet, or, when
-a-Shell's browser gives none, to `~/Documents/BariStore`, which Files shows under a-Shell. The first start takes
-over the pairing made by the earlier a-Shell pairing tool (`~/Documents/BariStore/data/pairing.plist`).
+a-Shell's browser gives none, to `~/Documents/BariStore`, which Files shows under a-Shell.
 
 ## Safe by design
 
@@ -427,11 +442,8 @@ On Linux, with Python 3.13 and `cryptography` (any version from a-Shell's 3.4.8 
 for t in tests/test_*.py; do python3 -I "$t"; done
 ```
 
-Three independent implementations take part when they are built; without them those tests skip:
-
-- `ORACLE`: the Rust build's own SRP, SipHash and OPACK (tag `v1.2.4`) (`tests/peers/oracle`; AGENTS.md says how to build it).
-- `SMOLPEER`: smoltcp as the device's TCP (`tests/peers/smolpeer`, `cargo build --release`).
-- `BARISTORE_RUST`: the Rust build's `baristore` (tag `v1.2.4`) built natively, to compare signatures page for page.
+With `SMOLPEER` set, smoltcp plays the device's TCP (`tests/peers/smolpeer`, `cargo build --release`); without it
+those tests skip.
 
 OpenSSL checks the TLS-PSK client, the PKCS#12 files, the CSR and the CMS signatures. A stand-in for the device's
 RemotePairing service runs pair-verify, the tunnel and the first packet of a connection through it; a stand-in for

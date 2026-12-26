@@ -24,11 +24,6 @@ from baristore.sign import codesign  # noqa: E402
 # The store keeps its log open while it runs; a test run closes it as it ends.
 atexit.register(lambda: log._file and log._file.close())
 
-# rootshell's Rust build (debug: `cargo build` at tag v1.2.4) for the
-# differential tests; they skip without it.
-RUST = os.environ.get("BARISTORE_RUST")
-
-
 def scratch(name="t"):
     return tempfile.mkdtemp(prefix="baristore-%s-" % name)
 

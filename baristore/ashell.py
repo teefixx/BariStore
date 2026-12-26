@@ -76,8 +76,8 @@ def languages():
 @functools.lru_cache(maxsize=1)
 def ios_version():
     """The device's iOS or iPadOS version ("27.2.1"), read before anything
-    else (setup refuses below iOS 27, where RemotePairing cannot pair: owner,
-    1.4.0); None where it cannot be read. SystemVersion.plist, which an app
+    else (setup refuses below iOS 17.4, and asks for a pairing file below iOS
+    27, whose Settings pairs with no app); None where it cannot be read. SystemVersion.plist, which an app
     can read, else the Darwin version (25 is iOS 26, 26 is iOS 27)."""
     import plistlib
     try:

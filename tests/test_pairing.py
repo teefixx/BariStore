@@ -1,7 +1,4 @@
-"""Pairing on Linux: the protocol against the Rust program's own code (an
-oracle binary built from rootshell's src/srp.rs, src/siphash.rs and
-src/pairing/opack.rs: set ORACLE to it, else those tests skip), RFC vectors,
-and a whole pairing: the announcement through the ways to a stand-in for
+"""Pairing on Linux: the protocol's RFC vectors, and a whole pairing: the announcement through the ways to a stand-in for
 mDNSResponder on 127.0.0.1:5353, a mock device (tests/mock_pairing_device.py)
 tapping it, the code, M1-M6, the pairing record, the goodbyes; and the
 store's pairing flow around it (events, tries, the record saved).
@@ -11,7 +8,6 @@ store's pairing flow around it (events, tries, the record saved).
 import os
 import plistlib
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
@@ -27,13 +23,8 @@ import mock_pairing_device as mock_device  # noqa: E402
 from baristore import crypto, srp, state  # noqa: E402
 from baristore.pairing import announcer, flow, identity, mdns, netinfo, opack, siphash, tlv8, ways  # noqa: E402
 
-ORACLE = os.environ.get("ORACLE")
 LOOP = {"wifi": {"iface": "lo", "addr": "127.0.0.1", "mask": "255.0.0.0", "broadcast": "127.255.255.255",
                  "ifindex": 1}, "vpn": None, "v6": None, "inets": [], "inet6s": []}
-
-
-def oracle(*args):
-    return subprocess.check_output([ORACLE, *args], text=True).split()
 
 
 def wait(cond, what, seconds=10):
@@ -112,18 +103,12 @@ class Protocol(unittest.TestCase):
         self.assertEqual(crypto.ed25519_sign(seed, b"").hex()[:32], "e5564300c360ac729086e2cc806e828a")
         self.assertTrue(mock_device.ed25519_verify(public, crypto.ed25519_sign(seed, b"hello"), b"hello"))
 
-    @unittest.skipUnless(ORACLE, "no oracle")
-    def test_against_the_rust_code(self):
-        salt = os.urandom(16)
-        x = srp.x_with_user(srp.PAIR_SETUP, salt, b"Pair-Setup", b"04217")
-        server = srp.Server(srp.PAIR_SETUP, b"Pair-Setup", salt, x)
-        a_hex, m1_hex = oracle("client", salt.hex(), server.public().hex(), "04217")
-        self.assertEqual(server.process(bytes.fromhex(a_hex)).client_proof.hex(), m1_hex)
-        key = bytes(range(16))
-        self.assertEqual("%016x" % siphash.siphash24(key, b"01234567"), oracle("siphash", key.hex(), "01234567")[0])
-        value = {"altIRK": bytes([7]) * 16, "btAddr": "11:22:33:44:55:66", "count": 300, "small": 3,
-                 "flag": True, "long": "x" * 40}
-        self.assertEqual(opack.encode(value), bytes.fromhex(oracle("opack")[0]))
+    def test_siphash_and_opack(self):
+        self.assertEqual(siphash.siphash24(bytes(range(16)), bytes(range(15))), 0xA129CA6149BE45E5)   # SipHash's paper
+        value = {"altIRK": bytes([7]) * 16, "count": 300, "small": 3, "flag": True, "long": "x" * 40}
+        self.assertEqual(opack.encode(value).hex(), "e5" "46616c7449524b" "80" + "07" * 16 + "45636f756e74" "312c01"
+                         "45736d616c6c" "0b" "44666c6167" "01" "446c6f6e67" "6128" + "78" * 40)
+        self.assertEqual(opack.decode(opack.encode(value)), value)
 
     def test_txt_keys(self):
         ident = identity.HostIdentity.generate()
@@ -355,16 +340,6 @@ class Flow(unittest.TestCase):
         self.assertEqual(out.get("error"), flow.CANCELLED)
         wait(lambda: 0 in self.responder.ttls("BariStore"), "the goodbye")
 
-    def test_adopts_the_pairing_tools_record(self):
-        old_dir = os.path.join(os.path.dirname(state.home()), "BariStore", "data")
-        os.makedirs(old_dir, exist_ok=True)
-        rec = identity.PairingRecord(identity.HostIdentity.generate(), identity.Peer(
-            "00008140-OLD", "11111111-2222-3333-4444-555555555555", "Old device", "iPhone17,1", bytes(16),
-            crypto.ed25519_public(os.urandom(32))))
-        with open(os.path.join(old_dir, "pairing.plist"), "wb") as f:
-            f.write(rec.to_xml())
-        flow.adopt_lab_pairing()
-        self.assertEqual(flow.load_record().peer.name, "Old device")
 
 
 class StoreTask(unittest.TestCase):

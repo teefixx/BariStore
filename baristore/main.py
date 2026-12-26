@@ -2,6 +2,8 @@
 
     baristore                 open the store
     baristore refresh         refresh apps
+    baristore refresh MODULE  refresh the apps on a module's devices
+    baristore expiry [--json] when each app expires
     baristore openlc APP      restart with a guest without JIT
     baristore openjit APP     open an app with JIT (its identifier)
     baristore openjit lc APP  open an app inside LiveContainer with JIT
@@ -18,8 +20,7 @@ run again (another window, a Shortcut) finds the running store and shows its
 page there; `baristore refresh` asks it to refresh while its page is in
 front or it runs in the command's own process, else refreshes itself (main
 below), and reports its progress to Shortcuts' Execute Long Command
-(Progress). As Open Minis's
-supervisor did, the store makes its page's listener again when iOS took it
+(Progress). The store makes its page's listener again when iOS took it
 (web.py), and starts again into a new build after an update, at the same
 address (the page reloads by itself)."""
 
@@ -41,6 +42,11 @@ USAGE = """baristore           open the store
 baristore open …    a BariStore link's
                     command (links.html)
 baristore refresh   refresh apps
+baristore refresh MODULE
+                    refresh the apps on a
+                    module's devices
+baristore expiry [--json]
+                    when each app expires
 baristore openlc APP  restart with a guest without JIT
 baristore openjit APP [script]
                     open an app with JIT
@@ -84,12 +90,11 @@ def read_line():
 def local_network_first():
     """Before the first pairing: pairing announces BariStore on the local
     network, which iOS lets a-Shell do only once the user allowed it, and
-    asks that only while a-Shell is in front (rootshell's issue #10: "no
-    route"). So, unpaired and on Wi-Fi, one mDNS question to this device's
+    asks that only while a-Shell is in front (else "no route"). So, unpaired and on Wi-Fi, one mDNS question to this device's
     own Wi-Fi address makes iOS ask now; refused, the window says where to
     allow it and waits for Return."""
     from .pairing import flow, netinfo
-    if flow.load_record() is not None:
+    if flow.load_record() is not None or flow.by_file(ashell.ios_version()):
         return
     wifi = (netinfo.discover().get("wifi") or {}).get("addr")
     if not wifi:
@@ -271,11 +276,13 @@ def main(argv, restarted=False, kept=None):
         from . import app, doctor
         say(doctor.report(app.App(reading=True), False))
         return 0
+    if command == "expiry":
+        return expiry("--json" in argv)
     if command == "open":
         kept = {} if kept is None else kept
         if restarted:       # the store a link started was updated: into the new build, the link shown already
             return serve(Running.load(), True, kept)
-        return open_link(argv[1:], Running.load(), kept)
+        return open_link(argv[1:], Running.load(), kept, shortcut)
     if command == "openlc":
         if len(argv) != 2 or not argv[1].strip():
             say(USAGE)
@@ -324,16 +331,37 @@ def main(argv, restarted=False, kept=None):
     return serve(running, restarted, {} if kept is None else kept)
 
 
-def open_link(args, running, kept):
+def expiry(as_json):
+    """`baristore expiry`: when each app expires, the first to expire first, here and on modules' devices; from what
+    BariStore keeps, with no network, for a widget or a Shortcut (issue 65). A line each, `name: 2026-12-31 14:05`
+    (Shortcuts' Get Dates reads it), or JSON."""
+    import json
+    from . import devices, install
+    apps = [(e, "") for e in install.installed()] + [(e, d.name) for d in devices.everyone() for e in d.apps()]
+    apps = sorted((x for x in apps if x[0].expires), key=lambda x: x[0].expires)
+    if as_json:
+        say(json.dumps([{"name": e.name, "bundle_id": e.bundle_id, "device": where, "expires": e.expires,
+                         "days": max(e.expires - int(time.time()), 0) // 86400} for e, where in apps], ensure_ascii=False))
+        return 0
+    for e, where in apps:
+        say("%s: %s" % (one_line(e.name + (" (%s)" % where if where else "")),
+                        time.strftime("%Y-%m-%d %H:%M", time.localtime(e.expires))))
+    if not apps:
+        say(texts.tr("No apps."))
+    return 0
+
+
+def open_link(args, running, kept, shortcut=False):
     """`baristore open …`, a link's command (links.py): to the running store,
     which shows it on its page, else the store starts with it. Never a word
-    in the terminal for what the page says (E7)."""
+    in the terminal for what the page says (E7). `shortcut`: a Shortcut runs
+    it, no link of a website's (modules.unasked)."""
     from . import bridge, links
-    link = links.read(args)
+    link = dict(links.read(args), unasked=shortcut)
     there = running if running and running.ask("api/ping", timeout=1) else None
     if there:
         window = bridge.context()
-        answer = there.ask("api/action", {"action": "link", "link": link, "window": window})
+        answer = there.ask("api/action", {"action": "link", "link": link, "window": window, "unasked": shortcut})
         if answer and answer.get("ok"):
             if answer.get("message") == "here":
                 show_page(there.url() + "?w=" + urllib.parse.quote(window, safe=""))
@@ -526,11 +554,12 @@ def refresh_command(args, there, busy):
     """Optional machine-readable progress and a bounded wait before a Shortcut refresh."""
     global progress
     verbose = "--progress" in args
+    module = next((a for a in args if not a.startswith("-")), "")
     seconds = next((a.partition("=")[2] for a in args if a.startswith("--wait-wifi=")), "0")
     if not verbose and seconds == "0":
-        return refresh(there, busy)
+        return refresh(there, busy, module)
     if not seconds.isascii() or not seconds.isdigit() or len(seconds) > 3 or int(seconds) > 300:
-        say("Usage: baristore refresh [--progress] [--wait-wifi=0..300]")
+        say("Usage: baristore refresh [MODULE] [--progress] [--wait-wifi=0..300]")
         return 2
     from .pairing import netinfo
     original = progress
@@ -566,27 +595,28 @@ def refresh_command(args, there, busy):
                     time.sleep(min(1, left))
                 emit("RETRYING")
                 there, busy = task_store(Running.load())
-        result = refresh(there, busy)
+        result = refresh(there, busy, module)
         emit("FAILED" if result else "COMPLETED")
         return result
     finally:
         progress = original
 
 
-def refresh(there, busy):
+def refresh(there, busy, module=""):
     """`baristore refresh`: Refresh all, by the running store (`there`), else
     here without the page (the Refresh all Shortcut, docs/shortcut.md; in the
-    background too, where a-Shell gives the output to Shortcuts)."""
-    from . import app
+    background too, where a-Shell gives the output to Shortcuts). `module`:
+    the apps on that module's devices instead."""
+    from . import app, devices
     failing = app.ended("Refreshing all apps", False)
     if busy_there(busy, failing):
         return 1
     if there:
-        return follow_there(there, {"action": "refresh_all"}, failing)
-    log("baristore %s refreshing all apps, without the page" % VERSION)
+        return follow_there(there, {"action": "refresh_module", "id": module} if module else {"action": "refresh_all"}, failing)
+    log("baristore %s refreshing all apps%s, without the page" % (VERSION, " of " + module if module else ""))
     held.start()
     store = app.App()
-    store.spawn("Refreshing all apps", None, lambda a: a.refresh_all())
+    store.spawn("Refreshing all apps", None, lambda a: devices.refresh_all(a, module) if module else a.refresh_all())
     return follow_here(store, failing)
 
 

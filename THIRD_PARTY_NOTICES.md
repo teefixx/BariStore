@@ -29,7 +29,7 @@ publishes. Used to complete code-signing chains and to trust Apple's servers.
 | Project | Licence | Used for |
 |---|---|---|
 | [holzschu/a-shell](https://github.com/holzschu/a-shell), [holzschu/ios_system](https://github.com/holzschu/ios_system) | BSD-3-Clause | a-Shell's entitlements and Info.plist (no multicast, Local Network, background modes), its commands (`internalbrowser`, `openurl`, `isForeground`, `ifconfig`, bsdtar), its `sh` (dash) and how it runs a `#!` file from `~/Documents/bin`, its browser's toolbar, Shortcuts' Execute Command, the Python it ships (read 2026-11-29 to 2026-12-01) |
-| [FrizzleM/siboot](https://github.com/FrizzleM/siboot) (rootshell pairing, as kept MIT in [Thanking157/SideNeko](https://github.com/Thanking157/SideNeko)'s SideNekoBootstrap) | MIT | the pairable host's raw mDNS announcement: PTR, SRV, TXT and an A record with the Wi-Fi address from `ifconfig`, sent more than once; sent here as unicast datagrams (docs/pairing.md, device-proven) |
+| [FrizzleM/siboot](https://github.com/FrizzleM/siboot) (as kept MIT in [Thanking157/SideNeko](https://github.com/Thanking157/SideNeko)'s SideNekoBootstrap) | MIT | the pairable host's raw mDNS announcement: PTR, SRV, TXT and an A record with the Wi-Fi address from `ifconfig`, sent more than once; sent here as unicast datagrams (docs/pairing.md, device-proven) |
 | [seomin0610/LocalDevVPN](https://github.com/seomin0610/LocalDevVPN) | StosVPN License (SideStore Team) | behaviour only: its PacketTunnelProvider swaps source and destination address of every IPv4 packet for 10.7.0.1, ports unchanged, so a datagram from a port to 10.7.0.1 at that same port comes back to its socket (the VPN check) |
 | [jkcoxson/idevice](https://github.com/jkcoxson/idevice) | MIT | RemotePairing (pairable host, pair-setup, pair-verify), TLS-PSK tunnel, RemoteXPC (file transfers, flow control), services, misagent, cryptexd, TSS, CoreDevice app service, debugserver; its TCP stack `jktcp` for MSS/window choices |
 | [nab138/isideload](https://github.com/nab138/isideload) | MIT | anisette v3, GrandSlam (text-message codes: Apple's serviceErrors, -22979/-22981, a 412 for a code already sent), developer services, app groups, Increased Memory Limit, ALTCertificate.p12 placement |
@@ -43,10 +43,6 @@ publishes. Used to complete code-signing chains and to trust Apple's servers.
 | StikDebug/StikDebug | AGPL-3.0 | behaviour only: pairing-file destination, which DDI and where from, the JIT flow and what Scripts/universal.js / legacy.js do, which app gets which script (SUPPORTED_APPS.md, read 2026-12-01), LiveContainer's apps served through its process (reimplemented, not copied) |
 | [doronz88/DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) | Apple's images | downloaded at use time, not redistributed |
 | RFC 6762/6763, 5054, 5869, 8439, 8032, 5246, 4279, 9293, 9113 | | mDNS and DNS-SD, SRP, HKDF, ChaCha20-Poly1305, Ed25519, TLS 1.2 and its PSK suites, TCP, HTTP/2 |
-
-BariStore's own Rust code on `main` (1.2.3) is what this build ports: the
-Python was compared with it (SRP, SipHash and OPACK byte for byte; signatures
-page for page).
 
 The apps BariStore offers (AltStore, SideStore, LiveContainer and every app in a
 user's AltSources) are downloaded from their publishers at install time; none

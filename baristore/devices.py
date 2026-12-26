@@ -334,6 +334,8 @@ def put(app, job, d, entry, opts, new):
             if not install.landed(entry, before, services.installed_apps(job.session)):
                 raise
         entry.installed_at = install.now()
+        if job.enterprise is None:
+            install.tidy_profiles(job.session, entry.team)
         d.save_apps([e for e in d.apps() if e.bundle_id != entry.bundle_id] + [entry])
     finally:
         app.uncancellable = False
@@ -350,6 +352,7 @@ def install_on(app, d, entry, opts, signer="", plan=None):
     copy = next((e for e in d.apps() if modules.same(e.original_id, entry.original_id)), None)
     if copy:
         entry.bundle_id, entry.ids, entry.team = copy.bundle_id, dict(copy.ids), copy.team
+        app.work_as(app.account_of(copy))
     opts = app.with_modules(plan, entry, opts)
     s = connect(app, d)
     job = None
@@ -362,10 +365,47 @@ def install_on(app, d, entry, opts, signer="", plan=None):
 
 
 def refresh(app, d, only=""):
-    """The apps of `d`, or the one `only` names, for seven more days: new profiles alone where that will do, else signed and sent again. One a
-    certificate signed, or that is installed as it came signed, needs none."""
-    from .app import Cancelled, Report, Summary, said
+    """The apps of `d`, or the one `only` names, for seven more days: the answer."""
+    from .app import Report, Summary
     report = Report(d.apps)
+    renew(app, d, report, only)
+    if report.failed:
+        raise Summary(report.line())
+    return report.line()
+
+
+def refresh_all(app, mid):
+    """The apps on every device of the module `mid`, for a Shortcut (`baristore refresh MODULE`): BariStore's own
+    work, none of the module's program, so it needs no page and goes on while this device is locked. Only once the user
+    let Shortcuts use the module. A device that does not answer is named and stops none of the others."""
+    from . import modules
+    from .app import Cancelled, Report, Summary, said
+    modules.active(mid)
+    if not modules.unasked(mid):
+        raise DeviceError(modules.UNASKED)
+    permit(app, mid)
+    found = of_module(mid)
+    if not found:
+        raise DeviceError("Pair a device first.")
+    report = Report(lambda: [e for d in found for e in d.apps()])
+    for d in found:
+        if not d.apps():
+            continue
+        try:
+            renew(app, d, report)
+        except (Cancelled, gsa.SessionEnded, portal_mod.SessionEnded):
+            raise
+        except Exception as e:
+            log("devices: refresh: %s: %s" % (type(e).__name__, e))
+            report.failed.append((d.name, said(e)))
+    if report.failed:
+        raise Summary(report.line())
+    return report.line()
+
+
+def renew(app, d, report, only=""):
+    """The apps of `d`, or the one `only` names, for seven more days, into `report`: new profiles alone where that
+    will do, else signed and sent again. One a certificate signed, or that is installed as it came signed, needs none."""
     entries = d.apps()
     s = connect(app, d)
     jobs = []
@@ -381,38 +421,47 @@ def refresh(app, d, only=""):
         report.kept += [e.bundle_id for e in entries if e.cert_serial in certs]
         mine = [e for e in entries if e.cert_serial not in certs and not e.options.keep_signature]
         if not mine:
-            return report.line()
-        job = app.job("apple", d, s)
-        jobs.append(job)
-        app.ensure_shared(job)
-        fetched = install.fetch_profiles(app.portal(job), job.team.id, mine, job.shared[0], app.step)
-        again = []
-        for e, r in zip(mine, install.install_profiles(lambda: job.session, fetched, app.step)):
-            if r[0] == "ok":
-                e.expires, e.cert_serial = r[1], r[2]
-                d.save_apps([e if x.bundle_id == e.bundle_id else x for x in d.apps()])
-                report.done(e)
-            else:
-                again.append((e, r[2]))
-        for n, (e, why) in enumerate(again):
-            try:
-                if not os.path.isfile(e.ipa_path):
-                    raise DeviceError("The IPA this app was installed from is gone. Add it again with Add IPA.")
-                put(app, job, d, e, e.signing_options(), False)
-                report.done(e, why)
-            except Cancelled:
-                report.left([x for x, _ in again[n:]], "Cancelled.")
+            return
+        groups = {}
+        for e in mine:
+            groups.setdefault(app.account_of(e), []).append(e)
+        for account, group in groups.items():
+            app.work_as(account)
+            jobs.append(app.job("apple", d, jobs[-1].session if jobs else s))
+            if not renew_with(app, d, jobs[-1], group, report):
                 break
-            except (gsa.SessionEnded, portal_mod.SessionEnded):
-                raise
-            except Exception as err:
-                log("devices: refresh: %s: %s" % (type(err).__name__, err))
-                report.failed.append((e.name, said(err)))
     finally:
-        (jobs[0].session if jobs else s).close()
-    if report.failed:
-        raise Summary(report.line())
-    return report.line()
+        (jobs[-1].session if jobs else s).close()
+
+
+def renew_with(app, d, job, mine, report):
+    """`renew`'s part for the apps of one Apple ID (`job`'s); False when it was cancelled."""
+    from .app import Cancelled, said
+    app.ensure_shared(job)
+    fetched = install.fetch_profiles(app.portal(job), job.team.id, mine, job.shared[0], app.step)
+    again = []
+    for e, r in zip(mine, install.install_profiles(lambda: job.session, fetched, app.step, job.team.id)):
+        if r[0] == "ok":
+            e.expires, e.cert_serial = r[1], r[2]
+            d.save_apps([e if x.bundle_id == e.bundle_id else x for x in d.apps()])
+            report.done(e)
+        else:
+            again.append((e, r[2]))
+    for n, (e, why) in enumerate(again):
+        try:
+            if not os.path.isfile(e.ipa_path):
+                raise DeviceError("The IPA this app was installed from is gone. Add it again with Add IPA.")
+            put(app, job, d, e, e.signing_options(), False)
+            report.done(e, why)
+        except Cancelled:
+            report.left([x for x, _ in again[n:]], "Cancelled.")
+            return False
+        except (gsa.SessionEnded, portal_mod.SessionEnded):
+            raise
+        except Exception as err:
+            log("devices: refresh: %s: %s" % (type(err).__name__, err))
+            report.failed.append((e.name, said(err)))
+    return True
 
 
 def remove(app, d, bundle_id):
@@ -432,7 +481,7 @@ def remove(app, d, bundle_id):
 def asked_by(app, mid):
     """What the program of the module `mid` may ask about its own devices. What installs or deletes is asked of the
     user first; refreshing is what they are there for."""
-    from . import modules, programs
+    from . import modules
     refused = []
 
     def sure(d, text, name):
@@ -478,7 +527,7 @@ def asked_by(app, mid):
 
     def device_install(r, _):
         d = find(mid, r.get("device"))
-        url = modules.address(programs.text(r.get("ipa"), 2048))
+        url = modules.address(r.get("ipa"))
         sure(d, "Install this app?", url)
         path = app.fetch({"url": url, "version": "", "date": str(time.time()), "sha256": "", "source": "", "source_url": "",
                           "public": True, "channel": "", "size": 0, "min_os": "", "notes": "", "warning": ""})

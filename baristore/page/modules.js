@@ -13,7 +13,10 @@ const moduleLabels = () => ({processor:t("IPA processing"), sources:t("Sources")
   rename:t("Rename App"), icon:t("App icon"), increased_memory:t("Increased Memory Limit"), remove_extensions:t("Remove extensions"),
   libraries:t("Libraries"), keep_signature:t("Signature"), devices:t("Other devices"), documents:t("App documents"), requests:t("App access"), apps:t("My Apps"), pairing:t("Pairing"), certificate:t("Certificates")});
 async function moduleCall(op, args={}, redraw=true) {
-  const r = await act("modules", {op,...args}, false);
+  // Packages may be big and the connection slow.
+  return moduleAnswer(await act("modules", {op,...args}, false, ["preview","check","update_all"].includes(op) ? 900000 : undefined), redraw);
+}
+function moduleAnswer(r, redraw=true) {
   if (!r.ok) { toast(r.message, true); if(redraw) render(); return null; }
   if (r.model) {
     mods = {...r.model, updates:r.updates, rev:r.rev};
@@ -54,6 +57,7 @@ VIEWS.module = p => {
       ?toggleRow("mod:preference:"+m.id+":"+k,esc(v.title),"",r.preferences[k],false)
       :navRow(`choosePreference('${m.id}','${k}')`,"",esc(v.title),esc(r.preferences[k]))).join("")}</div>`:""}
     ${hasFeature(r,"commands") && Object.values(m.commands).includes("run") ? lab(t("Shortcuts"))+`<div class="card">${Object.keys(m.commands).filter(k=>m.commands[k]==="run").map(k=>navRow(`runModuleCommand('${m.id}','${k}')`,"",esc(k))).join("")}</div>`:""}
+    ${m.commands||m.devices ? (hasFeature(r,"commands") && Object.values(m.commands).includes("run")?"":lab(t("Shortcuts")))+`<div class="card">${toggleRow("mod:unasked:"+m.id,t("Run without asking"),t("Shortcuts use this module with no question."),!!r.unasked,false)}</div>`:""}
     ${features.length ? lab(t("Actions"))+`<div class="card">${features.map(k=>navRow(`moduleFeature('${m.id}','${k}')`,"",moduleLabels()[k])).join("")}</div>`:""}
     ${deviceSection(r)}
     <div class="card ics mgroup">${m.updateURL ? navRow(`reviewModule({id:'${m.id}',url:moduleById('${m.id}').manifest.updateURL})`,sq("update",COLOURS.blue),t("Update")):""}
@@ -63,7 +67,7 @@ function choosePreference(id,key) {
   const r=moduleById(id),pref=r.manifest.preferences[key],save=value=>moduleCall("preference",{id,key,value});
   if(pref.choices)return modulePick(pref.title,pref.choices.map(name=>({name,run:()=>save(name)})));
   let value;
-  ask({title:pref.title,ok:t("Done"),html:`<input id="modpref" class="field" maxlength="200" aria-label="${esc(pref.title)}" value="${esc(r.preferences[key])}">`,
+  ask({title:pref.title,ok:t("Done"),html:`<input id="modpref" class="field" maxlength="4000" aria-label="${esc(pref.title)}" value="${esc(r.preferences[key])}">`,
     check:()=>{value=$("#modpref").value.trim();return true;},run:()=>save(value)});
 }
 function removeModule(id) {
@@ -73,16 +77,14 @@ function removeModule(id) {
 function modulePick(title, rows) {
   if(!rows.length) return inform({title,message:t("No apps.")});
   ask({title,picks:rows.map(x=>x.run),html:`<div class="signers mbox">${rows.map((x,i)=>`<button class="signer" onclick="picked(${i})">${x.icon||""}
-    <div class="grow"><div class="b" dir="auto">${esc(x.name)}</div>${x.note?`<div class="small muted">${esc(x.note)}</div>`:""}</div>${chev()}</button>`).join("")}</div>`});
+    <div class="grow"><div class="b" dir="auto">${esc(x.name)}</div>${x.note?`<div class="small muted" dir="auto">${esc(x.note)}</div>`:""}</div>${chev()}</button>`).join("")}</div>`});
 }
 function addModule() {
   modulePick(t("Add module"),[
     {name:t("From URL"),icon:sq("link",COLOURS.blue),run:()=>moduleAddress(false)},
     {name:t("From Files"),note:".bsm",icon:sq("folder",COLOURS.indigo),run:()=>pickFile(".bsm,application/zip,application/octet-stream",async file=>{
-      if(file.size>12582912)return toast(t("This module is too big."),true);
-      const reader=new FileReader();
-      reader.onload=()=>reviewModule({data:String(reader.result).split(",")[1]});
-      reader.readAsDataURL(file);
+      if(file.size>mods.most)return toast(t("This module is too big."),true);
+      reviewModule({file});
     },"file")}]);
 }
 function moduleAddress(repo) {
@@ -102,8 +104,14 @@ async function browseModules(i) {
   const r=await moduleCall("catalog",{url});
   p.rows=r?.items||[]; render();
 }
-VIEWS.catalogue=p=>pageHtml(p.url?t("Module repositories"):t("Community Modules"),`<div class="card ics">${p.rows?.map((m,i)=>navRow(`reviewModule(cur().rows[${i}])`,sq("puzzle",COLOURS.indigo),esc(m.name),t("Add"))).join("")||`<div class="empty">${p.rows?t("No modules available."):t("Checking…")}</div>`}</div>
+VIEWS.catalogue=p=>pageHtml(p.url?t("Module repositories"):t("Community Modules"),`<div class="card ics">${p.rows?.map(catalogueRow).join("")||`<div class="empty">${p.rows?t("No modules available."):t("Checking…")}</div>`}</div>
   ${p.url?`<div class="btns"><button class="btn sec" onclick="forgetRepository()">${t("Remove")}</button></div>`:""}`);
+/** A module of a repository: one that is here already opens its settings, where its update is too. */
+function catalogueRow(m,i){
+  const here=moduleById(m.id);
+  return here?navRow(`push({kind:'module',id:'${m.id}'})`,moduleIcon(here.manifest),esc(m.name),t("Installed"))
+    :navRow(`reviewModule(cur().rows[${i}])`,sq("puzzle",COLOURS.indigo),esc(m.name),t("Add"));
+}
 function forgetRepository(){
   const value=cur().url;
   ask({title:t("Remove"),message:value,ok:t("Remove"),danger:true,run:async()=>{if(await moduleCall("forget",{value}))goBack();}});
@@ -148,16 +156,21 @@ function moduleDetails(id){
   else inform(a);
 }
 async function reviewModule(args,next) {
-  const response=await moduleCall("preview",args);
+  const slow=setTimeout(()=>toast(t("Checking…")),700);
+  const response=args.file
+    ?moduleAnswer(await timed(T+"/api/module",{method:"POST",body:args.file},120000).then(r=>r.json()).catch(()=>({ok:false,message:notAnswering()})))
+    :await moduleCall("preview",args);
+  clearTimeout(slow);
   if(!response)return;
   const {preview:r,token,update}=response;
-  ask({title:update?t("Update"):t("Add module"),html:detailHtml(r),ok:update?t("Update"):t("Add"),run:async()=>{
+  ask({title:update?t("Update"):t("Add module"),html:detailHtml(r),ok:update?t("Update"):t("Add"),cancel:()=>act("modules",{op:"drop"},false),run:async()=>{
     if(await moduleCall("commit",{token})){
       if(next)next();else if(cur().kind!=="module")push({kind:"module",id:r.manifest.id});
     }
   }});
 }
-function moduleSteps(steps) {
+/** `unasked`: a command a Shortcut runs, of a module the user let run without asking. */
+function moduleSteps(steps, unasked) {
   const next=async()=>{
     if(!steps.length)return;
     const [key,val]=Object.entries(steps.shift())[0];
@@ -174,6 +187,7 @@ function moduleSteps(steps) {
       else toast(t("Module disabled."),true);
     }else await actShown("link",{window:WINDOW,link:{kind:key,parts:[val]}});
   };
+  if(unasked)return next();
   ask({title:t("Review actions"),html:`<div class="mbox">${steps.map(x=>`<div class="linkurl">${esc(Object.keys(x)[0])} · ${esc(String(Object.values(x)[0]))}</div>`).join("")}</div>`,ok:t("Continue"),run:next});
 }
 function moduleFeature(id,k) {
@@ -183,12 +197,20 @@ function moduleFeature(id,k) {
   const m=r.manifest;
   if(k==="sources")return ask({title:t("Add sources"),html:`<div class="linkurl">${m.sources.map(esc).join("<br>")}</div>`,ok:t("Add"),run:()=>actShown("sources_import",{urls:m.sources})});
   if(k==="requests")return modulePick(t("App access"),m.requests.map(kind=>({name:moduleLabels()[kind],run:()=>pickRecipient(id,kind)})));
-  if(k==="news")return modulePick(m.name,m.news.map(n=>({name:n.title,note:n.date?newsDate(n.date):"",run:()=>{
-    const story={title:n.title,html:`<div class="mbox" style="white-space:pre-line">${esc(n.body)}</div>`};
-    if(n.url)ask({...story,ok:t("Open in Safari"),run:()=>openOut(n.url)});else inform(story);
-  }})));
-  if(k==="folder")return push({kind:"modfolder",id});
-  modulePick(m.name,moduleApps(r).map(a=>({name:a.name,icon:iconHtml(a),run:()=>openApp(a.key)})));
+  push({kind:{news:"modnews",folder:"modfolder",featured:"modulesource"}[k],id});
+}
+/** In the place of a module's page: the module is off or gone, or the modules are still on their way. */
+const noModule=()=>foot(mods.rev?t("Module disabled."):t("Loading…"));
+VIEWS.modnews=p=>{
+  const r=moduleById(p.id);
+  if(!hasFeature(r,"news"))return pageHtml(t("News"),noModule());
+  return pageHtml(r.manifest.name,`<div class="card">${batched(r.manifest.news,p,(n,i)=>`<button class="li tap" onclick="moduleStory(${i})"><div class="grow">
+    <div class="b" dir="auto">${esc(n.title)}</div>${n.date?`<div class="small muted">${esc(newsDate(n.date))}</div>`:""}</div>${chev()}</button>`)}</div>`);
+};
+function moduleStory(i){
+  const n=moduleById(cur().id).manifest.news[i];
+  const story={title:n.title,html:`<div class="mbox" style="white-space:pre-line">${esc(n.body)}</div>`};
+  if(n.url)ask({...story,ok:t("Open in Safari"),run:()=>openOut(n.url)});else inform(story);
 }
 function pickRecipient(id,kind) {
   const scope=folderApps(moduleById(id).manifest).map(a=>a.bundle_id);
@@ -203,8 +225,11 @@ function moduleText(key) {
   const r=moduleById(mods.language);
   return hasFeature(r,"language") ? r.manifest.language.strings[key] : "";
 }
-function moduleShortcuts(card,runLong) {
-  return activeModules("commands").map(({manifest:m})=>Object.keys(m.commands).map(k=>card("mod-"+m.id+"-"+k,esc(m.name+" · "+k),esc(m.author),runLong("baristore module "+m.id+" "+k))).join("")).join("");
+function moduleShortcuts(card,runLong,long) {
+  const refresh=activeModules().filter(r=>r.manifest.devices).map(({manifest:m,unasked})=>card("moddev-"+m.id,esc(m.name)+" · "+t("Refresh all"),
+    long?t("Renews the apps on its devices, also while this device is locked."):t("Renews the apps on its devices."),runLong("baristore refresh "+m.id),
+    unasked?"":t("Turn on Run without asking in the module's settings first."))).join("");
+  return refresh+activeModules("commands").map(({manifest:m})=>Object.keys(m.commands).map(k=>card("mod-"+m.id+"-"+k,esc(m.name+" · "+k),esc(m.author),runLong("baristore module "+m.id+" "+k))).join("")).join("");
 }
 /** The identifier modules know an installed app by (modules.app_id). */
 const moduleAppId=a=>a.options?.copy?"com.kdt."+a.options.copy:a.ipa_id||a.original_id||a.bundle_id;
@@ -231,7 +256,7 @@ const moduleFolders=()=>activeModules("folder").map(({manifest:m})=>thin(navRow(
 const openDevice=d=>`push({kind:'moddevice',module:'${d.module}',id:'${d.id}'})`;
 VIEWS.modfolder=p=>{
   const r=moduleById(p.id);
-  if(!hasFeature(r,"folder"))return pageHtml(t("My Apps"),foot(t("Module disabled.")));
+  if(!hasFeature(r,"folder"))return pageHtml(t("My Apps"),noModule());
   const apps=folderApps(r.manifest).sort((a,b)=>a.name.localeCompare(b.name));
   return pageHtml(t("Apps from {0}",r.manifest.name),`<div class="card apps mine">${batched(apps,p,a=>`<div class="li tap" data-id="${esc(a.bundle_id)}">${mineRow(a)}</div>`)||`<div class="empty">${t("No apps.")}</div>`}</div>
     ${apps.length?foot(t("Touch and hold an app for more.")):""}`);
@@ -281,13 +306,19 @@ function forgetDevice(){
 }
 const moduleNews=()=>activeModules("news").map(({manifest:m})=>`<div class="card ics mgroup">${navRow(`moduleFeature('${m.id}','news')`,moduleIcon(m),esc(m.name),m.news.length)}</div>`).join("");
 const legacyOffer=(m,x,i)=>({key:"legacy:"+m.id+":"+i,module:m.id,ipa:x.ipa,name:x.name,category:x.category,versions:[]});
+/** The apps a module lists, put together once for each of its versions and each catalog (a module may list thousands). */
+const listedApps=new WeakMap();
 function moduleApps(r){
-  const m=r.manifest;
-  return m.featured.map((x,i)=>{
-    if(typeof x==="string")return catalogApp(x);
-    if(x.bundleID)return r.offers.find(a=>a.bundle_id===x.bundleID);
-    return legacyOffer(m,x,i);
-  }).filter(Boolean);
+  const m=r.manifest, kept=listedApps.get(r);
+  if(kept?.base===C.apps)return kept.apps;
+  const own=new Map(r.offers.map(a=>[a.bundle_id,a])), all=new Map();
+  if(m.featured.some(x=>typeof x==="string"))for(const a of C.apps){
+    const id=String(a.bundle_id||"").toLowerCase();
+    if(!all.has(id))all.set(id,a);
+  }
+  const apps=m.featured.map((x,i)=>typeof x==="string"?all.get(x.toLowerCase()):x.bundleID?own.get(x.bundleID):legacyOffer(m,x,i)).filter(Boolean);
+  listedApps.set(r,{base:C.apps,apps});
+  return apps;
 }
 let catalogCache;
 function catalogApps(){
@@ -306,9 +337,9 @@ function moduleSourceRows(q){
 }
 VIEWS.modulesource=p=>{
   const r=moduleById(p.id);
-  if(!hasFeature(r,"featured"))return pageHtml(t("Module sources"),foot(t("Module disabled.")));
+  if(!hasFeature(r,"featured"))return pageHtml(t("Module sources"),noModule());
   const apps=moduleApps(r);
-  return pageHtml(r.manifest.name,lab(t("Module sources"))+`<div class="card">${apps.map(a=>lockup(a)).join("")||foot(t("No apps."))}</div>`);
+  return pageHtml(r.manifest.name,lab(t("Module sources"))+`<div class="card">${batched(apps,p,a=>lockup(a))||foot(t("No apps."))}</div>`);
 };
 function moduleOffer(a){
   ask({title:a.name,message:a.ipa,ok:t("Continue"),run:()=>{
@@ -427,22 +458,25 @@ async function runModuleCommand(id,command){
   if(!hasFeature(r,"commands")||r.manifest.commands[command]!=="run")return;
   if(r.manifest.runtime.access?.length)return actShown("modules",{op:"command",id,command,name:r.manifest.name});
   const result=await moduleProgram(id,0,{event:"command",command,preferences:r.preferences});
-  if(mods.rev!==revision||typeof result?.message!=="string"||result.message.length>2000)
+  if(mods.rev!==revision||typeof result?.message!=="string")
     return toast(t("Module stopped."),true);
-  inform({title:r.manifest.name,html:`<div class="mbox">${esc(result.message)}</div>`});
+  inform({title:r.manifest.name,html:`<div class="mbox">${esc(result.message.slice(0,2000))}</div>`});
 }
-// Code and data stay in a disposable worker. Only bounded JSON crosses this boundary.
+/** Code and data stay in a disposable worker, ended with its answer or after 10 seconds. Only bounded JSON crosses this
+ *  boundary. Ending the worker does not stop a loop in WebKit: BariStore ends the page's process then (`stuck`). */
 async function moduleProgram(id,bits,input=null) {
   const data=await moduleCall("program",{id});
   if(!data)throw Error();
   const script=`onmessage=async e=>{try{
-    const {instance}=await WebAssembly.instantiate(Uint8Array.from(atob(e.data.code),c=>c.charCodeAt(0)),{});
+    const text=atob(e.data.code),code=new Uint8Array(text.length);
+    for(let i=0;i<code.length;i++)code[i]=text.charCodeAt(i);
+    const {instance}=await WebAssembly.instantiate(code,{});
     if(!e.data.input)return postMessage(instance.exports.accept(e.data.bits)===1);
     const {memory,run}=instance.exports, bytes=new TextEncoder().encode(JSON.stringify(e.data.input));
-    if(bytes.length>32768)throw Error();
+    if(bytes.length>1<<20)throw Error();
     new Uint8Array(memory.buffer).set(bytes);
     const n=run(bytes.length);
-    if(!Number.isInteger(n)||n<2||n>32768)throw Error();
+    if(!Number.isInteger(n)||n<2||n>1<<20)throw Error();
     const out=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(new Uint8Array(memory.buffer,0,n)));
     postMessage(out&&typeof out==="object"&&!Array.isArray(out)?out:false);
   }catch{postMessage(false)}}`;
@@ -451,7 +485,7 @@ async function moduleProgram(id,bits,input=null) {
   try{
     worker=new Worker(url);
     return await new Promise(resolve=>{
-      timer=setTimeout(()=>resolve(false),1200);
+      timer=setTimeout(()=>{act("modules",{op:"stuck",id},false);resolve(false);},10000);
       worker.onmessage=e=>resolve(input?e.data:e.data===true);
       worker.onerror=()=>resolve(false);
       worker.postMessage({code:data.program,bits,input});
@@ -460,7 +494,9 @@ async function moduleProgram(id,bits,input=null) {
 }
 /** The program of a module at work in a task (programs.py): a worker of its own, one for each run (`S.program`). It has
  *  its memory and one door, `call`: a request BariStore's task answers, waited for. a-Shell loads the page again each
- *  time it comes in front: the program starts anew then, from the app as it was. */
+ *  time it comes in front: the program starts anew then, from the app as it was. The worker ends itself, its memory with
+ *  it, once its work is done or BariStore says that its run is over (410); BariStore ends the page's process where one
+ *  does not (programs.Run.let_go). `endProgram` is for a page that closes, or that BariStore answers no more. */
 let runner=null;
 const PROGRAM=`onmessage=async({data:{at,token,worker}})=>{
   const pack=(request,data)=>{
@@ -471,7 +507,7 @@ const PROGRAM=`onmessage=async({data:{at,token,worker}})=>{
     if(data)out.set(data,4+head.length);
     return out;
   };
-  let n=0;
+  let n=0, over=false;
   const ask=(request,data)=>{
     n++;
     let body=pack({...request,n},data), lost=0;
@@ -487,6 +523,7 @@ const PROGRAM=`onmessage=async({data:{at,token,worker}})=>{
         continue;
       }
       if(x.status===202){body=pack({op:"wait",n});continue;}
+      if(x.status===410){over=true;close();throw Error("over");}
       if(x.status!==200&&x.status!==409)throw Error("HTTP "+x.status);
       return {ok:x.status===200,bytes:new Uint8Array(x.response)};
     }
@@ -495,7 +532,9 @@ const PROGRAM=`onmessage=async({data:{at,token,worker}})=>{
   try{
     const start=ask({op:"start"});
     if(!start.ok)return;
-    const {program,input}=read(start.bytes);
+    const at=4+new DataView(start.bytes.buffer).getUint32(0,true), given=start.bytes.slice(4,at);
+    let code=start.bytes.subarray(at);
+    start.bytes=null;
     let memory, answer=new Uint8Array(0);
     const call=(p,size,from,count)=>{
       let r;
@@ -503,7 +542,10 @@ const PROGRAM=`onmessage=async({data:{at,token,worker}})=>{
         const request=read(new Uint8Array(memory.buffer,p>>>0,size>>>0).slice());
         if(typeof request.op!=="string"||["start","finish","wait"].includes(request.op))throw Error();
         r=ask(request,count?new Uint8Array(memory.buffer,from>>>0,count>>>0):null);
-      }catch(e){r={ok:false,bytes:new TextEncoder().encode("Bad request.")};}
+      }catch(e){
+        if(over)throw e;
+        r={ok:false,bytes:new TextEncoder().encode("Bad request.")};
+      }
       answer=r.bytes;
       return r.ok?answer.length:-Math.max(1,answer.length);
     };
@@ -513,22 +555,37 @@ const PROGRAM=`onmessage=async({data:{at,token,worker}})=>{
       answer=answer.subarray(part.length);
       return part.length;
     };
-    const code=Uint8Array.from(atob(program),c=>c.charCodeAt(0));
     const {instance}=await WebAssembly.instantiate(code,{baristore:{call,take}});
+    code=null;
     memory=instance.exports.memory;
-    const given=new TextEncoder().encode(JSON.stringify(input));
     new Uint8Array(memory.buffer).set(given);
     const size=instance.exports.run(given.length);
     if(!(size>=2&&size<=1<<20))throw Error("no answer");
     ask({op:"finish",output:read(new Uint8Array(memory.buffer,0,size).slice())});
   }catch(e){
-    try{ask({op:"finish",error:String(e&&e.message||e).slice(0,200)});}catch(_){}
+    if(!over)try{ask({op:"finish",error:String(e&&e.message||e).slice(0,200)});}catch(_){}
   }
+  close();
 }`;
+function endProgram(){
+  if(!runner)return;
+  runner.worker.terminate();
+  URL.revokeObjectURL(runner.url);
+  runner=null;
+}
 function followProgram(){
   const token=!closed&&S?.program||null;
   if((runner?.token||null)===token)return;
-  if(runner){runner.worker.terminate();URL.revokeObjectURL(runner.url);runner=null;}
+  if(runner){
+    // The page's process may have to end with it: what is shown is kept.
+    saveNav();
+    keepLast();
+    // Its worker hears that the run is over, and ends itself, at its next request: this is for one that asks nothing.
+    const {worker,url}=runner;
+    setTimeout(()=>worker.terminate(),5000);
+    URL.revokeObjectURL(url);
+    runner=null;
+  }
   if(!token)return;
   const url=URL.createObjectURL(new Blob([PROGRAM],{type:"text/javascript"}));
   runner={token,url,worker:new Worker(url)};

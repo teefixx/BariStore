@@ -11,19 +11,13 @@
 # a command's arguments again). The store is not started from here: it would
 # read this pipe instead of the terminal.
 #
-# Open Minis's old line (wget -qO- <this address> | sh) and rootshell's
-# (sh -c "$(curl -fsSL <this address>)") reach this script too: BariStore is
-# no longer installed there (owner, 2026-12-01), nor supported (1.4.3). An
-# install there keeps working, and its Options › Switch to a-Shell (1.1.3,
-# 1.2.4) brings everything here. a-Shell names itself in
-# TERM_PROGRAM, as BariStore reads it (baristore/ashell.py); a-Shell mini too.
+# It installs only in a-Shell or a-Shell mini, which names itself in TERM_PROGRAM, as BariStore reads it
+# (baristore/ashell.py).
 
 if [ "$TERM_PROGRAM" != "a-Shell" ]; then
-  echo "BariStore now runs in a-Shell or a-Shell mini (free on the App Store)."
+  echo "BariStore runs in a-Shell or a-Shell mini (free on the App Store)."
   echo "Open one of them and run this line there:"
   echo "  curl -fsSL https://barismd.github.io/BariStore/install.sh | sh"
-  echo "BariStore already on Open Minis or rootshell? It keeps working."
-  echo "Its Options > Switch to a-Shell takes everything along: no setup again."
   exit 0
 fi
 
@@ -77,8 +71,6 @@ if [ "$ok" = 1 ]; then
 fi
 rm -rf "$WORK"
 if [ "$ok" = 1 ]; then
-  # The pairing tool this branch held before (its pairing is taken over by BariStore at its first start).
-  rm -rf "$DOCS/BariStore/pair.py" "$DOCS/BariStore/page.html" "$DOCS/BariStore/pairing"
   # The last words stand out: bold, a reverse-video command (dash's own printf; lines of 34 columns at most).
   printf '\n\033[1;32m✓ BariStore is installed.\033[0m\n\n'
   printf '\033[1mType \033[7m baristore \033[27m and press Return\033[0m\n'

@@ -121,6 +121,34 @@ class Parse(unittest.TestCase):
                             (["lcjit", "a/b"], "This is not an app's identifier: a/b.")):
             self.assertEqual(links.read(args)["error"], error, args)
 
+    def test_what_sidestore_hands_over(self):
+        """SideStore's own steps (URLHandler, ExportCertificateDialog, ExportPairingFileHandler): the address it is
+        given decoded twice, the file put in percent-encoded, the whole opened; a-Shell decodes it once."""
+        def sidestore(address, placed):
+            u = urllib.parse.urlsplit(address)
+            value = urllib.parse.unquote(urllib.parse.unquote(u.query.partition("=")[2]))
+            for k, v in placed.items():
+                value = value.replace(k, v)
+            self.assertNotIn(" ", value)
+            return u.scheme, u.netloc, u.query.partition("=")[0], value
+        key, file = "0123456789abcdef", base64.b64encode(bytes(range(256)) * 14).decode()
+        self.assertIn("+", file)
+        encoded = urllib.parse.quote(file, safe="")
+        *to, back = sidestore(links.sidestore_url("certificate", key), {"$(BASE64_CERT)": encoded, "$(PASSWORD)": "12AB"})
+        self.assertEqual(to, ["sidestore", "certificate", "callback_template"])
+        link = {"kind": "sidestore", "parts": ["certificate", key, file, "12AB"]}
+        self.assertEqual(links.read(args_of(back)), link)
+        self.assertEqual(links.read(links.from_url(back)), link)
+        self.assertEqual(links.again(link), link)
+        *to, back = sidestore(links.sidestore_url("pairing", key), {})
+        self.assertEqual(to, ["sidestore", "pairing", "urlname"])
+        link["parts"] = ["pairing", key, file, ""]
+        self.assertEqual(links.read(links.from_url(back + "://pairingFile?data=" + encoded)), link)
+        self.assertEqual(links.again(link), link)
+        for parts in ([], ["certificate"], ["pairing", key], ["other", key, file], ["pairing", "x", file],
+                      ["pairing", key, "a b"], ["pairing", key, "QUJD" * links.HANDED_MOST]):
+            self.assertEqual(links.read(["sidestore"] + parts)["kind"], "", parts[:2])
+
     def test_an_address_as_the_link_maker_takes_it(self):
         self.assertEqual(links.url("https://example.org/a.json#top"), "https://example.org/a.json")
         self.assertEqual(links.url("https://example.org"), "https://example.org/")
@@ -395,6 +423,19 @@ class Opened(unittest.TestCase):
     def test_a_broken_link_is_shown_with_its_error(self):
         got = self.ready(["thing"])
         self.assertEqual((got["kind"], got["error"]), ("", "This link's kind is not known: thing."))
+
+    def test_a_modules_command_with_no_question(self):
+        """Only a Shortcut's, and only where the user turned it on for that module; an action's is always asked."""
+        from unittest.mock import patch
+        from baristore import modules
+        with patch.object(modules, "unasked", lambda mid: mid == "org.example.on"):
+            for mid, shortcut, answer in (("org.example.on", True, True), ("org.example.on", False, False),
+                                          ("org.example.off", True, False)):
+                link = {"kind": "module", "parts": [mid, "go"], "unasked": shortcut}
+                with patch.object(links, "steps", return_value=[]):
+                    self.assertIs(self.ready(link)["unasked"], answer)
+            with patch.object(links, "steps", return_value=[]):
+                self.assertFalse(self.ready({"kind": "action", "parts": ["org.example.on"], "unasked": True})["unasked"])
 
     def test_an_ipa(self):
         got = self.ready(["ipa", "https://example.org/a.ipa"])

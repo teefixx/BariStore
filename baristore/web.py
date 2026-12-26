@@ -5,10 +5,11 @@ a-Shell's own web view shows it (main.py). A file handed to another app
 (Install to LiveContainer) has an address of its own, see `Share`.
 
 iOS takes a suspended app's sockets: a listener that stops answering is
-made again on the same port (`Web.watch`, as Open Minis's server did), at
+made again on the same port (`Web.watch`), at
 once as a-Shell comes back, and the page, which keeps polling, goes on by
 itself; a page that went blank meanwhile is loaded again (M9, M16)."""
 
+import base64
 import hashlib
 import json
 import os
@@ -20,7 +21,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, links, state, store, switch
+from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, links, state, store
 from .apple import anisette, gsa, portal
 from .device import session as session_mod
 from .log import line as log
@@ -252,21 +253,19 @@ class Handler(BaseHTTPRequestHandler):
                 threading.Thread(target=self.server.web.quit_if_left, args=(app.hidden_at,), daemon=True,
                                  name="left").start()
             return self._send(204)
-        if route == "/api/switch":
-            # Setup's "Switching from another version?": the switch file's
-            # text (or a file found in a-Shell's folder) and its password.
-            body = self._body(switch.MOST + (1 << 20))
+        if route == "/api/program":
+            return self._program(app)
+        if route == "/api/module":
+            # A module's package from Files, as it is; the answer is that of the action's `preview`.
+            from . import modules
+            body = self._body(modules.PACK)
             if body is None:
                 return
             try:
-                request = json.loads(body or b"null")
-            except ValueError:
-                request = None
-            return self._json(switch_in(app, request if isinstance(request, dict) else {}))
-        if route == "/api/program":
-            return self._program(app)
-        # A module's package comes in one (modules.PACK, in base64).
-        body = self._body(17 << 20)
+                return self._json({"ok": True, **app.modules.preview(body)})
+            except (ValueError, OSError) as e:
+                return self._json({"ok": False, "message": str(e)})
+        body = self._body(17 << 20)     # a report's photos, a module's changes
         if body is None:
             return
         if route == "/api/action":
@@ -279,24 +278,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def _program(self, app):
         """A request of the module's program at work (programs.py): the length of its JSON in four bytes, the JSON,
-        then its bytes. 202 while the task has not answered yet: the page asks for the answer again."""
+        then its bytes. 202 while the task has not answered yet: the page asks for the answer again. 409: refused, and
+        why. 410: its run is over, the worker ends itself."""
         from . import programs
         body = self._body(programs.CALL + (1 << 20))
         if body is None:
             return
-        at = app.program
         try:
             size = int.from_bytes(body[:4], "little")
             request = json.loads(body[4:4 + size])
-            if at is None or request["token"] != at.token or not isinstance(request.get("op"), str):
-                return self._send(409, "Module stopped.")
+            at = app.program
+            if at is None or request["token"] != at.token:
+                at = app.ending.get(request["token"])
+            if at is None:
+                return self._send(410, programs.GONE)
+            if not isinstance(request.get("op"), str):
+                raise ValueError
             answer = at.ask(request["worker"], request, body[4 + size:])
         except (ValueError, KeyError, TypeError):
             return self._send(409, "Bad request.")
         if answer is None:
             return self._send(202)
         good, data = answer
-        return self._send(200 if good else 409, data, "application/octet-stream")
+        return self._send(410 if good is None else 200 if good else 409, data, "application/octet-stream")
 
     def _upload(self):
         """Add IPA: the page sends the file's bytes as the request body. They
@@ -376,7 +380,7 @@ class Handler(BaseHTTPRequestHandler):
         log("upload: %s %s (%d MB in %.1f s)" % (info.id, info.version, n // 1000000, time.monotonic() - started if started else 0))
         return {"ok": True, "path": path, "name": info.name, "bundle_id": info.id, "version": info.version,
                 "size": n, "icon_url": icons.ipa_icon_url(path),
-                "info": {"extensions": info.extensions, "removable": info.removable}}
+                "info": {"extensions": info.extensions, "removable": info.removable, "watch": info.watch}}
 
     def _share(self, rest):
         """A share's address answered with the file, a mebibyte at a time."""
@@ -414,9 +418,11 @@ class Web:
     every = 3               # watch: seconds between asks of its own address
     wait_page = 1.5         # after a stop, the page that was there asks within this, or it is loaded again
     shown = 3               # front: the page asks for the state every 0.9 s while it is shown
+    silent = 15             # a shown page that asks nothing for this long as a module's program works is gone
 
     def __init__(self, app, port, key, on_quit, bridge=None):
         self.app, self.port, self.key, self.quit = app, port, key, on_quit
+        app.page_stuck = self.end_page
         self.quitting = False
         self.bridge = bridge or bridge_mod.Bridge()
         self.server = None
@@ -472,8 +478,11 @@ class Web:
         comes back in front, often before the listener is there again, and
         a page that could not load, or whose web process iOS ended, stays
         blank (M16; the owner's white page of 1.3.5). Two misses in a row
-        make the listener again too."""
-        misses, last, asked, back, there = 0, time.time(), time.time(), 0.0, False
+        make the listener again too. A shown page that falls silent while a
+        module's program works was ended by iOS, for the memory it took: the
+        program is not started again (it would do the same), its task ends,
+        and the page is loaded again."""
+        misses, last, asked, back, there, asked_again = 0, time.time(), time.time(), 0.0, False, 0.0
         feed_check = 0
         while not self.stopped.wait(self.tick):
             now = time.time()
@@ -482,7 +491,7 @@ class Web:
                 threading.Thread(target=anisette.refresh, daemon=True, name="anisette-list").start()
             if now - last > self.gap:
                 log("web: a-Shell was stopped for %d s" % (now - last))
-                back, there = now, self.asked_at > self.left_at
+                back, there, asked_again = now, self.asked_at > self.left_at, now
                 if not self.answers(timeout=0.5):
                     self.make_again()
                 misses, asked = 0, time.time()
@@ -496,6 +505,10 @@ class Web:
                         self.make_again()
                         misses = 0
                 asked = time.time()
+            at, heard = self.app.program, max(self.asked_at, asked_again)
+            if at and heard and not at.lost and self.shown_at > self.app.hidden_at and time.time() - heard >= self.silent:
+                at.lost, asked_again = True, time.time()
+                self.page_again()
             if back and time.time() - back >= self.wait_page:
                 if there and self.asked_at < back:
                     self.page_again()
@@ -541,11 +554,21 @@ class Web:
         did. With the bridge, only when a-Shell shows it (not its terminal)."""
         if self.bridge.on:
             if self.bridge.shown():
-                log("web: the page asked for nothing since a-Shell came back: loading it again")
+                log("web: the page asks for nothing: loading it again")
                 self.bridge.reload()
             return
-        log("web: the page asked for nothing since a-Shell came back: opening it again")
+        log("web: the page asks for nothing: opening it again")
         ashell.show_page(self.url())
+
+    def end_page(self):
+        """Ends the page's web process and loads the page again: a module's program that does not stop runs in it."""
+        ended = time.time()
+        if self.stopped.is_set() or not self.bridge.end_page():
+            return
+        while time.time() - ended < self.shown + 2:
+            if self.stopped.wait(0.25) or self.asked_at > ended:
+                return
+        self.page_again()
 
     left_looks, left_look = 4, 0.5      # quit_if_left: looks at the page, seconds apart
 
@@ -644,34 +667,20 @@ def _reuse(app, r):
 
 def _options(r):
     return install.Options(r.get("remove_extensions") is True, r.get("increased_memory") is True, _s(r, "icon"),
-                           main_profile=r.get("main_profile") is True, keep_id=r.get("keep_id") is True, rename=_s(r, "rename"))
+                           main_profile=r.get("main_profile") is True, keep_id=r.get("keep_id") is True, rename=_s(r, "rename"),
+                           watch_app=r.get("watch_app") is True)
 
 
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
 # "task: start" line says it.
 QUIET = frozenset((
     "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
-    "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates", "switch_files",
+    "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
-    "pair", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
-    "sign_again", "refresh", "refresh_all", "delete", "jit", "add_home", "update_app", "update_all", "update", "place_pairing",
+    "pair", "import_pairing", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
+    "sign_again", "refresh", "refresh_all", "refresh_module", "delete", "jit", "add_home", "update_app", "update_all", "update", "place_pairing",
     "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate"))
 BUSY = "BariStore is busy with another task: try again once it ends."
-
-
-def switch_in(app, r):
-    from .app import TaskError
-    log("page: switch_in")
-    try:
-        done = app.switch_in(_s(r, "text"), _s(r, "password"), _s(r, "path"))
-    except TaskError as e:
-        log("switch: %s" % e)
-        return {"ok": False, "message": str(e)}
-    except Exception as e:
-        log("switch: failed: %r" % e)
-        return {"ok": False, "message": "The switch failed: %s" % (str(e) or type(e).__name__)}
-    done["ok"] = True
-    return done
 
 
 def device_action(app, op, r, started):
@@ -756,13 +765,30 @@ def action(app, r, web):
             return ok("connected")
         if name == "pair":
             return started("Pairing", lambda a: a.pair())
+        if name == "import_pairing":
+            try:
+                data = base64.b64decode(_s(r, "data"), validate=True)
+            except ValueError:
+                return {"ok": False, "message": "The file was not received whole."}
+            # No retry: the file is not kept with the task's request.
+            return started("Pairing", lambda a: a.import_pairing(data), retry=False, renew=False)
+        if name == "sidestore":
+            app.ask_sidestore(_s(r, "what"))
+            return ok()
         if name == "reauthenticate":
             return started("Signing in", lambda a: a.reauthenticate(), retry={"action": name}, renew=False)
         if name == "login":
             email, password = _s(r, "email"), _s(r, "password")
             if not email or not password:
                 return {"ok": False, "message": "Enter your Apple ID email and password"}
+            if r.get("add") is True:
+                return started("Signing in", lambda a: a.add_account(email, password), retry=False, renew=False)
             return started("Signing in", lambda a: a.login(email, password), retry=False, renew=False)
+        if name == "account_use":
+            if app.busy():
+                return {"ok": False, "message": BUSY}
+            app.use_account(_s(r, "id"))
+            return ok()
         if name == "enterprise":
             try:
                 return ok(app.use_enterprise(_s(r, "p12"), _s(r, "password"), _s(r, "profile")))
@@ -783,7 +809,9 @@ def action(app, r, web):
             app.stop_enterprise(_s(r, "serial"))
             return ok("stopped")
         if name == "sign_out":
-            app.sign_out()
+            if app.busy():
+                return {"ok": False, "message": BUSY}
+            app.sign_out(_s(r, "id") if "id" in r else None)
             return ok("signed out")
         if name == "answer":
             value = r.get("value")
@@ -803,7 +831,7 @@ def action(app, r, web):
             return ok()
         if name == "link":
             # `baristore open …` found this store running (links.py, main.open_link).
-            return ok(web.take_link(links.again(r.get("link")), _s(r, "window")))
+            return ok(web.take_link(dict(links.again(r.get("link")), unasked=r.get("unasked") is True), _s(r, "window")))
         if name == "link_add":
             return app.link_add(_int(r, "id"), _s(r, "app"))
         if name == "link_done":
@@ -880,6 +908,9 @@ def action(app, r, web):
         if name == "refresh":
             bid = _s(r, "bundle_id")
             return started("Refreshing %s" % _s(r, "name"), lambda a: a.refresh_app(bid))
+        if name == "refresh_module":
+            from . import devices
+            return started("Refreshing all apps", lambda a: devices.refresh_all(a, _s(r, "id")))
         if name == "refresh_all":
             return started("Refreshing all apps", lambda a: a.refresh_all())
         if name == "delete":
@@ -938,6 +969,15 @@ def action(app, r, web):
         if name == "app_ids":
             app.load_app_ids()
             return ok()
+        if name == "whats_new_seen":
+            from . import update
+            update.saw()
+            with app.lock:
+                app.i["whats_new"] = None
+            return ok()
+        if name == "changes":
+            from . import update
+            return {"ok": True, "list": update.next_changes() if r.get("next") is True else update.changes()}
         if name == "check_self_update":
             app.check_self_update()
             return ok()
@@ -969,8 +1009,6 @@ def action(app, r, web):
         if name == "place_pairing":
             bid = _s(r, "bundle_id")
             return started("Pairing file", lambda a: a.place_pairing(bid))
-        if name == "switch_files":
-            return {"ok": True, "files": switch.found()}
         if name == "export_pairing":
             return {"ok": True, "file": app.export_pairing()}
         if name == "save_export":

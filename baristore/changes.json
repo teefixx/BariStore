@@ -1,0 +1,186 @@
+{
+ "1.7.1": {
+  "en": [
+   "Fixes signing in and refreshing with an Apple ID: in 1.7.0 both could fail after Apple accepted them.",
+   "Installs an app's Apple Watch app on the watch, with a free Apple ID too: Install on Apple Watch, in the app's options (Series 9, Ultra 2, SE 3 or newer)."
+  ],
+  "es": [
+   "Corrige el inicio de sesión y la renovación con un ID de Apple: en la 1.7.0 ambos podían fallar después de que Apple los aceptara.",
+   "Instala en el reloj la app para Apple Watch de una app, también con un ID de Apple gratuito: Instalar en el Apple Watch, en las opciones de la app (Series 9, Ultra 2, SE 3 o posterior)."
+  ],
+  "pt": [
+   "Corrige o início de sessão e a renovação com um ID Apple: na 1.7.0 ambos podiam falhar depois de a Apple os aceitar.",
+   "Instala no relógio a app para Apple Watch de uma app, também com um ID Apple gratuito: Instalar no Apple Watch, nas opções da app (Series 9, Ultra 2, SE 3 ou mais recente)."
+  ],
+  "fr": [
+   "Corrige la connexion et le renouvellement avec un compte Apple : dans la 1.7.0, les deux pouvaient échouer après l’accord d’Apple.",
+   "Installe sur la montre l’app Apple Watch d’une app, même avec un compte Apple gratuit : Installer sur l’Apple Watch, dans les options de l’app (Series 9, Ultra 2, SE 3 ou plus récente)."
+  ],
+  "it": [
+   "Corregge l'accesso e il rinnovo con un Apple ID: nella 1.7.0 entrambi potevano fallire dopo l'approvazione di Apple.",
+   "Installa sull'orologio l'app per Apple Watch di un'app, anche con un Apple ID gratuito: Installa su Apple Watch, nelle opzioni dell'app (Series 9, Ultra 2, SE 3 o successivo)."
+  ],
+  "nl": [
+   "Herstelt inloggen en vernieuwen met een Apple ID: in 1.7.0 konden beide mislukken nadat Apple ze had goedgekeurd.",
+   "Installeert de Apple Watch-app van een app op het horloge, ook met een gratis Apple ID: Installeren op Apple Watch, in de opties van de app (Series 9, Ultra 2, SE 3 of nieuwer)."
+  ],
+  "tr": [
+   "Apple Kimliği ile giriş ve yenileme düzeltildi: 1.7.0'da ikisi de Apple onayladıktan sonra başarısız olabiliyordu.",
+   "Bir uygulamanın Apple Watch uygulamasını saate yükler, ücretsiz Apple Kimliği ile de: uygulamanın seçeneklerinde Apple Watch'a yükle (Series 9, Ultra 2, SE 3 veya daha yenisi)."
+  ],
+  "ru": [
+   "Исправлены вход и продление с Apple ID: в 1.7.0 они могли завершиться ошибкой уже после одобрения Apple.",
+   "Устанавливает на часы приложение Apple Watch, в том числе с бесплатным Apple ID: «Установить на Apple Watch» в параметрах приложения (Series 9, Ultra 2, SE 3 или новее)."
+  ],
+  "ar": [
+   "إصلاح تسجيل الدخول والتجديد بمعرف Apple: في الإصدار 1.7.0 كان كلاهما قد يفشل بعد قبول Apple.",
+   "يثبّت تطبيق Apple Watch الخاص بالتطبيق على الساعة، حتى بمعرف Apple مجاني: التثبيت على Apple Watch، في خيارات التطبيق (Series 9 أو Ultra 2 أو SE 3 أو أحدث)."
+  ],
+  "zh": [
+   "修复了使用 Apple ID 登录和刷新的问题：在 1.7.0 中，两者都可能在 Apple 通过后失败。",
+   "可将 App 的 Apple Watch App 安装到手表，免费 Apple ID 也可以：在该 App 的选项中打开“安装到 Apple Watch”（Series 9、Ultra 2、SE 3 或更新机型）。"
+  ],
+  "zh-Hant": [
+   "修正了使用 Apple ID 登入和重新整理的問題：在 1.7.0 中，兩者都可能在 Apple 通過後失敗。",
+   "可將 App 的 Apple Watch App 安裝到手錶，免費 Apple ID 也可以：在該 App 的選項中開啟「安裝到 Apple Watch」（Series 9、Ultra 2、SE 3 或更新機型）。"
+  ],
+  "ja": [
+   "Apple ID でのサインインと更新を修正しました。1.7.0 では、Apple が承認した後に失敗することがありました。",
+   "AppのApple Watch AppをWatchにインストールできます。無料のApple IDでも使えます。Appのオプションの「Apple Watchにインストール」（Series 9、Ultra 2、SE 3以降）。"
+  ]
+ },
+ "1.7.0": {
+  "en": [
+   "Signing in works again where Apple refused it (-20970).",
+   "Works on iOS 17.4 and later: below iOS 27, with a pairing file made once on a computer.",
+   "Imports the certificate and the pairing file from SideStore.",
+   "More than one Apple ID: add another in Options › Apple ID. Each app is refreshed with the one that signed it.",
+   "A Shortcut can refresh a module's apps on other devices, such as an Apple TV, also while this device is locked.",
+   "Refreshing removes an app's old provisioning profiles.",
+   "For your own Shortcuts and widgets: baristore expiry says when each app expires.",
+   "What's new is shown once after each update.",
+   "BariStore speaks Italian."
+  ],
+  "es": [
+   "Vuelve a funcionar el inicio de sesión que Apple rechazaba (-20970).",
+   "Funciona con iOS 17.4 y posteriores: antes de iOS 27, con un archivo de emparejamiento creado una vez en un ordenador.",
+   "Importa el certificado y el archivo de emparejamiento de SideStore.",
+   "Más de un ID de Apple: añade otro en Opciones › ID de Apple. Cada app se renueva con el que la firmó.",
+   "Un atajo puede renovar las apps de un módulo en otros dispositivos, como un Apple TV, también con este dispositivo bloqueado.",
+   "Al renovar una app se eliminan sus perfiles de aprovisionamiento antiguos.",
+   "Para tus propios atajos y widgets: baristore expiry dice cuándo caduca cada app.",
+   "Las novedades se muestran una vez después de cada actualización.",
+   "BariStore habla italiano."
+  ],
+  "pt": [
+   "O início de sessão que a Apple recusava voltou a funcionar (-20970).",
+   "Funciona no iOS 17.4 e posterior: antes do iOS 27, com um arquivo de pareamento criado uma vez em um computador.",
+   "Importa o certificado e o arquivo de pareamento do SideStore.",
+   "Mais de um ID Apple: adicione outro em Opções › ID Apple. Cada app é renovado com o que o assinou.",
+   "Um atalho pode renovar os apps de um módulo em outros dispositivos, como uma Apple TV, mesmo com este dispositivo bloqueado.",
+   "Renovar um app remove seus perfis de provisionamento antigos.",
+   "Para seus próprios atalhos e widgets: baristore expiry diz quando cada app expira.",
+   "As novidades aparecem uma vez depois de cada atualização.",
+   "O BariStore fala italiano."
+  ],
+  "fr": [
+   "La connexion refusée par Apple (-20970) fonctionne à nouveau.",
+   "Fonctionne avec iOS 17.4 et ultérieur : avant iOS 27, avec un fichier de jumelage créé une fois sur un ordinateur.",
+   "Importe le certificat et le fichier de jumelage depuis SideStore.",
+   "Plusieurs comptes Apple : ajoutez-en un autre dans Options › Compte Apple. Chaque app est renouvelée avec celui qui l’a signée.",
+   "Un raccourci peut renouveler les apps d’un module sur d’autres appareils, comme une Apple TV, même quand cet appareil est verrouillé.",
+   "Renouveler une app supprime ses anciens profils d’approvisionnement.",
+   "Pour vos propres raccourcis et widgets : baristore expiry indique quand chaque app expire.",
+   "Les nouveautés s’affichent une fois après chaque mise à jour.",
+   "BariStore parle italien."
+  ],
+  "it": [
+   "L'accesso che Apple rifiutava (-20970) funziona di nuovo.",
+   "Funziona con iOS 17.4 e versioni successive: prima di iOS 27, con un file di abbinamento creato una volta su un computer.",
+   "Importa il certificato e il file di abbinamento da SideStore.",
+   "Più di un Apple ID: aggiungine un altro in Opzioni › Apple ID. Ogni app viene rinnovata con quello che l'ha firmata.",
+   "Un comando rapido può rinnovare le app di un modulo su altri dispositivi, come una Apple TV, anche quando questo dispositivo è bloccato.",
+   "Il rinnovo di un'app rimuove i suoi vecchi profili di provisioning.",
+   "Per i tuoi comandi rapidi e widget: baristore expiry dice quando scade ogni app.",
+   "Le novità vengono mostrate una volta dopo ogni aggiornamento.",
+   "BariStore parla italiano."
+  ],
+  "nl": [
+   "Inloggen werkt weer waar Apple het weigerde (-20970).",
+   "Werkt op iOS 17.4 en hoger: vóór iOS 27 met een koppelbestand dat één keer op een computer wordt gemaakt.",
+   "Importeert het certificaat en het koppelbestand uit SideStore.",
+   "Meer dan één Apple ID: voeg er nog een toe in Opties › Apple ID. Elke app wordt vernieuwd met de Apple ID waarmee die is ondertekend.",
+   "Een opdracht kan de apps van een module op andere apparaten vernieuwen, zoals een Apple TV, ook als dit apparaat vergrendeld is.",
+   "Bij het vernieuwen van een app worden de oude voorzieningenprofielen verwijderd.",
+   "Voor je eigen opdrachten en widgets: baristore expiry zegt wanneer elke app verloopt.",
+   "Wat nieuw is, wordt na elke update één keer getoond.",
+   "BariStore spreekt Italiaans."
+  ],
+  "tr": [
+   "Apple'ın reddettiği giriş (-20970) yeniden çalışıyor.",
+   "iOS 17.4 ve sonrasında çalışır: iOS 27'den eski sürümlerde, bilgisayarda bir kez yapılan eşleme dosyasıyla.",
+   "Sertifikayı ve eşleme dosyasını SideStore'dan içe aktarır.",
+   "Birden fazla Apple Kimliği: Seçenekler › Apple Kimliği'nden bir tane daha ekle. Her uygulama, onu imzalayanla yenilenir.",
+   "Bir kestirme, bir modülün Apple TV gibi başka aygıtlardaki uygulamalarını yenileyebilir, bu aygıt kilitliyken de.",
+   "Bir uygulama yenilenince eski profilleri silinir.",
+   "Kendi kestirmelerin ve araç takımların için: baristore expiry her uygulamanın ne zaman sona ereceğini söyler.",
+   "Yenilikler her güncellemeden sonra bir kez gösterilir.",
+   "BariStore İtalyanca konuşuyor."
+  ],
+  "ru": [
+   "Снова работает вход, который Apple отклоняла (-20970).",
+   "Работает на iOS 17.4 и новее: до iOS 27 — с файлом сопряжения, один раз созданным на компьютере.",
+   "Импортирует сертификат и файл сопряжения из SideStore.",
+   "Несколько Apple ID: добавьте ещё один в «Параметры › Apple ID». Каждое приложение продлевается с тем, которым оно подписано.",
+   "Быстрая команда может продлевать приложения модуля на других устройствах, например на Apple TV, даже когда это устройство заблокировано.",
+   "При продлении приложения удаляются его старые профили.",
+   "Для Ваших команд и виджетов: baristore expiry сообщает, когда истекает каждое приложение.",
+   "Что нового, показывается один раз после каждого обновления.",
+   "BariStore говорит по-итальянски."
+  ],
+  "ar": [
+   "عاد تسجيل الدخول الذي كانت Apple ترفضه (‎-20970) إلى العمل.",
+   "يعمل على iOS 17.4 والأحدث: قبل iOS 27، بملف إقران يُنشأ مرة واحدة على كمبيوتر.",
+   "يستورد الشهادة وملف الإقران من SideStore.",
+   "أكثر من معرف Apple: أضف معرفًا آخر من الخيارات › معرف Apple. يُجدَّد كل تطبيق بالمعرف الذي وقّعه.",
+   "يمكن لاختصار أن يجدد تطبيقات وحدة على أجهزة أخرى، مثل Apple TV، حتى عندما يكون هذا الجهاز مقفلًا.",
+   "يحذف تجديد التطبيق ملفات التعريف القديمة الخاصة به.",
+   "لاختصاراتك وأدواتك: يخبرك الأمر baristore expiry بموعد انتهاء كل تطبيق.",
+   "يُعرض الجديد مرة واحدة بعد كل تحديث.",
+   "يتحدث BariStore الإيطالية."
+  ],
+  "zh": [
+   "修复了被 Apple 拒绝的登录（-20970）。",
+   "支持 iOS 17.4 及更高版本：iOS 27 之前，使用在电脑上制作一次的配对文件。",
+   "可从 SideStore 导入证书和配对文件。",
+   "支持多个 Apple ID：在“选项 › Apple ID”中添加另一个。每个 App 使用为其签名的 Apple ID 刷新。",
+   "快捷指令可以刷新模块在其他设备（如 Apple TV）上的 App，本设备锁定时也可以。",
+   "刷新 App 时会移除其旧的描述文件。",
+   "用于你自己的快捷指令和小组件：baristore expiry 会给出每个 App 的到期时间。",
+   "每次更新后会显示一次新内容。",
+   "BariStore 支持意大利语。"
+  ],
+  "zh-Hant": [
+   "修正了被 Apple 拒絕的登入（-20970）。",
+   "支援 iOS 17.4 及更高版本：iOS 27 之前，使用在電腦上製作一次的配對檔案。",
+   "可從 SideStore 匯入憑證和配對檔案。",
+   "支援多個 Apple ID：在「選項 › Apple ID」中加入另一個。每個 App 使用為其簽署的 Apple ID 重新整理。",
+   "捷徑可以重新整理模組在其他裝置（如 Apple TV）上的 App，本裝置鎖定時也可以。",
+   "重新整理 App 時會移除其舊的描述檔。",
+   "用於你自己的捷徑和小工具：baristore expiry 會給出每個 App 的到期時間。",
+   "每次更新後會顯示一次新內容。",
+   "BariStore 支援義大利語。"
+  ],
+  "ja": [
+   "Apple に拒否されていたサインイン（-20970）が再びできるようになりました。",
+   "iOS 17.4以降で動作します。iOS 27より前では、コンピュータで一度作成したペアリングファイルを使います。",
+   "SideStoreから証明書とペアリングファイルを読み込めます。",
+   "複数の Apple ID：「オプション › Apple ID」で追加できます。各 App は署名した Apple ID で更新されます。",
+   "このデバイスがロック中でも、ショートカットで Apple TV など他のデバイスにあるモジュールの App を更新できます。",
+   "App を更新すると、古いプロファイルが削除されます。",
+   "自作のショートカットやウィジェット用：baristore expiry が各 App の有効期限を伝えます。",
+   "新機能はアップデートごとに一度表示されます。",
+   "BariStore がイタリア語に対応しました。"
+  ]
+ }
+}

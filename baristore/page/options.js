@@ -7,13 +7,34 @@ function confirmEnterpriseStop(serial) {
       if (cur().kind === "certificate") goBack();
     } });
 }
-function confirmSignOut() {
+function confirmSignOut(id) {
   ask({ title: "Sign out?", message: "BariStore forgets this Apple ID session. Installed apps stay.", ok: "Sign out", danger: true,
-    run: () => act("sign_out") });
+    run: () => actShown("sign_out", id == null ? {} : { id }) });
 }
 function confirmReset() {
   ask({ title: "Reset BariStore?", message: "BariStore forgets the Apple ID session, the pairing, sources, settings and its app list, and starts setup again. Apps stay on the device.",
     ok: "Reset", danger: true, run: reset });
+}
+/** Another Apple ID that is signed in here: used from now on, or signed out. */
+function chooseAccount(id) {
+  const a = S.accounts.find((x) => x.id === id);
+  if (!a) return;
+  modulePick(a.email, [
+    { name: t("Use this Apple ID"), icon: sq("person", COLOURS.blue), run: () => actShown("account_use", { id }) },
+    { name: t("Sign out"), icon: sq("trash", COLOURS.red), run: () => confirmSignOut(id) }]);
+}
+/** One more Apple ID, with a certificate and App IDs of its own. */
+function addAccount() {
+  let email, password;
+  ask({ title: t("Add another Apple ID"), ok: t("Sign in"),
+    html: `<input class="field" id="newmail" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="${t("Apple ID email")}">
+      <input class="field" id="newpass" type="password" autocomplete="off" placeholder="${t("Password")}">`,
+    check: () => {
+      email = $("#newmail").value.trim(); password = $("#newpass").value;
+      if (!email || !password) toast("Enter your Apple ID email and password.", true);
+      return !!(email && password);
+    },
+    run: () => actShown("login", { email, password, add: true }) });
 }
 /** The account at the top of Options: its initials, the Apple ID and its team. */
 function accountCard() {
@@ -103,6 +124,10 @@ VIEWS.account = () => {
   const anisette = navRow("push({kind:'anisette'})", sq("server", COLOURS.grey), t("Anisette server"),
     esc(set.anisette ? set.anisette.replace(/^https?:\/\//, "") : t("Automatic")));
   const body = st.signed_in ? `<div class="card"><div class="li"><div class="grow"><div class="ell b" dir="auto">${esc(st.name || st.email)}</div><div class="muted small ell" dir="auto">${esc(st.name ? st.email : st.team_name || st.team)}</div></div></div></div>
+    <div class="card ics" style="margin-top:22px">${(S.accounts || []).filter((a) => !a.used).map((a) => `<button class="li tap" data-id="${esc(a.id)}" onclick="chooseAccount(this.dataset.id)">${sq("person", COLOURS.grey)}
+      <div class="grow"><div class="ell" dir="auto">${esc(a.name || a.email)}</div><div class="muted small ell" dir="auto">${esc(a.name ? a.email : a.team_name || a.team)}</div></div>${chev()}</button>`).join("")}
+      ${navRow("addAccount()", sq("plus", COLOURS.green), t("Add another Apple ID"))}</div>
+    ${foot(t("New installs are signed with the Apple ID at the top. Each app is refreshed with the one that signed it."))}
     <div class="card ics" style="margin-top:22px">${navRow("push({kind:'certs'})", sq("cert", COLOURS.purple), t("Apple certificates"))}${anisette}</div>
     <div class="card" style="margin-top:22px"><button class="li tap" onclick="actShown('reauthenticate')"><span class="grow t center">${t("Sign in again")}</span></button>
       <button class="li tap danger" onclick="confirmSignOut()"><span class="grow t center">${t("Sign out")}</span></button></div>`
@@ -159,7 +184,10 @@ VIEWS.pairing = () => {
       <div>${st.paired ? t("Paired") : t("Not paired")}</div><div class="muted small">${esc(st.device_name || "")}${st.devmode === false ? " · " + t("Developer Mode off") : ""}</div></div></div></div>
     <div class="card ics" style="margin-top:22px">
       ${st.paired ? `<button class="li tap act" onclick="exportPairing()">${sq("share", COLOURS.blue)}<span class="grow t">${t("Export pairing file")}</span></button>` : ""}
-      <button class="li tap act" onclick="startPairing()">${sq("refresh", COLOURS.green)}<span class="grow t">${t("Pair again")}</span></button></div>`);
+      ${pairsByFile() ? "" : `<button class="li tap act" onclick="startPairing()">${sq("refresh", COLOURS.green)}<span class="grow t">${t("Pair again")}</span></button>`}
+      <button class="li tap act" onclick="choosePairingFile()">${sq("plus", COLOURS.indigo)}<span class="grow t">${t("Choose the pairing file")}</span></button>
+      <button class="li tap act" onclick="fromSideStore('pairing')">${sq("bag", COLOURS.purple)}<span class="grow t">${t("Import from SideStore")}</span></button></div>
+    ${pairsByFile() ? `${lab(t("Pair again"))}<div class="card" style="padding:0 10px">${pairingFileSteps()}</div>` : ""}`);
 };
 async function exportPairing() {
   const r = await act("export_pairing");
@@ -172,6 +200,7 @@ VIEWS.install = () => {
   return pageHtml(t("Install options"), `<div class="card ics install-options">
     ${toggleRow("remove_extensions", t("Remove extensions"), t("Removing extensions saves App IDs but disables widgets, sharing extensions and Apple Watch apps."), set.remove_extensions, false, sq("puzzle", COLOURS.purple))}
     ${!S.setup.signed_in ? "" : toggleRow("install_main_profile", t("Use main profile"), t("The app and its extensions share one App ID. On by default for free accounts."), mainProfileOn(), false, sq("idc", COLOURS.blue))}
+    ${!S.setup.signed_in ? "" : toggleRow("watch_app", t("Install on Apple Watch"), t("For apps that have an Apple Watch app.") + " " + watchNote(), set.watch_app && !set.remove_extensions, set.remove_extensions, sq("watch", COLOURS.teal))}
     ${toggleRow("increased_memory", t("Raise memory limit"), t("More memory for emulators and LiveContainer, where the device supports it."), set.increased_memory, false, sq("cpu", COLOURS.orange))}
     ${!S.setup.enterprise.length ? "" : toggleRow("keep_id", t("Keep original ID"), t("The original ID may be needed for notifications. The App Store copy cannot coexist."), set.keep_id !== false, false, sq("bell", COLOURS.red))}</div>
     <div class="install-info muted small">${t("Default for new installs.")}</div>`);
@@ -234,7 +263,9 @@ VIEWS.shortcuts = (p) => {
   const run = (command, open) => step(`<b>Execute Command</b> <span style="white-space:nowrap">(${APP})</span>`, `${cmd(command)}${t("Show More")} › Open the app: <b>${open}</b>`);
   // In the background as long as it takes (iOS 27; BariStore reports its progress): Execute Command there gives up
   // after 10 s (owner, 1.4.1: "The operation took too long").
-  const runLong = (command) => step(`<b>Execute Long Command</b> <span style="white-space:nowrap">(${APP})</span>`, cmd(command));
+  // Before iOS 27 there is no such action: a-Shell opens and does it.
+  const long = !pairsByFile();
+  const runLong = (command) => !long ? run(command, "Yes") : step(`<b>Execute Long Command</b> <span style="white-space:nowrap">(${APP})</span>`, cmd(command));
   // A profile adds the icon with no Shortcut (home.py): its button and note are the card; the Shortcut's steps wait
   // under a disclosure (closed at first, kept in the page's state).
   const profile = (app) => `<button class="btn addhome" data-app="${esc(app)}" onclick="addHome(this.dataset.app)">${ic("plus")}<span>${t("Add to Home Screen")}</span></button>
@@ -259,18 +290,19 @@ VIEWS.shortcuts = (p) => {
   const picker = pick ? `<select class="pick" onchange="cur().app=this.value;render()" aria-label="${t("App")}">${opts(apps)}
     ${inLc.length ? `<optgroup label="${t("In LiveContainer")}">${opts(inLc)}</optgroup>` : ""}</select>${profile(pick.id)}` : "";
   return pageHtml(t("Shortcuts"), `<div class="sclist">
-    ${moduleShortcuts(card, runLong)}
+    ${moduleShortcuts(card, runLong, long)}
         ${card("home", t("BariStore on the Home Screen"), esc(APP),
       `${vpn(t("Optional: then it needs no tap. Set VPN: Connect, Clash Mi."))}${run("baristore", "Yes")}`,
       t("Name it BariStore, then ⓘ › Add to Home Screen."),
       `<div class="scicon"><img src="icon.png" alt="BariStore" width="60" height="60"><span class="muted small">${t("Its icon: touch and hold it, Save to Photos, then choose it in Add to Home Screen.")}</span></div>`,
       profile(""))}
-    ${card("refresh", t("Refresh all"), t("Renews every app for 7 more days, in the background."),
-      `${vpn()}${runLong("baristore refresh")}${step(t("Show Notification"), t("With the result of Execute Long Command: BariStore's answer."))}`,
-      t("A question only you can answer waits for BariStore's page."))}
+    ${card("refresh", t("Refresh all"), long ? t("Renews every app for 7 more days, in the background.") : t("Renews every app for 7 more days."),
+      `${vpn()}${runLong("baristore refresh")}${long ? step(t("Show Notification"), t("With the result of Execute Long Command: BariStore's answer.")) : ""}`,
+      long ? t("A question only you can answer waits for BariStore's page.") : "")}
     ${card("auto", t("Refresh by itself"), t("Runs Refresh all every day. Make Refresh all first."),
       `${step(t("Automation › New Automation"), t("Time of Day, Daily (or When Charger Is Connected), Run Immediately."))}
-      ${step(t("Run Shortcut: Refresh all"))}`, t("Needs Wi-Fi with the loopback VPN; off Wi-Fi, the notification says so."))}
+      ${step(t("Run Shortcut: Refresh all"))}`, long ? t("Needs Wi-Fi with the loopback VPN; off Wi-Fi, the notification says so.")
+        : t("Needs the device unlocked, on Wi-Fi with the loopback VPN."))}
     ${card("jit", t("Open an app with JIT"), t("Starts the app with JIT at once."), jit, pick ? t("Name it after the app, then ⓘ › Add to Home Screen.") : "", "", picker)}
     </div><div class="btns"><button class="btn sec" onclick="openShortcuts()">${t("Open Shortcuts")}</button></div>`);
 };
@@ -320,7 +352,8 @@ VIEWS.certs = (p) => {
     <div class="card ics" style="margin-top:22px">
       <button class="li tap act" onclick="act('export_certificate',{bscert:true})">${sq("share", COLOURS.blue)}<span class="grow t">${t("Export to BariStore on another device")}</span></button>
       <button class="li tap act" onclick="act('export_certificate')">${sq("share", COLOURS.indigo)}<span class="grow t">${t("Export BariStore's certificate")}</span></button>
-      <button class="li tap act" onclick="pickP12()">${sq("plus", COLOURS.green)}<span class="grow t">${t("Import a certificate")}</span></button></div>`);
+      <button class="li tap act" onclick="pickP12()">${sq("plus", COLOURS.green)}<span class="grow t">${t("Import a certificate")}</span></button>
+      <button class="li tap act" onclick="fromSideStore('certificate')">${sq("bag", COLOURS.purple)}<span class="grow t">${t("Import from SideStore")}</span></button></div>`);
 };
 /** Import: a .bscert or .p12 exported by BariStore on another device, and its password. Any file can be picked (iOS
  *  may not offer one whose kind it does not know): the store checks it. */
@@ -328,7 +361,7 @@ function pickP12() {
   pickFile("", (name, base64) => {
     let password = "";
     ask({ title: t("Import a certificate"), ok: t("Import"),
-      html: `<p class="ell b">${esc(name)}</p><p class="muted">${t("The password BariStore showed when it exported the file.")}</p>
+      html: `<p class="ell b">${esc(name)}</p><p class="muted">${t("The password it was exported with.")}</p>
         <input class="field" id="p12pass" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="${t("Password")}">`,
       check: () => { password = ($("#p12pass")?.value || "").trim(); if (!password) toast("Enter the file's password.", true); return !!password; },
       run: () => actShown("import_certificate", { base64, password }) });
@@ -537,10 +570,27 @@ VIEWS.donate = () => pageHtml(t("Support BariStore"), `<div class="card"><div cl
       ${navRow(`openOut('${DONATE.sponsors}')`, sq("heart", COLOURS.pink), "GitHub Sponsors")}</div>
     ${supporterRows()}
     ${foot(t("Thank you! Telling a friend about BariStore helps too."))}`);
+/** What came with each version (changes.json), in the page's language: Options › About › What's New, the newer build's
+ *  from its row in My Apps › Updates (`next`), and once by itself after an update (issues 81, 111). */
+const changesHtml = (list) => list.map((c) => `<ul class="news">${(c.notes[LANG_CODE] || c.notes.en).map((x) => `<li dir="auto">${esc(x)}</li>`).join("")}</ul>`);
+OPEN.changes = (p) => act("changes", { next: !!p.next }).then((r) => { p.list = r.ok ? r.list : []; p.error = r.ok ? "" : r.message; render(); });
+VIEWS.changes = (p) => pageHtml(t("What's New"), !p.list ? `<div class="card"><div class="empty">${t("Loading…")}</div></div>`
+  : !p.list.length ? `<div class="card"><div class="empty">${p.error ? esc(tr(p.error)) : t("Nothing here yet.")}</div></div>`
+  : changesHtml(p.list).map((x, i) => `${lab(ver(p.list[i].version))}<div class="card">${x}</div>`).join(""));
+/** After an update, once nothing else is over the page. */
+let newsShown = false;
+function showWhatsNew() {
+  const news = S?.whats_new;
+  if (!news || newsShown || needsSetup() || closed || S.link || S.task || S.question || adding || viewer || menu || exitOpen || alertBox) return;
+  newsShown = true;
+  act("whats_new_seen");
+  inform({ title: t("What's New in {0}", S.version), html: `<div class="mbox">${changesHtml(news).join("")}</div>` });
+}
 VIEWS.about = () => pageHtml(t("About"), `<div class="card"><div class="li"><img src="logo.png" alt="" width="44" height="44" style="border-radius:11px">
       <div class="grow"><div class="b">BariStore</div><div class="muted small">${ver(S.version)} · ${esc(APP)}</div></div></div></div>
     <div class="card ics" style="margin-top:22px">
-      <button class="li tap act" onclick="actShown('update')">${sq("update", COLOURS.blue)}<span class="grow t">${t("Update BariStore")}</span></button></div>
+      <button class="li tap act" onclick="actShown('update')">${sq("update", COLOURS.blue)}<span class="grow t">${t("Update BariStore")}</span></button>
+      ${navRow("push({kind:'changes'})", sq("sparkle", COLOURS.yellow), t("What's New"))}</div>
     <div class="card" style="margin-top:22px">
       <button class="li tap danger" onclick="confirmReset()"><span class="grow t">${t("Reset BariStore")}</span></button>
       <button class="li tap danger" onclick="quit()"><span class="grow t">${t("Quit BariStore")}</span></button></div>

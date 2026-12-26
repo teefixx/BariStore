@@ -48,6 +48,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 /* Names and texts the sources write take their own direction (dir="auto"), aligned as the page around them. */
 [dir="rtl"] [dir="auto"] { text-align: right; }
+[dir="rtl"] .hud [dir="auto"] { text-align: center; }
 /* ---------------------------------------------------------------- pages, each a layer (nav.js) */
 /* The store (#app) over the exit screen (#exit), and that over what a quit leaves (#closing). Each page is a layer
    that scrolls in its own box; what moves is a layer, by its transform. */

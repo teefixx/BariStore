@@ -17,10 +17,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANG = os.path.join(ROOT, "baristore", "lang")
 # Intl.PluralRules' categories (CLDR) of each language.
 FORMS = {"es": {"one", "many", "other"}, "pt": {"one", "many", "other"}, "fr": {"one", "many", "other"},
-         "tr": {"one", "other"}, "ru": {"one", "few", "many", "other"},
+         "it": {"one", "many", "other"}, "nl": {"one", "other"}, "tr": {"one", "other"}, "ru": {"one", "few", "many", "other"},
          "ar": {"zero", "one", "two", "few", "many", "other"}, "zh": {"other"}, "zh-Hant": {"other"}, "ja": {"other"}}
 # Whose nouns change with the count: a count is a set of forms there, never one text.
-INFLECTED = {"es", "pt", "fr", "ru", "ar"}
+INFLECTED = {"es", "pt", "fr", "it", "nl", "ru", "ar"}
 
 
 def page():
@@ -136,7 +136,7 @@ class Catalogs(unittest.TestCase):
                     "Revoke {0} ({1})", "Revoke {0}, until {1} ({2})",
                     "First trust your Apple ID in Settings › General › VPN & Device Management.",
                     "Apple is calling your trusted number: enter the code it reads out.",
-                    "Enter the code Apple texted to your trusted number.", "paired with this device",
+                    "Enter the code Apple texted to your trusted number.",
                     "Nightly builds are pre-release and may be unstable.",
                     "The developers mark this build as outdated and recommend the nightly.",
                     "Sideload apps and refresh them on your device",
@@ -202,6 +202,13 @@ class Catalogs(unittest.TestCase):
                     want = [h for h in holes(key) if h != "{0}"] if left_out and "{0}" not in text else holes(key)
                     self.assertEqual(holes(text), want, "%s %s" % (where, form))
                     self.assertEqual(bold(text), bold(key), where)
+
+    def test_whats_new(self):
+        """Every version's news in every language, sentence for sentence."""
+        with open(os.path.join(ROOT, "baristore", "changes.json"), encoding="utf-8") as f:
+            for version, notes in json.load(f).items():
+                self.assertEqual(set(notes), set(self.catalogs) | {"en"}, version)
+                self.assertEqual({len(v) for v in notes.values()}, {len(notes["en"])}, version)
 
     def test_counts(self):
         counted = {k for catalog in self.catalogs.values() for k, v in catalog.items() if isinstance(v, dict)}

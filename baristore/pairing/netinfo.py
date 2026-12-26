@@ -9,8 +9,8 @@ import subprocess
 
 
 def _hwassist_split(text):
-    """Some ifconfig builds leave out the line break after `hwassist=…<…>`
-    (rootshell's does): split such lines again."""
+    """Some ifconfig builds leave out the line break after `hwassist=…<…>`:
+    split such lines again."""
     lines = []
     for line in text.splitlines():
         while True:

@@ -5,13 +5,10 @@
 BariStore is an app store for iPhone and iPad that pairs with the device, signs apps with a free Apple ID (or a
 certificate) and installs them, with no computer. It runs in **a-Shell** or **a-Shell mini** (holzschu/a-shell,
 App Store) since 1.3.0 (owner, 2026-12-01: "Her şey a-shell üzerine olacak"). How it works:
-`docs/how-it-works.md`; pairing: `docs/pairing.md`; Shortcuts: `docs/shortcut.md`; the old platforms:
-`docs/switching.md`.
+`docs/how-it-works.md`; pairing: `docs/pairing.md`; Shortcuts: `docs/shortcut.md`.
 
-The old platforms get no releases (owner, 1.4.3): **rootshell** is tag `v1.2.4` (Rust, wasm32-wasip1; its notes
-are its AGENTS.md there), **Open Minis** tag `v1.1.3`. Their builds keep working, say at every start that
-BariStore works better in a-Shell, and their **Options › Switch to a-Shell** makes one file of everything, which
-setup's **Switching from another version?** takes here (`switch.py`).
+BariStore's first platforms, before 1.3.0, are gone from it whole: code, texts, documents (owner, 2026-12-26). Only
+their tags stay on GitHub.
 
 ## Rules
 
@@ -24,10 +21,8 @@ setup's **Switching from another version?** takes here (`switch.py`).
   and imports `helpers`; `python3 -m unittest discover -s tests` does not show a file that misses it); Debian:
   `python3-cryptography python3-pil`, and `libjavascriptcoregtk-4.1-0` for the imported JIT scripts,
   whose tests skip without it. They open sockets on 127.0.0.1. No test may depend on timing it does not wait
-  for. Optional peers: `ORACLE=<binary>` checks SRP, SipHash and OPACK against the Rust build's code
-  (`mkdir -p tests/peers/oracle/main-src && for f in srp.rs siphash.rs pairing/opack.rs; do git show v1.2.4:src/$f > tests/peers/oracle/main-src/$(basename $f); done && (cd tests/peers/oracle && cargo build --release)`),
-  `SMOLPEER=<binary>` (`tests/peers/smolpeer`) runs the TCP stack against smoltcp, `BARISTORE_RUST=<binary>`
-  compares signatures with rootshell's, `SWITCH_FILE=… SWITCH_PASSWORD=…` opens a real switch file.
+  for. Optional: `SMOLPEER=<binary>` (`tests/peers/smolpeer`) runs the TCP
+  stack against smoltcp.
 - Check the page in Chromium after changing it (every page touched, light and dark, 390 px and an iPad's
   1180 px, Arabic), and its motion in WebKit too, which Chromium does not show: `apt-get install
   webkit2gtk-driver xvfb`, then WebKitWebDriver drives `/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser`
@@ -65,13 +60,13 @@ and its tasks), `web.py` (the page's server, its watch, shares), `page/` (the pa
 (a-Shell's web view and windows, from inside its process), `links.py` (the `ashell://` links), `home.py` (Home Screen
 profiles), `ashell.py` (a-Shell's commands), `held.py` (iOS stopping a-Shell), `awake.py` (silent audio while JIT is
 served), `update.py`, `store.py` (sources, catalog, downloads), `install.py` (signing plans, the installed apps),
-`enterprise.py` (certificates), `modules.py`, `package.py`, `programs.py`, `devices.py`, `buttons.py` (§ Modules), `icons.py`,
+`enterprise.py` (certificates), `accounts.py` (the Apple IDs), `modules.py`, `package.py`, `programs.py`, `devices.py`, `buttons.py` (§ Modules), `icons.py`,
 `png.py` (PNGs without Pillow), `lcapps.py` (LiveContainer's apps), `doctor.py` (the report), `texts.py` (answers in
-the page's language), `switch.py`, `state.py`, `log.py`, `http.py`, `der.py`, `crypto.py`, `srp.py`; `apple/`
+the page's language), `state.py`, `log.py`, `http.py`, `der.py`, `crypto.py`, `srp.py`; `apple/`
 (anisette, GrandSlam, developer portal); `sign/` (code signature, bundles, zip, PKCS#12); `device/` (RemotePairing,
-TLS-PSK, TCP, RemoteXPC, session, services, JIT, imported JIT scripts); `pairing/` (the pairable host, its ways, the
-Pair flow, `netinfo.py`); `lang/` (the page's languages); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/`
-(Linux), `tests/peers/` (the Rust peers). `docs/`: the website (`index.html`, `links.html` the link maker, `lang/`,
+TLS-PSK, TCP, RemoteXPC, session, services, JIT, the disk image before iOS 26.4 (`mounter.py`), the Apple Watch (`watch.py`), imported JIT
+scripts); `pairing/` (the pairable host, its ways, the Pair flow, `netinfo.py`); `lang/` (the page's languages); `changes.json` (What's New); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/`
+(Linux), `tests/peers/` (smoltcp). `docs/`: the website (`index.html`, `links.html` the link maker, `lang/`,
 `strait.svg`, `screens/`, `readme/`, `logo.png`, `icon.png`), `install.sh`, `loopback.yaml` (Clash Mi's profile), the
 guides, and on test only `dev/`. `.github/workflows/`: `release.yml`, `altsource.yml` (BariStore's source every hour),
 `test.yml` (test only).
@@ -94,16 +89,13 @@ guides, and on test only `dev/`. `.github/workflows/`: `release.yml`, `altsource
   running with silent audio named "BariStore JIT", only while an app is served (`awake.py`), and, since 1.6.4, a
   pairing iOS suspended until it ends (issue 95). Every other task needs a-Shell in front; a stop is noticed and said
   (`held.py`).
-- **The switch file** (`switch.py`): JSON `{"baristore_switch": 1, "kdf": "pbkdf2-sha256", "iterations": 600000,
-  "salt", "nonce", "data"}`, `data` AES-256-GCM (AAD `BariStore switch 1`) under PBKDF2-HMAC-SHA256 of the user's
-  password (NFC). Nothing is written until every file in it was read and checked; IPAs stay behind.
 - **Messages short and plain** (owner: "kısa ve öz olmalı. Lazımda logdan bakar zaten"): what happened and what to
   do; the log has the rest. A command's answer (`refresh`, `openjit`) is one plain line: a Shortcut shows it.
   The page and messages say "device", never "iPhone". What goes to the device is "Sending", never "Uploading".
-- **Languages** (owner, 2026-12-04): English, Spanish, Portuguese, French, Turkish, Russian, Arabic, Chinese
-  (Simplified, and Traditional `zh-Hant`, Taiwan's iOS words), Japanese, on the page and the website. The page's
-  in `baristore/lang/<code>.json`, keyed by the English text: `t()`, `plural()` (each language's forms; a count
-  in Spanish, Portuguese, French, Russian and Arabic is always a set of forms) and `tr()` for what BariStore
+- **Languages** (owner, 2026-12-04): English, Spanish, Portuguese, French, Italian (1.7.0), Dutch (1.6.8,
+  Rudi Timmermans), Turkish, Russian, Arabic, Chinese (Simplified, and Traditional `zh-Hant`, Taiwan's iOS words),
+  Japanese, on the page and the website. The page's in `baristore/lang/<code>.json`, keyed by the English text: `t()`, `plural()` (each language's forms; a count
+  in Spanish, Portuguese, French, Italian, Dutch, Russian and Arabic is always a set of forms) and `tr()` for what BariStore
   says (the whole text, else a key with {0}…, else sentence by sentence); `texts.py` the same for commands.
   **Every message the page or a command shows is in the chosen language, whole** (E14): an error is made of
   whole sentences that are keys (`store.why`: "It answered HTTP 404."), never a lower-case English cause after
@@ -181,7 +173,7 @@ guides, and on test only `dev/`. `.github/workflows/`: `release.yml`, `altsource
 - **The one protection** (E17: every earlier white-page fix was taken out): a-Shell reloads the page each time it
   comes in front (`reloadFromOrigin`) and has no handler for a web process iOS ended. The page paints its
   background first (`index.html`), then draws at once what it kept for the session (`sessionStorage`: the tab,
-  its pages and their scroll, the exit screen, BariStore's last state and catalog; `KEPT` names what a page
+  its pages and their scroll, the exit screen, BariStore's last state, catalog and modules; `KEPT` names what a page
   keeps, E12) before it asks anything; what is kept belongs to its run (`boot`): a new
   run at the same address opens at Featured. `Web.watch`
   makes the listener again at once after a stop (M9) and loads a page again that asks nothing within 1.5 s (M16).
@@ -330,13 +322,23 @@ Wi-Fi addresses and the subnet's broadcast, every second while Settings' Develop
 end and for leftovers at the next start. Pairing needs Wi-Fi and the loopback VPN. The first connection after
 pairing is tried three times (a device restored from another one needs it).
 
-## Modules (1.6.6, issue 102; untested on device)
+## Modules (1.6.6, issue 102; 1.6.8's memory and end untested on device)
 
 `docs/modules/`: the authors' guide, keep it true. One way each:
 
 - **What a module changes of an app** goes through `package.py`: the manifest's (`changes`) and its program's. A
   program with `runtime.access` works inside the task (`programs.py`), in a worker of the page with one door
   (`/api/program`); it has no network, path or key. Two modules at one file, key or option: refused (`Conflict`).
+- **No count is limited** (owner, 1.6.8: "24 uygulama limitini kaldır"): only sizes are, for what is held in memory
+  (`modules.LIMIT`, `PACK`, `PROGRAM`). A module may be a whole store: long lists are `batched`, an app it offers goes
+  to the page once.
+- **Memory is BariStore's to manage** (owner, 1.6.8), never the author's: the maximum a program declares is rewritten
+  to what the device has (`programs.room`: RAM/8, 256 to 768 MiB, 1 GiB on an iPad; iOS ends a page's process from
+  about 1.5 GB on), so `memory.grow` fails and iOS does not. However a run ends, its sandbox ends at once: the worker
+  is told so at its next request (410) and closes. WebKit's `Worker.terminate` does not stop a loop inside a program
+  (WebKit bug 328618, measured on WebKitGTK 2.52): one that asks nothing within `LET_GO` is ended with the page's
+  process (`Bridge.end_page`, WebKit's own `_killWebContentProcessAndResetState`; untested on device), and the page is
+  loaded again. A page iOS ended as a program worked ends the task (`Run.lost`), not started over and over.
 - **After a reload** the program starts anew; what was asked or done before is answered from the
   journal (`programs.ONCE`).
 - **`handles`** leaves out BariStore's own step (rename, icon, extensions). Identifiers, signing and `install.fits`
@@ -352,7 +354,58 @@ pairing is tried three times (a device restored from another one needs it).
   says "its identity"). An Apple TV takes a new pairing only after it refused
   pair-verify on the same connection (1.6.7; 1.6.6 left that out and none paired). No polling. Their names and UDIDs
   stay out of the log.
+- **A module's server is looked up twice at most** (1.6.9, untested on device): Clash Mi's DNS answers with its own
+  addresses (fake-ip, 172.19.x.x, on by default over the profile's `dns`), which `http.public_address` took for the
+  Wi-Fi's and refused. The real one is then asked over HTTPS (`http.DNS_SERVERS`), must be public too, and is kept for
+  five minutes.
+- **A repository's module that is here** says Installed and opens its settings; one added from there has to be
+  the file whose SHA-256 the repository lists (1.6.9).
 - A row's words wrap before they are cut (owner, 2026-12-23): check long names at 320 px.
+
+## 1.7.1
+
+- **Install on Apple Watch** (pull request 115, ivan-leschinsky; `device/watch.py`): an install option, and its default in Options ›
+  Install options, off at first (owner, 2026-12-26: shown on an app's page only where the app has a watch app), as a watch
+  app takes App IDs of its own and Refresh does not reach the watch. The way to the watch is proven on an Apple
+  Watch Ultra 2 by its author; the option, the model check and the messages are untested on device. Signing leaves
+  arm64_32 out, so a watch older than Series 9, Ultra 2 or SE 3 is told so before it is asked to trust.
+- **`tests/test_regressions.py` looks up every name taken from a module** (issue 124: 1.7.0 shipped without
+  `crypto.aes_gcm_open`; the tests had replaced `gsa.app_token`). A step only Apple can end gets a test of its own.
+
+## 1.7.0 (untested on device)
+
+- **Apple's sign-in** (issues 118, 121): since 2026-12-25 GrandSlam answers a password exchange that names no app with
+  -20970, so BariStore names one (`gsa.APP`); most new anisette identities then get -29004, and another new one has a new
+  chance (`gsa.IDENTITIES`). Tried at Apple with made-up addresses only (`@example.com` is always refused, with -1).
+- **Several Apple IDs** (`accounts.py`): settings' `account` is the one in use; a task works as the one whose team
+  signed the app (`App.account_of`, `work_as`), in memory only, and `spawn` goes back to the one in use however it ends.
+  What an Apple ID keeps is named by `state.mine`, never `state.path`.
+- **A Shortcut on a module's devices**: `baristore refresh MODULE` is BariStore's own work, none of the module's program
+  (programs need the page, which iOS does not run while locked). Only with the module's Run without asking, off at first
+  and kept over its updates; that switch also skips Review actions for a Shortcut's `baristore module ID COMMAND`, never
+  for a link.
+- **Old profiles** (issue 117): once new ones are installed, the same App ID's older ones of that team are removed
+  (`install.tidy_profiles`).
+- **iOS 17.4 to 26** (issues 16, 59, 92, 120; owner, 2026-12-26: asked for, no longer later work). Only the pairing
+  differs: Settings pairs with an app since iOS 27, so below it a computer makes the remote pairing file (idevice_pair)
+  and `App.import_pairing` keeps it once the device took it. A lockdown file is refused, never converted. Below 26.4 the
+  JIT disk image is the personalised one (`mounter.py`; its ticket is proven at Apple's server for A10 to A16 with a
+  made-up ECID, the mounting is not). Execute Long Command is iOS 27's: below it the Shortcuts are Execute Command with
+  Open the app: Yes. Below 17.4 setup refuses. A new pairing is still the first thing offered on iOS 27; a file that is
+  there already is a small link under it (owner).
+- **From SideStore** (`links.sidestore_url`, `App.ask_sidestore`): its certificate (Options › Apple certificates; the
+  Apple ID in use has to list it) and its pairing file (0.6.4 or newer; older ones do not read `urlname`), handed over by
+  SideStore opening a `baristore open sidestore …` link with a one-time key. Neither goes to the page or the log.
+- **Sign in again** is offered (a task's button, `SignInNeeded`) only when the saved sign-in is over: Apple ended it, or
+  servers that answer refuse its identity; never for a server, a network or an HTTP 503 (owner, 2026-12-26).
+- **`baristore/switch.py` is an empty file kept for one release**: the stores of 1.5.2 to 1.6.9 refuse an update without
+  it (their own `validate.REQUIRED`). 1.7.0 no longer asks for it: delete it, and its line in `test_regressions.py`, in
+  the release after 1.7.1 (1.7.1 came the same day, before most had 1.7.0). Any file taken out of the package needs such a release first.
+- **No Telegram community** (issue 114; owner, 2026-12-26): no time to moderate one. Do not propose it.
+- **What's New** (issue 111): `changes.json` holds each version's news in every language, one plain sentence each: write
+  it with every release, under the base version (its alphas show it too).
+- `baristore expiry [--json]` (issue 65) is all a widget can have: a-Shell gives scripts none.
+- The keyboard's layout (issue 104) is iOS's choice: a page cannot set it.
 
 ## 1.6.4-1.6.5 (87 and 89 confirmed, the rest untested on device)
 
@@ -362,5 +415,5 @@ pairing is tried three times (a device restored from another one needs it).
 - **Profiles are read from the device** (issue 89): another tool's refresh changes the date My Apps shows.
 - **Proxy** (issue 98; `http.dial`): kept only once it connects (`http.try_proxy`).
 - **No loopback-free mode** (issue 97, owner, 2026-12-23): it needs an exploit, and BariStore uses none. Do not work on
-  it. Pairing files of iOS 26 (issues 59, 92) are later work.
+  it.
 - `hideWebView` takes every window back to its terminal; accepted (S20, M19). No fullscreen API (S7).

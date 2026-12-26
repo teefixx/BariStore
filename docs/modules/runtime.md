@@ -9,7 +9,7 @@ There are two kinds, and `runtime.access` tells them apart.
 | Runs | While the user reviews the install, or on a command | Inside the install or the command, with its progress on screen |
 | Can do | Calculate and answer with changes | Read and change every file of the app, show its progress, ask the user, work with paired devices |
 | Imports | None | `baristore.call` and `baristore.take` |
-| Limits | 128 KiB program, 1 MiB memory, 1.2 seconds | 4 MiB program, 64 MiB memory, as long as it needs |
+| Limits | 4 MiB program, 64 MiB memory, 10 seconds | 16 MiB program, [memory as the device has it](#memory-and-time), as long as it needs |
 
 Neither kind has a network, sockets, the page, files of BariStore or a signing key. Everything goes through BariStore, which checks each request.
 
@@ -41,14 +41,14 @@ The program works on a copy. What it changed is written as one new IPA after it 
 
 `call(request, size, data, dataSize)` sends one JSON request, with bytes beside it for `write` (otherwise 0, 0). It returns the size of the answer. A negative number means the request was refused: its absolute value is the size of the reason. `take(pointer, capacity)` copies the next part of the answer into memory and returns how much it copied. Call it until it returns 0, or ignore the answer.
 
-Export **memory** (one, with a maximum of at most 1024 pages) and **run(i32) → i32**. BariStore writes the input as JSON at offset zero and passes its size. Return the size of your JSON result, also at offset zero. A refused request is not the end: the program may go on. A trap ends it.
+Export **memory** (one, with a maximum) and **run(i32) → i32**. BariStore writes the input as JSON at offset zero and passes its size. Return the size of your JSON result, also at offset zero. A refused request is not the end: the program may go on. A trap ends it.
 
 ### Requests
 
 | Request | Answer |
 | --- | --- |
 | `{"op":"stage","text":"Adding files","percent":40}` | Shown on the task's square at once. `percent` is optional. |
-| `{"op":"ask","text":"Which theme?","options":["Light","Dark"]}` | `{"index":0}`. The user can also cancel the task. |
+| `{"op":"ask","text":"Which theme?","options":["Light","Dark"]}` | `{"index":0}`. Up to 200 options. The user can also cancel the task. |
 | `{"op":"files","path":"Frameworks"}` | `{"files":[{"path","size"}]}`. Without `path` the whole app. |
 | `{"op":"bundles"}` | `{"bundles":[{"path","id","executable"}]}`: the app (`""`), its extensions and frameworks. |
 | `{"op":"read","path":"Theme.json","at":0,"length":65536}` | The bytes, at most 4 MiB at a time. `asset` instead of `path` reads one of the module's own files. |
@@ -69,6 +69,18 @@ The input is `{"event":"process","bundleID","version","build","values","preferen
 
 Modules run one after another, each on what the one before left. A file, an Info.plist key or an option belongs to the first module that changed it. If a second one wants something else there, the install stops before anything is installed. Libraries add up.
 
+## Memory and time
+
+BariStore looks after the memory, so a program cannot take the phone down with it.
+
+* A program with access gets an eighth of the device's memory: at least 256 MiB, at most 768 MiB on an iPhone and 1 GiB on an iPad. BariStore puts this in place of the maximum your memory declares when that is higher. Past it `memory.grow` returns -1, as anywhere else where memory runs out: handle it. A program that starts with more than the device gives is not run, and the user is told so.
+* Work in pieces. `read` and `write` take 4 MiB at a time, so an IPA of any size fits in a few megabytes. Declare a small memory at first and grow it in large steps.
+* A program that asks for nothing for three minutes is stopped. Call `stage` during long calculations.
+* The program exists only while its task runs. Finished, failed, cancelled or timed out, its worker is ended and its memory given back at once. One that keeps calculating without asking for anything is ended together with the page, which BariStore then opens again. Nothing runs in the background and nothing stays in memory between runs.
+* If the program takes so much that iOS closes the page, the task ends, nothing is installed and the user reads that the device may not have the memory for it.
+
+Before 1.6.8 a program had 4 MiB and at most 1024 pages (64 MiB), and was stopped after 60 seconds of silence. BariStore refuses a module that asks for more there: set `minBariStore` to `1.6.8`. You do not need Asyncify, since `call` answers before it returns. Build for size.
+
 ## Install an app as it is signed
 
 `{"changes":{"keep_signature":true}}` installs an IPA with the signature it has. BariStore does not sign it, needs no Apple ID for it and does not refresh it. It cannot be combined with changes to the app. [archive.json](examples/archive.json) is a store that does this and lists its apps in My Apps.
@@ -81,7 +93,7 @@ A module with `"devices": ["tv","mobile"]` gets **Paired devices** in its settin
 
 * The user is asked before the module may use other devices and can turn it off again in its settings. Removing the module removes the pairings.
 * The user pairs each device on that device. `tv` is an Apple TV on **Settings → Remotes and Devices → Remote App and Devices**, `mobile` an iPhone or iPad on **Settings → Privacy & Security → Developer Mode**.
-* BariStore connects only to paired devices on the same Wi-Fi. If the address changed, it looks for the device again and lets it prove its identity before anything is sent. Nothing runs in the background.
+* BariStore connects only to paired devices on the same Wi-Fi. If the address changed, it looks for the device again and lets it prove its identity before anything is sent. Nothing starts by itself: the user does, or their Shortcut (`baristore refresh ID`, below).
 * A module never gets an address, a socket or a pairing record.
 * Each app is checked for the device: Apple TV apps go to an Apple TV only, iPhone and iPad apps not to an Apple TV, and the system version must fit.
 
@@ -96,9 +108,11 @@ A program with `"access": ["devices"]` can also use these requests, from a comma
 
 A command returns `{"message":"Done"}`, shown as plain text. Its input is `{"event":"command","command","preferences"}`. Commands with access need BariStore's page open.
 
+To refresh your module's devices from a Shortcut, use `baristore refresh ID` instead: BariStore does it itself, with no page and none of your program, also while the device is locked. The user first turns on **Run without asking** in the module's settings.
+
 ## Add buttons to your apps
 
-`appActions` puts up to eight buttons on the page and in the menu of the apps your module installed or changed, never on others.
+`appActions` puts buttons on the page and in the menu of the apps your module installed or changed, never on others.
 
 ```json
 "appActions": [
@@ -107,7 +121,7 @@ A command returns `{"message":"Done"}`, shown as plain text. Its input is `{"eve
 ]
 ```
 
-- With `open` the button opens the app by its own URL scheme. The app must declare the scheme in its Info.plist: BariStore checks this, so the link cannot go to another app. The address is fixed, up to 500 characters.
+- With `open` the button opens the app by its own URL scheme. The app must declare the scheme in its Info.plist: BariStore checks this, so the link cannot go to another app. The address is fixed, up to 2000 characters.
 - Without `open` it runs your program, which needs `access`. Its input is `{"event":"action","action":"note","preferences","app"}`. `app` has `bundleID`, `originalID`, `name`, `version`, `expires` (0 when it does not expire) and `device`. Answer with `{"message":"…"}`.
 - On an app of a paired device only the program's buttons are shown, and `device` has that device's id.
 
@@ -116,15 +130,15 @@ With `"access": ["documents"]` a button's program can use these requests for the
 | Request | Answer |
 | --- | --- |
 | `{"op":"documents","path":"Notebook"}` | `{"names":[…]}`. Without `path`, the Documents folder itself |
-| `{"op":"document_read","path"}` | The file's bytes. 4 MB a file, 32 MB in one run |
-| `{"op":"document_write","path"}` with bytes | Writes the file, 4 MB at most. Its folders are made |
+| `{"op":"document_read","path","at","length"}` | The file's bytes. With `at` and `length` a part of it: a file over 4 MB is read in pieces of up to 4 MB. 1 GB in one run |
+| `{"op":"document_write","path"}` with bytes | Writes the file. Its folders are made. With `at` the bytes go there, so a file over 4 MB is written in pieces |
 | `{"op":"document_remove","path"}` | Removes a file or an empty folder |
 
 iOS opens the documents of an app signed for development. An app installed as it is signed must share its documents itself (`UIFileSharingEnabled`), otherwise the request fails and your program is told why.
 
 ## When the page is loaded again
 
-iOS reloads BariStore's page when the user comes back to a-Shell. The program then starts again from the untouched app. Answers of `ask`, `devices`, `device_install`, `device_refresh` and `device_remove` it already had are given again without asking or doing anything twice, as long as the program makes the same requests in the same order. Do not base their order on random values. A program that asks for nothing for 60 seconds is stopped, so call `stage` during long calculations.
+iOS reloads BariStore's page when the user comes back to a-Shell. The program then starts again from the untouched app. Answers of `ask`, `devices`, `device_install`, `device_refresh` and `device_remove` it already had are given again without asking or doing anything twice, as long as the program makes the same requests in the same order. Do not base their order on random values.
 
 ## A program without access
 
@@ -148,7 +162,7 @@ Use this for a decision or a small text file. [edition.wat](examples/edition.wat
 {"event":"install","bundleID":"org.demo.notes","version":"1.0","build":"","values":{"edition":1},"preferences":{"compact":false},"options":{"removeExtensions":false,"increasedMemory":false}}
 ```
 
-Only enabled choices appear. Each value is a 1-based index. Input and output are at most 32 KiB each, the memory has 1–16 pages with an explicit maximum, and there are no imports. For a command-only program, set `outputs` to `[]`.
+Only enabled choices appear. Each value is a 1-based index. Input and output are at most 1 MiB each, the memory has an explicit maximum and gets up to 1024 pages (64 MiB), and there are no imports. For a command-only program, set `outputs` to `[]`.
 
 ## What an installation can request
 

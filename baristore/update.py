@@ -2,10 +2,10 @@
 the branch BariStore is published on (`BRANCH`), its package taken from
 GitHub's tarball of the branch, checked (its version, every file compiles)
 and put in place of the installed one in one rename; the running store then
-starts again into it at the same address (main.py), as Open Minis's
-supervisor did."""
+starts again into it at the same address (main.py)."""
 
 import io
+import json
 import os
 import re
 import shutil
@@ -16,6 +16,7 @@ from .log import line as log
 
 REPOSITORY = "teefixx/BariStore"  # Keep the built-in catalog on barismd.
 VERSION_URL = "https://raw.githubusercontent.com/%s/%s/baristore/__init__.py" % (REPOSITORY, BRANCH)
+CHANGES_URL = VERSION_URL.replace("__init__.py", "changes.json")
 TARBALL_URL = "https://codeload.github.com/%s/tar.gz/refs/heads/%s" % (REPOSITORY, BRANCH)
 
 
@@ -57,6 +58,60 @@ def newer_available():
     """The newer build the branch holds (its version), else None."""
     version = published()
     return version if key(version) > key(VERSION) else None
+
+
+def listed_changes(data):
+    """changes.json's news: [{"version", "notes": {language: [a sentence each]}}], the newest version first; what is
+    not that is left out (the branch's file, read before its build is checked)."""
+    out = []
+    for version, notes in data.items() if isinstance(data, dict) else ():
+        notes = {k: [x for x in v if isinstance(x, str)][:20] for k, v in notes.items() if isinstance(v, list)} \
+            if isinstance(notes, dict) else {}
+        if key(version) and notes.get("en"):
+            out.append({"version": version, "notes": notes})
+    return sorted(out, key=lambda x: key(x["version"]), reverse=True)
+
+
+def changes(since=None):
+    """This build's news, or only what came after the version `since`. A test build has the news of the version it is
+    a test of, at each of its builds."""
+    found = listed_changes(state.read_json(os.path.join(os.path.dirname(os.path.abspath(__file__)), "changes.json")))
+    if since is None:
+        return found
+    base = key(VERSION)[:3]
+    return [x for x in found if key(x["version"])[:3] == base or key(x["version"]) > key(since)]
+
+
+def next_changes():
+    """The news of the build the branch holds, before it is installed."""
+    try:
+        r = store.client().get(CHANGES_URL, headers={"Cache-Control": "no-cache"})
+        if not r.ok:
+            r.read()
+            raise RuntimeError("GitHub could not be reached. It answered HTTP %d." % r.status)
+        found = listed_changes(r.json())
+    except (http.HttpError, ValueError) as e:
+        log("update: %s: %s" % (CHANGES_URL, e))
+        raise RuntimeError("GitHub could not be reached.") from e
+    here = key(VERSION)[:3]
+    return [x for x in found if key(x["version"])[:3] > here or VERSION.count("-") and key(x["version"])[:3] == here]
+
+
+def unseen():
+    """What is new since the version whose news the user saw, or None. A BariStore not set up yet has nothing old to
+    compare with; one from before this was kept has its own version's news."""
+    s = state.settings()
+    if s["version_seen"] == VERSION:
+        return None
+    if not s["setup_done"] and not s["version_seen"]:
+        saw()
+        return None
+    since = s["version_seen"] if key(s["version_seen"]) else VERSION
+    return changes(since) or None
+
+
+def saw():
+    state.save_settings({"version_seen": VERSION})
 
 
 def download_and_replace(step):

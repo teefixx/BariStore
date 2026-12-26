@@ -1,8 +1,7 @@
 """A stand-in for the device's side of pairing (Settings › Pair with
 BariStore): connects to the host's port, does the handshake and pair-setup
 M1-M6 with a given code, and checks what the host sends back (its M6
-signature included). The SRP client is checked against rootshell's src/srp.rs (the Rust build)
-(tests/test_pairing.py)."""
+signature included; tests/test_pairing.py)."""
 
 import base64
 import json

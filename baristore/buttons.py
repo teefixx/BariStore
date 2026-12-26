@@ -11,7 +11,7 @@ from .device import services, session
 from .sign import bundle
 
 DOCUMENTS_WHY = "Read and change the documents of its own apps?"
-READ = 32 << 20             # the most one run of a program reads
+READ = 1 << 30              # the most one run of a program reads: its answers are kept on the disk (programs.Journal)
 
 
 def find(app, mid, action, bundle_id, device=""):
@@ -43,7 +43,7 @@ def run(app, mid, action, bundle_id, device=""):
     if "documents" in access:
         ops.update(documents(app, mid, e, d, held))
     try:
-        out = programs.run(app, m["name"], modules.code_of(r), {
+        out = modules.run(app, r, {
             "event": "action", "action": a["id"], "preferences": r["preferences"], "app": {
                 "bundleID": e.bundle_id, "originalID": modules.app_id(e), "name": e.name, "version": e.version,
                 "expires": e.expires, "device": device}}, ops)
@@ -96,7 +96,7 @@ def documents(app, mid, e, d, held):
         def do(r, data):
             path = package.clean(r["path"]) if r.get("path") else ""
             try:
-                return f(there(), ("/Documents/" + path).rstrip("/"), path, data)
+                return f(there(), ("/Documents/" + path).rstrip("/"), path, r, data)
             except devices.DeviceError as why:
                 raise ValueError(str(why)) from None
             except (services.ServiceError, session.OpenError, OSError, struct.error) as why:
@@ -107,21 +107,28 @@ def documents(app, mid, e, d, held):
         if not path:
             raise package.PackageError("Name a file.")
 
-    def listing(at, full, path, _):
-        return {"names": sorted(n for n in at.read_dir(full) if n not in (".", ".."))[:package.LISTED]}
+    def listing(at, full, path, *_):
+        return {"names": sorted(n for n in at.read_dir(full) if n not in (".", ".."))}
 
-    def read(at, full, path, _):
+    def read(at, full, path, r, _):
         named(path)
-        data = at.read_file(full, min(package.PIECE, left[0]) + 1)
-        if len(data) > min(package.PIECE, left[0]):
-            raise package.PackageError("Too much to read: 4 MB a file, 32 MB in all.")
+        whole = "at" not in r and "length" not in r
+        length = min(programs.number(r.get("length"), package.PIECE), package.PIECE)
+        data = at.read_file(full, length + whole, programs.number(r.get("at")))
+        if len(data) > length:
+            raise package.PackageError("Read it in pieces of 4 MB.")
         left[0] -= len(data)
+        if left[0] < 0:
+            raise package.PackageError("Too much to read: 1 GB in all.")
         return data
 
-    def write(at, full, path, data):
+    def write(at, full, path, r, data):
         named(path)
         if len(data) > package.PIECE:
-            raise package.PackageError("A file is 4 MB at most.")
+            raise package.PackageError("Write it in pieces of 4 MB.")
+        if "at" in r:
+            at.write_file(full, io.BytesIO(data), len(data), at=programs.number(r["at"]))
+            return {}
         folder = "/Documents"
         for part in path.split("/")[:-1]:
             folder += "/" + part
@@ -129,7 +136,7 @@ def documents(app, mid, e, d, held):
         at.write_file(full, io.BytesIO(data), len(data))
         return {}
 
-    def remove(at, full, path, _):
+    def remove(at, full, path, *_):
         named(path)
         at.remove(full)
         return {}

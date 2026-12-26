@@ -167,7 +167,7 @@ b"RPPairing" + u16 big-endian length + JSON
 ```
 
 (the host's frames say `"originatedBy": "device"`, as BariStore's device-proven
-Rust host (v1.2.4) does; `n` counts the host's frames from 0).
+host does; `n` counts the host's frames from 0).
 
 1. **Handshake.** The device sends
    `{"request": {"_0": {"handshake": {"_0": {"wireProtocolVersion": 26, "hostOptions": {"attemptPairVerify": false}}}}}}`.
@@ -220,8 +220,7 @@ Rust host (v1.2.4) does; `n` counts the host's frames from 0).
 
 Crypto: a-Shell's Python has `cryptography` 3.4.8 (ChaCha20-Poly1305,
 Ed25519, X25519); `baristore/crypto.py` uses only what that version has, and
-the tests run against it. SRP, SipHash and OPACK are checked byte for byte
-against the Rust build of v1.2.4 (`ORACLE`).
+the tests run against it.
 
 ## 7. The pairing file (`baristore/pairing/identity.py`)
 
@@ -231,10 +230,27 @@ StikDebug and BariStore import; plus `peer_udid`, `peer_identifier`,
 `peer_name`, `peer_model`, `peer_alt_irk`, `peer_public_key` about the device
 (readers skip unknown keys). Options › Pairing › Export pairing file, and the
 copies BariStore puts in other apps' folders, have only the first four
-(SideStore rejects a file that looks like it also holds a lockdown record). The
-pairing tool's `~/Documents/BariStore/data/pairing.plist` is taken over at the
-first start.
-Where apps read it: AGENTS.md of the Rust build, tag `v1.2.4` ("SideStore nightlies read …").
+(SideStore rejects a file that looks like it also holds a lockdown record).
+
+### Below iOS 27: a file from a computer
+
+Settings pairs with an app only since iOS 27. The rest is the same from iOS 17.4 on (RemotePairing on the device,
+pair-verify, the TCP tunnel with TLS-PSK), so there a computer makes the same file once, over a cable:
+
+1. On the computer, open [idevice_pair](https://github.com/jkcoxson/idevice_pair) and connect the device by cable. It
+   also turns on the device's wireless debugging and shows whether Developer Mode is on (it has to be).
+2. Under **Remote pairing**, click **Create**, then **Save to file**.
+3. Send the file to the device (AirDrop, iCloud Drive…) and choose it in BariStore: the pairing step of setup, or
+   Options › Pairing.
+
+A file StikDebug or SideStore already uses works too, when it is of this kind, on iOS 27 as well (setup's **Continue
+with an existing pairing file**). **Import from SideStore** (0.6.4 or newer) opens SideStore, which hands its file over
+and opens BariStore again (`links.sidestore_url`; `App.from_sidestore` takes one answer, to its own question, within 10
+minutes). A *lockdown* file (with `HostID` and
+`DeviceCertificate`) is of another one and is refused (`flow.read_file`). BariStore keeps the file only once the device
+took it (`App.import_pairing`). It is lost when the device is erased, its
+pairings are reset or its passcode is removed: make a new one then. Below iOS 17.4 the
+device has no such tunnel, and BariStore does not run there. Untested on a device so far.
 
 ## 8. Rules, and the failure each one fixed
 
@@ -244,7 +260,7 @@ Where apps read it: AGENTS.md of the Rust build, tag `v1.2.4` ("SideStore nightl
 | **TTL 120 s, every second for 30 s, then every 3 s** | §3: late entries (only after re-entering Settings); dead entries for 75 minutes. |
 | **Goodbyes through every way at the end; `live.json` withdrawn at the next start** (`Announcer.sweep`) | An entry left by a closed or suspended a-Shell pointed at a closed port until its TTL ran out ("close a-Shell and Settings and wait"). |
 | **One way that is refused does not stop the others** | – (three ways, each opened on its own). |
-| **The code is made at M1**, a wrong one replaced at the next try (three tries) | BariStore's rule since Open Minis: the code exists only while the device asks for it. |
+| **The code is made at M1**, a wrong one replaced at the next try (three tries) | BariStore's rule: the code exists only while the device asks for it. |
 | **a-Shell kept running: Picture in Picture**; after a second that took over 3.5 s (a suspension) the sockets and the listener are opened again on the same port, the announcement starts over, and silent audio is held until this pairing ends | A suspended a-Shell announces nothing and accepts no connection: the entry is missing, or a tap does nothing. iOS takes a suspended app's sockets for good: before 1.6.4 every later announcement failed with "Broken pipe" and only a new start helped (issue 95). |
 | **Wi-Fi addresses only** in the A record | Loopback ways list but cannot be connected to (§4). |
 
@@ -328,7 +344,7 @@ with 10.7.1.1):
   false`, `allowsPinlessPairing: false`, `allowsIncomingTunnelConnections: true`,
   `allowsSharingSensitiveInfo: true`. So a host cannot dial the device and pair:
   pairing must be device-initiated, through the announcement. That service is
-  where pair-verify and the tunnel go afterwards (`src/device/` of the Rust build, tag `v1.2.4`).
+  where pair-verify and the tunnel go afterwards (`baristore/device/`).
 
 ## 11. a-Shell facts this relies on
 
@@ -360,7 +376,7 @@ with 10.7.1.1):
 
 | file | |
 |---|---|
-| `baristore/pairing/flow.py` | one pairing for the store: events, three tries, the record saved, the pairing tool's record taken over |
+| `baristore/pairing/flow.py` | one pairing for the store: events, three tries, the record saved |
 | `baristore/pairing/announcer.py` | one pairing: identity, listener, announcement loop, session, record, goodbyes, sweep |
 | `baristore/pairing/ways.py` | the working ways and their sockets |
 | `baristore/pairing/mdns.py` | the announcement datagram and a parser |
@@ -369,4 +385,4 @@ with 10.7.1.1):
 | `baristore/srp.py`, `crypto.py`, `pairing/tlv8.py`, `opack.py`, `siphash.py` | the primitives |
 | `baristore/pairing/netinfo.py` | this device's interfaces from `ifconfig` |
 | `baristore/app.py` (`pair`), `baristore/page/dialogs.js` | the Pair task, the page, the Picture in Picture |
-| `tests/test_pairing.py`, `tests/mock_pairing_device.py` | the protocol (against the Rust build of v1.2.4 with `ORACLE=…`), a whole pairing against a mock device, the store's Pair task |
+| `tests/test_pairing.py`, `tests/mock_pairing_device.py` | the protocol, a whole pairing against a mock device, the store's Pair task |

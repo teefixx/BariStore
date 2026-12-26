@@ -345,7 +345,7 @@ def _original(client, url):
                 _busy_hosts[host] = time.monotonic() + again
                 raise _unavailable("HTTP 429", again)
             raise _unavailable("HTTP %d" % r.status, AGAIN_LOST if r.status >= 500 else AGAIN_MISSING)
-        return r.read()
+        return r.read(MAX_BYTES + 1)        # one too big is refused by its size (`fetch`)
     except (http.HttpError, RuntimeError) as e:
         raise _unavailable(str(e), AGAIN_LOST) from e
 

@@ -1,7 +1,6 @@
 """Code signing: one-pass signatures (sizes, page hashes, special slots, a
 CMS OpenSSL verifies), a whole app signed and packed and signed again, the
-icon a picture becomes, PKCS#12 with OpenSSL both ways, DER, and (with
-BARISTORE_RUST) the same IPA signed by the Rust build (tag v1.2.4) for comparison."""
+icon a picture becomes, PKCS#12 with OpenSSL both ways, and DER."""
 
 import hashlib
 import io
@@ -103,7 +102,7 @@ class CodeSign(unittest.TestCase):
         for refused in (fat(armv7(), armv7()), armv7()):
             with self.assertRaises(codesign.SignError) as e:
                 codesign.sign_macho(refused, target, self.id)
-            self.assertEqual(str(e.exception), "this IPA contains a 32-bit binary; iOS 27 cannot run it")
+            self.assertEqual(str(e.exception), "this IPA contains a 32-bit binary; iOS cannot run it")
 
     def test_der_entitlements(self):
         ent = {"b": True, "a": "x", "n": 3, "l": ["p", False], "d": {"z": 1}}
@@ -412,55 +411,6 @@ class Bundles(unittest.TestCase):
         with self.assertRaises(bundle.BundleError) as e:
             bundle.peek(junk)
         self.assertEqual(str(e.exception), "This file is not an IPA.")
-        helpers.rmtree(d)
-
-    @unittest.skipUnless(helpers.RUST, "BARISTORE_RUST (rootshell's debug build) not set")
-    def test_same_code_pages_as_main(self):
-        """The IPA signed here and by the Rust build (`dev sign`): the same
-        bundles, and every binary's code pages hash the same past the first
-        (which holds the load commands, whose signature size depends on how
-        each writes its plists)."""
-        d = scratch("rust")
-        files = [
-            ("Payload/A.app/Info.plist", info("com.a", "A"), 0o644),
-            ("Payload/A.app/A", macho(0x30000), 0o755),
-            ("Payload/A.app/Frameworks/libx.dylib", macho(0xC000), 0o755),
-            ("Payload/A.app/PlugIns/W.appex/Info.plist", info("com.a.w", "W"), 0o644),
-            ("Payload/A.app/PlugIns/W.appex/W", macho(0x10000), 0o755),
-        ]
-        src = os.path.join(d, "in.ipa")
-        make_ipa(src, files)
-        ident, key_pem, cert = identity()
-        pk8 = os.path.join(d, "k.pk8")
-        subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", key_pem, "-outform", "DER", "-out", pk8],
-                       check=True)
-        rust_out = os.path.join(d, "rust.ipa")
-        r = subprocess.run([helpers.RUST, "dev", "sign", src, rust_out, cert, pk8, "TEAMID1234"],
-                           capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        ipa = bundle.Ipa(src)
-        plan = bundle.Plan(ident)
-        for b in ipa.bundles():
-            if b.kind != bundle.FRAMEWORK:
-                new = "%s.TEAMID1234" % b.id
-                plan.bundles[b.dir] = bundle.Signing(new, b"profile", {
-                    "application-identifier": "TEAMID1234." + new,
-                    "com.apple.developer.team-identifier": "TEAMID1234", "get-task-allow": True})
-        py_out = os.path.join(d, "py.ipa")
-        ipa.write(bundle.sign(ipa, plan, py_out))
-        with zipfile.ZipFile(rust_out) as zr, zipfile.ZipFile(py_out) as zp:
-            self.assertEqual(sorted(zr.namelist()), sorted(zp.namelist()))
-            for name in ("Payload/A.app/A", "Payload/A.app/Frameworks/libx.dylib",
-                         "Payload/A.app/PlugIns/W.appex/W"):
-                a, b = zr.read(name), zp.read(name)
-                cda, cdb = blob_at(a, 0), blob_at(b, 0)
-                pages = lambda cd: [cd[struct.unpack_from(">I", cd, 16)[0] + i * 32:][:32]
-                                    for i in range(struct.unpack_from(">I", cd, 28)[0])]
-                self.assertEqual(pages(cda)[1:], pages(cdb)[1:], name)
-                self.assertEqual(cda[:8][:4], cdb[:4])
-                ia, ib = plistlib.loads(zr.read("Payload/A.app/Info.plist")), plistlib.loads(
-                    zp.read("Payload/A.app/Info.plist"))
-                self.assertEqual(ia, ib)
         helpers.rmtree(d)
 
 

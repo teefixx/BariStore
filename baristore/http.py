@@ -161,6 +161,11 @@ class Response:
         """The next piece of the body as the server meant it (b"" at its
         end)."""
         while not self._done:
+            if self._inflate is not None and self._inflate.unconsumed_tail:
+                data = self._inflate.decompress(self._inflate.unconsumed_tail, size)
+                if data:
+                    return data
+                continue
             try:
                 data = self.raw.read1(size) if hasattr(self.raw, "read1") else self.raw.read(size)
             except Exception as e:
@@ -177,19 +182,23 @@ class Response:
                 return tail
             if self._inflate is not None:
                 self._inflating = True
-                data = self._inflate.decompress(data)
+                data = self._inflate.decompress(data, size)
                 if not data:
                     continue
             return data
         return b""
 
-    def read(self):
-        parts = []
-        while True:
+    def read(self, most=None):
+        """The whole body; with `most`, no more of it than reaches that."""
+        parts, size = [], 0
+        while most is None or size < most:
             piece = self.chunk()
             if not piece:
                 return b"".join(parts)
             parts.append(piece)
+            size += len(piece)
+        self.close(False)
+        return b"".join(parts)
 
     def text(self):
         return self.read().decode("utf-8", "replace")
@@ -267,13 +276,57 @@ def proxy_for(scheme, host):
         raise ProxyError(PROXY_KIND, "its address is not an HTTP or SOCKS5 proxy's") from None
 
 
+def _public(addresses):
+    found = [ipaddress.ip_address(a) for a in addresses]
+    return bool(found) and all(a.is_global and not a.is_multicast for a in found)
+
+
+# DNS over HTTPS, by address: no name to look up first.
+DNS_SERVERS = ("https://1.1.1.1/dns-query", "https://8.8.8.8/resolve")
+
+
+def _ask_dns(host):
+    """The addresses DNS_SERVERS give for `host`, IPv4 ones first; none when neither server answers."""
+    name = urllib.parse.quote(host.encode("idna").decode(), safe="")
+    client = Client(timeout=8.0, fresh=True)
+    for server in DNS_SERVERS:
+        try:
+            for kind, code in (("A", 1), ("AAAA", 28)):
+                r = client.get("%s?name=%s&type=%s" % (server, name, kind), headers={"Accept": "application/dns-json"})
+                if not r.ok:
+                    r.close()
+                    raise HttpError("HTTP %d" % r.status)
+                found = [a["data"] for a in r.json().get("Answer", ()) if a["type"] == code]
+                if found:
+                    return found
+            return []
+        except (HttpError, AttributeError, KeyError, TypeError):
+            continue
+    return []
+
+
+_asked = {}         # {a host: (its address as DNS_SERVERS gave it, until when it is used again)}
+
+
 def public_address(host, port):
-    """The address of `host` on the internet, looked up once so that what was checked is what is connected to."""
+    """The address of `host` on the internet, looked up once so that what was checked is what is connected to. A VPN
+    such as Clash Mi answers DNS with addresses of its own (fake-ip, 172.19.x.x): the real one is then asked for over
+    HTTPS, checked the same, and kept for five minutes (a module's pictures are many connections to one host)."""
     found = [a[4][0] for a in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
-    if not found or not all(ipaddress.ip_address(a).is_global and not ipaddress.ip_address(a).is_multicast
-                            for a in found):
-        raise HttpError("%s is not on the internet" % host)
-    return found[0]
+    if _public(found):
+        return found[0]
+    kept, until = _asked.get(host, ("", 0))
+    if time.monotonic() < until:
+        return kept
+    real = _ask_dns(host)
+    try:
+        if _public(real):
+            _asked[host] = real[0], time.monotonic() + 300
+            return real[0]
+    except ValueError:
+        pass        # not an address
+    raise HttpError("%s is not on the internet (DNS: %s; DNS over HTTPS: %s)" % (
+        host, ", ".join(found) or "nothing", ", ".join(map(str, real)) or "nothing"))
 
 
 def dial(host, port, timeout, proxy, at=None):

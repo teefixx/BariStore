@@ -955,6 +955,32 @@ class Web(unittest.TestCase):
         # No stop, no page opened.
         self.assertEqual(self.watch_through([0.06, 0.06], lambda w: True, asked=now - 60)[1], [])
 
+    def test_a_page_its_module_ended(self):
+        # A shown page that falls silent as a program works is gone, and is loaded again once; one in the background
+        # is only stopped, and one with no program is left alone.
+        now = time.time()
+        for program, hidden, silent, lost in ((True, 0, 0.1, True), (True, now + 9, 0.1, False), (True, 0, 60, False),
+                                              (False, 0, 0.1, False)):
+            at = type("Run", (), {"lost": False})() if program else None
+            with patch.object(self.app, "program", at), patch.object(self.app, "hidden_at", hidden), \
+                    patch.object(web.Web, "silent", silent), patch.object(web.Web, "shown_at", now, create=True):
+                shown = lambda w: setattr(w, "shown_at", now) or True
+                opened = self.watch_through([0.12] * 4, shown, asked=now)[1]
+            self.assertEqual((len(opened), bool(at and at.lost)), (int(lost), lost))
+
+    def test_a_module_from_files(self):
+        from baristore import modules
+        import test_modules
+        post = lambda body: self.request("POST", "/%s/api/module" % KEY, body)
+        r, data = post(test_modules.package(news=[{"title": "x", "body": "y"}]))
+        answer = json.loads(data)
+        self.assertTrue(answer["ok"], answer)
+        self.assertEqual(answer["preview"]["manifest"]["name"], "Notes")
+        self.assertEqual(json.loads(post(b"not a zip")[1])["ok"], False)
+        with patch.object(modules, "PACK", 100):
+            self.assertEqual(post(bytes(200))[0].status, 413)
+        self.app.modules.pending.clear()
+
     def test_a_blank_page_loaded_again_by_the_bridge(self):
         # With the bridge, in its own web view (no history entry), and only while a-Shell shows it.
         class Bridge:

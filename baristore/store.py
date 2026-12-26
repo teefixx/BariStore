@@ -315,7 +315,7 @@ def screenshots(a):
     out = urls(s.get("iphone")) + urls(s.get("ipad")) if isinstance(s, dict) else urls(s)
     if not out:
         out = urls(a.get("screenshotURLs"))
-    return [u for u in out if u.startswith(("https://", "http://"))][:6]
+    return [u for u in out if u.startswith(("https://", "http://"))][:12]
 
 
 def _numbers(version):

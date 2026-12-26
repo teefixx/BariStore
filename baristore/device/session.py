@@ -8,8 +8,7 @@ reflects every packet (Surge, Shadowrocket, Quantumult X) or a
 Clash Mi).
 
 a-Shell can run `ifconfig` whenever it likes, so Wi-Fi is read at every
-check (rootshell could only note it at the start; Open Minis could not read
-it at all): on mobile data the loopback VPN carries the connection but the
+check: on mobile data the loopback VPN carries the connection but the
 device's services refuse it, so installing and refreshing need Wi-Fi, and
 that is said at once, before any port is knocked on."""
 

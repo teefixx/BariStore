@@ -14,7 +14,7 @@ import re
 import time
 import urllib.parse
 
-from . import VERSION, ashell, devices, enterprise, install, state, store
+from . import VERSION, accounts, ashell, devices, enterprise, install, state, store
 from . import log as log_mod
 from .apple import anisette, gsa
 from .device import services, session
@@ -103,7 +103,7 @@ def _report(app, checks):
     account = gsa.Account.load()
     add("Apple ID", "signed in (token fresh: %s)" % account.token_fresh() if account
         else "not signed in")
-    team = state.read_text("team").splitlines()
+    team = state.read_text(state.mine("team")).splitlines()
     add("team", "%s%s" % (team[0] if team else "-", " (%s)" % team[2] if len(team) > 2 else ""))
     if checks:
         chosen = anisette.chosen()
@@ -151,12 +151,13 @@ def private_words(app):
     paired with (a name that is only its kind stays), the added
     certificates' names and teams."""
     words = []
-    account = gsa.Account.load()
-    if account:
+    for known in accounts.listed():
+        account = known.account
+        words += known.team[:2]
         words += [account.email, account.first_name, account.last_name]
         if account.first_name and account.last_name:
             words.append("%s %s" % (account.first_name, account.last_name))
-    words += state.read_text("team").splitlines()[:2]
+    words += state.read_text(state.mine("team")).splitlines()[:2]
     record = flow.load_record()
     if record:
         words += [record.peer.name, record.peer.udid]

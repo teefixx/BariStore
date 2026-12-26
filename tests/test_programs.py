@@ -15,6 +15,7 @@ import threading
 import time
 import unittest
 import zipfile
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,11 +53,14 @@ class Page(threading.Thread):
     class Refused(Exception):
         pass
 
+    class Over(Exception):
+        """The run is over: the worker ends itself."""
+
     def __init__(self, app, work, lose=0):
         super().__init__(daemon=True)
         self.app, self.work, self.lose = app, work, lose
         self.worker, self.n, self.sent = os.urandom(4).hex(), 0, 0
-        self.gone = False
+        self.gone = self.over = False
         self.start()
 
     def ask(self, request, data=b""):
@@ -71,8 +75,10 @@ class Page(threading.Thread):
             if answer is None:
                 request, data = {"op": "wait"}, b""
                 continue
+            if answer[0] is None:
+                raise Page.Over
             if not answer[0]:
-                raise Page.Refused(answer[1])
+                raise Page.Refused(answer[1].decode())
             return json.loads(answer[1] or b"null") if answer[1][:1] in (b"{", b"") else answer[1]
 
     def run(self):
@@ -80,13 +86,17 @@ class Page(threading.Thread):
             time.sleep(0.01)
         self.at = self.app.program
         try:
-            self.given = self.ask({"op": "start"})["input"]
+            start = self.ask({"op": "start"})
+            size = int.from_bytes(start[:4], "little")
+            self.given, self.code = json.loads(start[4:4 + size]), start[4 + size:]
             self.ask({"op": "finish", "output": self.work(self.ask)})
+        except Page.Over:
+            self.over = True
         except Page.Refused as e:
             try:
                 self.ask({"op": "finish", "error": str(e)})
-            except Page.Refused:
-                pass
+            except Page.Over:
+                self.over = True
 
 
 class Programs(unittest.TestCase):
@@ -227,7 +237,7 @@ class Programs(unittest.TestCase):
 
     def test_silence_and_cancel(self):
         row = self.add()
-        with patch.object(programs, "QUIET", 0.6):
+        with patch.object(programs, "QUIET", 0.6), patch.object(programs, "START", 0.6):
             with self.assertRaises(programs.Stopped) as e:
                 self.make([row])
             self.assertEqual(str(e.exception), "Open BariStore's page, then try again.")
@@ -246,6 +256,114 @@ class Programs(unittest.TestCase):
         with self.assertRaises(app_mod.Cancelled):
             self.make([row])
         self.none_left()
+
+    def test_its_sandbox_ends_with_the_run(self):
+        """However a run ends, its worker hears so and ends; one that asks nothing more is ended with the page."""
+        row, stuck = self.add(), []
+        self.app.page_stuck = lambda: stuck.append(1)
+        with patch.object(programs, "LET_GO", 0.5):
+            def ends():
+                for t in threading.enumerate():
+                    if t.name == "module-end":
+                        t.join(5)
+
+            page = Page(self.app, lambda ask: {})
+            self.make([row])
+            page.join(5)
+            ends()
+            self.assertEqual(stuck, [], "it finished")
+
+            def cancelled(ask):
+                self.app.cancelled.set()
+                time.sleep(0.3)
+                ask({"op": "stage", "text": "On"})
+            page = Page(self.app, cancelled)
+            with self.assertRaises(app_mod.Cancelled):
+                self.make([row])
+            page.join(5)
+            ends()
+            self.assertTrue(page.over)
+            self.assertEqual(stuck, [], "it heard so")
+            self.app.cancelled.clear()
+
+            # One that computes as the run ends asks after it is over: it hears so too (web.Handler._program).
+            def computes(ask):
+                self.app.cancelled.set()
+                time.sleep(0.45)
+                self.assertIsNone(self.app.program)
+                page.at = self.app.ending[page.at.token]
+                ask({"op": "stage", "text": "On"})
+            page = Page(self.app, computes)
+            with patch.object(programs, "LET_GO", 3), self.assertRaises(app_mod.Cancelled):
+                self.make([row])
+            page.join(5)
+            ends()
+            self.assertEqual((page.over, stuck, self.app.ending), (True, [], {}))
+            self.app.cancelled.clear()
+
+            with patch.object(programs, "QUIET", 0.3):
+                Page(self.app, lambda ask: time.sleep(3))
+                with self.assertRaises(programs.Stopped):
+                    self.make([row])
+            ends()
+            self.assertEqual(stuck, [1], "a loop that asks for nothing")
+
+    def test_a_snapshot_is_never_written_into(self):
+        pack = package.Package(ipa())
+        self.addCleanup(pack.close)
+        pack.write("m", "log.txt", b"start")
+        kept = pack.snapshot()
+        for _ in range(2):
+            pack.write("m", "log.txt", b"+more", 5, new=False)
+            self.assertEqual(pack.read("log.txt"), b"start+more")
+            pack.restore(kept)
+            self.assertEqual(pack.read("log.txt"), b"start")
+
+    def test_a_program_the_page_cannot_hold(self):
+        """iOS ended the page's process as the program worked: not started over and over."""
+        row, pages = self.add(), []
+        memory = "one stopped. This device may not have the memory it needs. Nothing was changed."
+
+        def dies(ask):
+            pages[-1].gone = True
+            Page(self.app, dies) if len(pages) > 5 else pages.append(Page(self.app, dies))
+            ask({"op": "stage", "text": "never"})
+        pages.append(Page(self.app, dies))
+        with self.assertRaises(programs.Stopped) as e:
+            self.make([row])
+        self.assertEqual((str(e.exception), len(pages)), (memory, 3))
+        self.none_left()
+        # The page is gone and does not come back (Web.watch).
+        Page(self.app, lambda ask: setattr(self.app.program, "lost", True) or time.sleep(1))
+        with self.assertRaises(programs.Stopped) as e:
+            self.make([row])
+        self.assertEqual(str(e.exception), memory)
+
+    def test_the_memory_it_gets(self):
+        """What a program declares is cut to what this device has: the rest of it stays as it was."""
+        def memory(initial, most):
+            leb = lambda n: bytes([n & 127 | 128, n >> 7 & 127 | 128, n >> 14])
+            body = b"\1\1" + leb(initial) + leb(most)
+            return b"\0asm\1\0\0\0" + b"\5" + bytes([len(body)]) + body + b"\0\2\1x"
+        run = {"runtime": {"abi": "json-1", "access": ["ipa"], "outputs": []}}
+        page = 4096
+        calm = {"runtime": {"abi": "json-1", "outputs": []}}
+        self.assertEqual(modules.program(programs.fitted(memory(1, 65536), modules.program(memory(1, 65536), calm), 1024),
+                                         calm)[2:], (1, 1024))
+        for machine, ram, pages in (("iPhone12,8", 3 << 30, 6144), ("iPhone18,1", 12 << 30, 12288), ("iPad16,3", 16 << 30, 16384),
+                                    ("iPhone12,8", 1 << 30, 4096)):
+            with patch.object(programs.os, "sysconf", lambda n: page if n == "SC_PAGE_SIZE" else ram // page), \
+                    patch.object(programs.os, "uname", lambda: SimpleNamespace(machine=machine)):
+                code = memory(16, 65536)
+                fits = programs.fitted(code, modules.program(code, run))
+                self.assertEqual(modules.program(fits, run)[2:], (16, pages))
+                self.assertTrue(fits.endswith(b"\0\2\1x"))
+                small = memory(16, 300)
+                self.assertEqual(programs.fitted(small, modules.program(small, run)), small)
+                if pages < 16384:
+                    with self.assertRaisesRegex(ValueError, "more memory than this device has"):
+                        big = memory(pages + 1, 16384)
+                        programs.fitted(big, modules.program(big, run))
 
     def test_two_at_one_thing(self):
         rows = [self.add(), self.add("org.example.two")]
@@ -380,7 +498,7 @@ class Programs(unittest.TestCase):
     def test_info_plist(self):
         p = self.pack(**{"UIStatusBarStyle": "a", "UIStatusBarStyle~ipad": "b"})
         for bad in ({"CFBundleIdentifier": "x"}, {"CFBundleExecutable~ipad": "x"}, {"a b": 1}, {}, {"X": 1 << 80},
-                    {"X": {"$data": "?"}}, {"X": [None]}, {str(i): i for i in range(80)}):
+                    {"X": {"$data": "?"}}, {"X": [None]}, {"1": 1}):
             with self.assertRaises(package.PackageError, msg=bad):
                 p.set_info("m", bad)
         info = p.set_info("m", {"UIStatusBarStyle": "c", "Raw": {"$data": "AAE="}, "CFBundleVersion": None})

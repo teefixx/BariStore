@@ -27,7 +27,8 @@ Install, refresh and update sideloaded apps with a free Apple ID.</p>
 
 ## Install
 
-On an iPhone or iPad with iOS 27 or newer:
+On an iPhone or iPad with iOS 17.4 or newer (below iOS 27, pairing needs a file made once on a computer:
+[how](docs/pairing.md#below-ios-27-a-file-from-a-computer)):
 
 1. Get [a-Shell](https://apps.apple.com/app/id1473805438) or
    [a-Shell mini](https://apps.apple.com/app/id1543537943), and
@@ -53,14 +54,14 @@ On an iPhone or iPad with iOS 27 or newer:
 
 4. Type `baristore`. The store opens and guides you through the rest.
 
-Coming from Open Minis or rootshell? [Switching to a-Shell](docs/switching.md).
-
 ## Use
 
 | Command | |
 |---|---|
 | `baristore` | Opens the store. |
 | `baristore refresh` | Refreshes all apps, without opening the store. |
+| `baristore refresh MODULE` | Refreshes the apps on a module's devices, such as an Apple TV. |
+| `baristore expiry` | Says when each app expires (`--json` for a widget or a script). |
 | `baristore openjit APP` | Opens an app with JIT (`APP`: its identifier, as My Apps shows it). |
 | `baristore openjit lc APP` | Opens an app inside LiveContainer with JIT (`APP`: its identifier, as My Apps › In LiveContainer shows it). |
 | `baristore update` | Updates BariStore. |
@@ -72,7 +73,8 @@ you like) and Open an app with JIT.
 
 ## What it does
 
-- **No computer, no second device:** pairing, signing and installing happen on the iPhone or iPad itself.
+- **No computer, no second device:** pairing, signing and installing happen on the iPhone or iPad itself. Below iOS 27
+  only the pairing file comes from a computer, once.
 - **All 3 app slots stay yours:** BariStore runs inside a-Shell or a-Shell mini.
 - **Refresh in seconds:** only the profiles are renewed, nothing is signed or sent again. A refresh never changes
   an app's version; its one-line answer says how long the apps last.
@@ -94,20 +96,21 @@ you like) and Open an app with JIT.
   once.
 - **iPhone and iPad with one Apple ID:** export the certificate on one (a .bscert, which AirDrop hands to Files, not
   to Settings), import it on the other.
+- **More than one Apple ID:** each app is refreshed with the one that signed it.
 - **Certificates:** sign with a .p12 and its profile, beside your Apple ID or instead of it: Install asks which.
   Apps keep their own identifier there, so their notifications come; profiles of your own for their extensions.
 - **Works with the other tools:** SideStore, AltStore, LiveContainer and StikDebug get the pairing file or the
-  certificate.
+  certificate; BariStore imports both from SideStore.
 - **[Modules](docs/modules/README.md):** add sources, installation options, translations and Shortcuts in
   Options › Modules. Browse [Community Modules](https://github.com/barismd/BariStore-Modules) or import a .bsm file.
   [Review module permissions and file transfers](docs/modules/README.md#before-you-install) before installing.
   Run `baristore --safe-mode` to pause all modules and keep their settings.
-- **In your language:** the store and the website speak English, Spanish, Portuguese, French, Turkish, Russian,
-  Arabic, Chinese (Simplified and Traditional) and Japanese.
+- **In your language:** the store and the website speak English, Spanish, Portuguese, French, Italian, Dutch,
+  Turkish, Russian, Arabic, Chinese (Simplified and Traditional) and Japanese.
 - **Help from the store:** report a problem or suggest something in Options › Help: it opens on GitHub, with the
   log if you want.
 
 More: [BariStore Shortcuts](docs/shortcut.md) · [How it works](docs/how-it-works.md) ·
-[Pairing in a-Shell](docs/pairing.md) · [About users on Minis & rootshell](docs/switching.md)
+[Pairing in a-Shell](docs/pairing.md)
 
 MIT licence ([LICENSE](LICENSE)). Not affiliated with Apple.

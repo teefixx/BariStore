@@ -7,6 +7,7 @@ should see (exports) goes to ~/Documents/BariStore."""
 
 import json
 import os
+import shutil
 import threading
 
 
@@ -22,6 +23,15 @@ def home():
 
 def path(name):
     return os.path.join(home(), name)
+
+
+account = ""        # the Apple ID at work (accounts.py)
+
+
+def mine(name, ident=None):
+    """The path of a file each Apple ID has its own of; `ident`: whose, the one at work when None."""
+    ident = account if ident is None else ident
+    return path(os.path.join("accounts", ident, name) if ident else name)
 
 
 def exports():
@@ -53,17 +63,21 @@ def remove_tree(path):
         pass
 
 
-def write_private(target, data):
-    """Writes `data` whole or not at all (pairing records, sessions, keys):
-    to a file beside it, then in its place, readable by this user only."""
+def write_private(target, data, sync=True):
+    """Writes `data` (a text, bytes, or a file read a piece at a time) whole or not at all (pairing records, sessions,
+    keys): to a file beside it, then in its place, readable by this user only. Without `sync` iOS writes it to the disk in its own time: for many files at once."""
     os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
     tmp = target + "." + os.urandom(6).hex() + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "wb") as f:
-            f.write(data if isinstance(data, (bytes, bytearray)) else data.encode())
+            if hasattr(data, "read"):
+                shutil.copyfileobj(data, f, 1 << 20)
+            else:
+                f.write(data if isinstance(data, (bytes, bytearray)) else data.encode())
             f.flush()
-            os.fsync(f.fileno())
+            if sync:
+                os.fsync(f.fileno())
         os.replace(tmp, target)
     except BaseException:
         try:
@@ -118,11 +132,12 @@ def read_text(name, default=""):
 # whether setup is done, the anisette server chosen in Options ("" =
 # automatic), the anisette servers the user added, the sources whose news
 # is off, the proxy kept and whether it is used (else the environment's, if any;
-# off for one kept by 1.6.4-alpha.1 or 2, which did not try it).
+# off for one kept by 1.6.4-alpha.1 or 2, which did not try it), the Apple
+# ID in use (accounts.py), the version whose news the user saw (update.py).
 DEFAULTS = {"theme": "system", "language": "", "oled": True, "increased_memory": False,
-            "remove_extensions": False, "install_main_profile": "", "keep_id": True, "setup_done": False,
+            "remove_extensions": False, "watch_app": False, "install_main_profile": "", "keep_id": True, "setup_done": False,
             "anisette": "", "anisette_servers": [], "fallback_auto": True, "fallback_manual": False,
-            "jit_scripts": {}, "news_off": [], "proxy": "", "proxy_on": False}
+            "jit_scripts": {}, "news_off": [], "proxy": "", "proxy_on": False, "account": "", "version_seen": ""}
 
 _settings_lock = threading.Lock()
 
@@ -136,10 +151,7 @@ def _merge(into, patch):
 
 
 def settings():
-    return normalized_settings(read_json(path("settings.json")))
-
-
-def normalized_settings(saved):
+    saved = read_json(path("settings.json"))
     s = json.loads(json.dumps(DEFAULTS))
     if saved is not None:
         _merge(s, json.loads(json.dumps(saved)))

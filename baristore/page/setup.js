@@ -20,16 +20,40 @@ async function setLanguage(code) {
   const r = await saved;
   if (!r.ok) toast(r.message, true);
 }
-/** The device's iOS, when BariStore could read it: below 27 its RemotePairing cannot pair with BariStore. */
-function oldIos() {
-  const major = parseInt(String(S.ios || ""), 10);
-  return major > 0 && major < 27 ? S.ios : "";
+/** SideStore hands over its certificate (it asks first) or its pairing file, and opens BariStore again with it. */
+const fromSideStore = (what) => actShown("sidestore", { what });
+/** A pairing file that is there already stands for pairing in Settings. */
+function readyPairing() {
+  modulePick(t("Pairing file"), [
+    { name: t("Choose the pairing file"), icon: sq("plus", COLOURS.indigo), run: choosePairingFile },
+    { name: t("Import from SideStore"), note: "SideStore 0.6.4+", icon: sq("bag", COLOURS.purple), run: () => fromSideStore("pairing") }]);
+}
+/** Whether the device's iOS, when BariStore could read it, is below `major.minor` (a version read without its minor is
+ *  not). Below 17.4 there is no way to it; below 27 its Settings pairs with no app: a computer makes the file. */
+function iosBelow(major, minor) {
+  const [a, b = 99] = String(S.ios || "").split(".").map(Number);
+  return a > 0 && (a < major || (a === major && b < minor));
+}
+const pairsByFile = () => iosBelow(27, 0);
+/** How a computer makes the pairing file, and where it is chosen (setup and Options › Pairing). */
+function pairingFileSteps() {
+  return `<ol class="actions">
+    <li>${t("On a computer, get <b>idevice_pair</b>:")}<div class="cmd"><code dir="ltr">github.com/jkcoxson/<wbr>idevice_pair</code><button class="get" onclick="copyText('https://github.com/jkcoxson/idevice_pair')">${t("Copy")}</button></div></li>
+    <li>${t("Connect this device by cable. Under <b>Remote pairing</b>, click <b>Create</b>, then <b>Save to file</b>.")}</li>
+    <li>${t("Send the file to this device and choose it here.")}</li></ol>`;
+}
+function choosePairingFile() {
+  pickFile("", (name, data, file) => {
+    if (file.size > 1 << 20) { toast("That is not a pairing file.", true); return; }
+    actShown("import_pairing", { data });
+  });
 }
 /** Setup's connection check: its last answer, and whether one runs (one at a time; a failing one takes under 2 s). */
-let vpnMessage = "", checking = false;
+let vpnMessage = "", checking = false, checkedAt = 0;
 async function check(tapped) {
   if (checking) return;
   checking = true;
+  checkedAt = Date.now();
   if (tapped) render();
   try { const r = await act("check"); vpnMessage = r.ok ? "" : r.message; }
   finally { checking = false; render(); }
@@ -56,16 +80,16 @@ function setupDone() {
   act("settings", { settings: { setup_done: true } });
 }
 VIEWS.setup = () => {
-  const st = S.setup, step = setupStep(), old = oldIos();
+  const st = S.setup, step = setupStep(), old = iosBelow(17, 4);
   const dots = [1, 2, 3, 4].map((n) => `<i class="${n < step ? "done" : n === step ? "on" : ""}"></i>`).join("");
   const top = `<div class="top"><img src="logo.png" alt=""><b>BariStore</b>${old ? "" : `<div class="steps" aria-label="${t("Step {0} of {1}", step, 4)}">${dots}</div>`}</div>`;
   const again = st.paired || st.signed_in || st.enterprise.length
     ? `<button class="textbtn bad" onclick="confirmStartAgain()">${t("Start again")}</button>` : "";
   if (old) {
     return `<div class="setup">${top}<div style="margin-top:12vh">${sq("warn", COLOURS.orange)}</div>
-      <h1>${t("BariStore needs iOS 27")}</h1>
-      <p class="lead">${t("This device has iOS {0}. BariStore pairs with iOS 27 and later: update the device in {1}, then type <b>baristore</b> in {2} again.",
-        esc(old), t("Settings › General › Software Update"), APP)}</p>
+      <h1>${t("BariStore needs iOS 17.4")}</h1>
+      <p class="lead">${t("This device has iOS {0}. Update it in {1}, then type <b>baristore</b> in {2} again.",
+        esc(S.ios), t("Settings › General › Software Update"), APP)}</p>
       <div class="end">${languagePicker()}</div></div>`;
   }
   let body = "";
@@ -84,15 +108,21 @@ VIEWS.setup = () => {
       ${known && !offWifi && !noVpn ? `<div class="notice bad">${esc(tr(vpnMessage))}</div>` : ""}
       <div class="wait" style="margin-top:18px"><span class="dot"></span>${t("BariStore checks every few seconds.")}</div>
       <div class="end"><button class="btn sec" onclick="check(true)" ${checking ? "disabled" : ""}>${checking ? t("Checking…") : t("Check again")}</button>
-        ${languagePicker()}
-        <button class="textbtn" onclick="openSwitchIn()">${t("Switching from another version?")}</button>${again}</div>`;
+        ${languagePicker()}${again}</div>`;
+  } else if (step === 2 && pairsByFile()) {
+    body = `<h1>${t("Pair this device")}</h1>
+      <p class="lead">${t("Below iOS 27, a computer makes the pairing file, once.")}</p>
+      <div style="margin-top:20px">${pairingFileSteps()}</div>
+      <div class="end"><button class="btn" onclick="choosePairingFile()">${ic("link")}${t("Choose the pairing file")}</button>
+        <button class="textbtn" onclick="fromSideStore('pairing')">${t("Import from SideStore")}</button>${again}</div>`;
   } else if (step === 2) {
     body = `<h1>${t("Pair this device")}</h1>
       <p class="lead">${t("Enable Developer Mode in {0}. After a restart, run <b>baristore</b> in {1} and pair again.", t("Settings › Privacy & Security › Developer Mode"), APP)}</p>
       <details><summary>${t("Developer Mode missing?")}</summary>
         <p>${t("Start pairing to reveal it. The floating window shows the code.")} ${t("If the floating window pauses, tap its play button.")}</p></details>
       ${settingsDrawing()}
-      <div class="end"><button class="btn" onclick="startPairing()">${ic("link")}${t("Start pairing")}</button>${again}</div>`;
+      <div class="end"><button class="btn" onclick="startPairing()">${ic("link")}${t("Start pairing")}</button>
+        <button class="textbtn" onclick="readyPairing()">${t("Continue with an existing pairing file")}</button>${again}</div>`;
   } else if (step === 3) {
     body = `<h1>${t("Apple ID")}</h1>
       <p class="lead">${t("Sign in with your Apple ID. A free one is enough.")}</p>
@@ -264,95 +294,4 @@ VIEWS.loopback = (p) => {
 function openOut(url) { act("open_link", { url }).then((r) => { if (!r.ok || !r.message) toast(r.message || "Safari did not open.", true); }); }
 function addClashMiProfile() {
   act("clashmi_profile").then((r) => { if (!r.ok || !r.message) toast(r.message || "Clash Mi did not open. Get it from the App Store first.", true); });
-}
-
-// ---------------------------------------------------------------- switching from Open Minis or rootshell
-// Their last builds (1.1.3, 1.2.4) make one file of everything they keep, locked with a password the user chose
-// (Options › Switch to a-Shell); here it is taken in place of setup (switch.py). The file comes from a-Shell's folder
-// in Files (found by BariStore), from the file picker, or pasted (their page can copy it when no share sheet opens).
-function openSwitchIn() { push({ kind: "switchin" }); }
-OPEN.switchin = (p) => {
-  Object.assign(p, { files: null, text: "", name: "", path: "", pw: "", paste: false, busy: false, show: false });
-  act("switch_files").then((r) => {
-    p.files = r.ok ? r.files : [];
-    if (!p.text && !p.path && p.files.length) { p.path = p.files[0].path; p.name = p.files[0].name; }
-    render();
-  });
-};
-VIEWS.switchin = (p) => {
-  const when = (ts) => new Date(ts * 1000).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const found = (p.files || []).map((f) => `<button class="li tap" data-path="${esc(f.path)}" data-name="${esc(f.name)}" onclick="useFoundSwitch(this.dataset.path, this.dataset.name)">
-      ${sq("box", COLOURS.blue)}<div class="grow"><div class="ell">${esc(f.name)}</div><div class="muted small">${esc(f.where)} · ${esc(when(f.made))}</div></div>
-      ${p.path === f.path ? ic("check", "check") : ""}</button>`).join("");
-  const chosen = p.path ? "" : p.text ? `<div class="notice">${esc(p.name || t("Pasted"))}: <span dir="ltr">${Math.ceil(p.text.length / 1000)} KB</span></div>` : "";
-  return pageHtml(t("Switching to {0}", APP), `<p class="foot" style="padding-top:0">${t("From BariStore on Open Minis or rootshell: there, <b>Options › Switch to a-Shell</b> makes one file of everything (Apple ID session, certificate, pairing, apps, sources). Take it here with its password: no setup, no pairing, no sign-in.")}</p>
-    ${lab(t("The file"))}
-    ${p.files === null ? `<div class="card"><div class="empty">${t("Looking in {0}'s folder…", APP)}</div></div>`
-      : found ? `<div class="card ics">${found}</div>` : foot(t("No switch file in {0}'s folder (On My iPhone › {0}).", APP))}
-    <div class="btns" style="flex-direction:row"><button class="btn sec" onclick="chooseSwitchFile()">${t("Choose the file")}</button>
-      <button class="btn sec" onclick="pasteSwitch()">${t("Paste it")}</button></div>
-    ${p.paste ? `<div class="card" style="margin-top:12px"><textarea id="swtext" class="field" style="min-height:110px" placeholder="${t("Paste the copied file here")}"
-      oninput="const q = cur(); q.text = this.value; q.path = ''; q.name = ''"></textarea></div>` : ""}
-    ${chosen}
-    ${lab(t("Password"))}
-    <div class="card"><input class="field" id="swpw" type="${p.show ? "text" : "password"}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"
-      placeholder="${t("The file's password")}" oninput="cur().pw = this.value">
-      ${toggleRow("page:show", t("Show the password"), "", p.show)}</div>
-    ${foot(t("BariStore here then goes on where the other one was. Delete the file once it works."))}
-    <div class="btns"><button class="btn" onclick="switchIn()" ${p.busy ? "disabled" : ""}>${p.busy ? t("Switching…") : t("Switch")}</button></div>`);
-};
-function useFoundSwitch(path, name) { Object.assign(cur(), { path, name, text: "", paste: false }); render(); }
-function chooseSwitchFile() {
-  pickFile("", (file) => {
-    if (file.size > 32 << 20) { toast("That is not a switch file: it is too big.", true); return; }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const p = cur();
-      if (p.kind !== "switchin") return;
-      Object.assign(p, { text: String(reader.result), name: file.name, path: "", paste: false });
-      render();
-    };
-    reader.onerror = () => toast("That file cannot be read.", true);
-    reader.readAsText(file);
-  }, "file");
-}
-function pasteSwitch() { Object.assign(cur(), { paste: true, path: "" }); render(); setTimeout(() => $("#swtext")?.focus(), 60); }
-async function switchIn() {
-  const p = cur();
-  if (p.busy) return;
-  if (!p.path && !p.text.trim()) { toast("Choose the switch file first.", true); return; }
-  if (!p.pw) { toast("Type the file's password.", true); return; }
-  p.busy = true;
-  render();
-  let r;
-  try {
-    const res = await timed(T + "/api/switch", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: p.path ? "" : p.text.trim(), path: p.path, password: p.pw.normalize("NFC") }) }, 120000);
-    r = await res.json();
-  } catch (e) {
-    r = { ok: false, message: notAnswering() };
-  }
-  p.busy = false;
-  if (!r.ok) { render(); toast(r.message, true); return; }
-  document.querySelectorAll(".toast").forEach((el) => el.remove());
-  stacks.setup = [{ kind: "setup" }];
-  tab = "featured";
-  await poll();
-  render();
-  switched(r);
-  // The sources that came with it.
-  act("catalog_refresh").then(() => setTimeout(loadCatalog, 800));
-}
-/** What came with the switch file. */
-function switched(r) {
-  // switch.summary's parts: "paired with …", "signed in as …", "3 apps".
-  const what = String(r.what || "").split(", ").map((part) => {
-    const n = /^(\d+) apps?$/.exec(part);
-    return n ? plural(+n[1], "app") : tr(part);
-  }).join(t(", "));
-  inform({ title: t("Welcome to {0}", APP), ok: r.done ? t("Open the store") : t("OK"),
-    html: `<p>${t("Everything from BariStore on {0} is here: {1}.", esc(tr(r.origin)), esc(what))}</p>
-      <p class="muted">${r.deleted ? t("The switch file was deleted: nothing needs it any more.") : t("Delete the switch file in the Files app now: nothing needs it any more.")}</p>
-      <p class="muted">${t("From now on use this BariStore: it keeps your apps signed. The old one can be deleted.")}</p>
-      ${r.done ? "" : `<p class="warn">${t("Finish setup on this page: the file did not hold everything.")}</p>`}` });
 }

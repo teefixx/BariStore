@@ -428,6 +428,39 @@ class Devices(unittest.TestCase):
                          "This app is not signed: it cannot be installed as it is.")
         self.assertEqual(self.fakes.sent, [])
 
+    def test_a_shortcut_refreshes_every_device(self):
+        """`baristore refresh MODULE`: only once the user turned it on for the module; no program of its, no page; one
+        line for all its devices, one that does not answer named in it. A module's update keeps the switch."""
+        from baristore import main, modules
+        out = []
+
+        def run(*args):
+            out.clear()
+            with patch.object(main, "say", out.append), patch.object(main, "held"), \
+                    patch.object(app_mod, "App", lambda: self.app):
+                return main.refresh_command(list(args), None, False), out[-1]
+        self.assertEqual(run(MID), (1, "Couldn't refresh the apps. " + modules.UNASKED))
+        self.app.modules.request(self.app, {"op": "unasked", "id": MID, "value": True})
+        self.assertEqual(run("org.example.none"), (1, "Couldn't refresh the apps. Module disabled."))
+        self.assertEqual(run(MID)[0], 1)            # never allowed to use other devices: asked on the page alone
+        tv, pad = self.paired(), self.with_pad()
+        self.assertEqual(run(MID), (0, "No apps to refresh."))
+        for d in (tv, pad):
+            d.save_apps([install.Installed(bundle_id="org." + d.kind, name=d.kind, cert_serial="x")])
+        seen = []
+
+        def renew(app, d, report, only=""):
+            seen.append(d.name)
+            if d.tv:
+                raise devices.DeviceError(devices.SAME_WIFI % d.name)
+            report.done(d.apps()[0])
+        with patch.object(devices, "renew", renew):
+            self.assertEqual(run(MID), (1, "1 app refreshed. Not refreshed: Living Room (Living Room does not answer. "
+                                           "Turn it on, on the same Wi-Fi as this device)."))
+        self.assertEqual(sorted(seen), ["Ada's iPad", "Living Room"])
+        self.add(version="9.0.0")
+        self.assertTrue(modules.unasked(MID))
+
     def test_a_refresh_with_an_apple_id(self):
         """New profiles alone where they do; one whose certificate changed is signed and sent again; one whose IPA is
         gone, or that fails, is named and stops none of the others; Cancel keeps what was done."""
@@ -454,7 +487,7 @@ class Devices(unittest.TestCase):
         with patch.object(self.app, "job", lambda signer, other, s: Is(session=s, team=Is(id="T"), shared=[Is()])), \
                 patch.object(self.app, "ensure_shared", lambda job: None), patch.object(self.app, "portal", lambda job: None), \
                 patch.object(install, "fetch_profiles", lambda *a: None), patch.object(devices, "put", sent), \
-                patch.object(install, "install_profiles", lambda device, fetched, step: [
+                patch.object(install, "install_profiles", lambda device, fetched, step, team: [
                     ("ok", later, "new"), again, again, again]):
             said["all"] = self.run_task(lambda a: devices.refresh(a, devices.find(MID, d.id)))
             self.assertEqual([(e.name, e.expires == later) for e in d.apps()][:1], [("A", True)])
@@ -526,13 +559,13 @@ class Devices(unittest.TestCase):
             def read_dir(self, path):
                 return [n[len(path) + 1:] for n in files if n.startswith(path + "/")]
 
-            def read_file(self, path, limit):
+            def read_file(self, path, limit, at=0):
                 if path not in files:
                     raise services.ServiceError("AFC error 8")
-                return files[path][:limit]
+                return files[path][at:at + limit]
 
-            def write_file(self, path, f, total):
-                files[path] = f.read()
+            def write_file(self, path, f, total, at=None):
+                files[path] = f.read() if at is None else files[path][:at] + f.read()
 
             def remove(self, path):
                 del files[path]
@@ -541,7 +574,7 @@ class Devices(unittest.TestCase):
                 closed.append(1)
         asked = {}
 
-        def program(app, name, code, given, ops):
+        def program(app, name, code, given, ops, begin):
             asked.update(given)
             out = []
             for op, r, data in calls:
@@ -564,12 +597,24 @@ class Devices(unittest.TestCase):
                         ("document_write", {}, b"x"), ("document_write", {"path": "big"}, bytes(package.PIECE + 1))]
             said = press("note", NOTES)[0]
             self.assertEqual(files, {"/Documents/b": None, "/Documents/b/c.txt": b"two"})
-            for words in ("Not a path", "AFC error 8", "Name a file", "4 MB at most"):
+            for words in ("Not a path", "AFC error 8", "Name a file", "Write it in pieces of 4 MB"):
                 self.assertIn(words, said)
             self.assertEqual(len(closed), 2)
+            # A file of any size, a piece at a time; one too big for a piece is not cut in silence.
+            files["/Documents/big"] = b"ab" * (package.PIECE // 2) + b"cd"
+            calls[:] = [("document_read", {"path": "big"}, b"")]
+            self.assertIn("Read it in pieces of 4 MB", press("note", NOTES)[0])
+            calls[:] = [("document_read", {"path": "big", "at": package.PIECE, "length": 9}, b""),
+                        ("document_write", {"path": "big", "at": package.PIECE + 2}, b"ef")]
+            self.assertEqual(press("note", NOTES)[0], repr([b"cd", {}]))
+            self.assertEqual(files.pop("/Documents/big")[-4:], b"cdef")
+            with patch.object(buttons, "READ", 3):
+                calls[:] = [("document_read", {"path": "b/c.txt"}, b"")] * 2
+                self.assertIn("Too much to read", press("note", NOTES)[0])
             # Turned off in its settings: asked again before anything is read.
             m.request(self.app, {"op": "setting", "id": shop, "key": "documents", "value": False})
             self.replies[buttons.DOCUMENTS_WHY] = "Don't allow"
+            calls[:] = [("document_read", {"path": "gone"}, b"")]
             self.assertIn(modules.REFUSED, press("note", NOTES)[0])
             # On its other device: never a link, and the app there.
             d = self.paired()

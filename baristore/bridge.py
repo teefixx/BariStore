@@ -606,6 +606,26 @@ class Bridge:
                 log("bridge: could not load the page again (%s)" % e)
                 return False
 
+    def end_page(self):
+        """Ends the web process of the page, whatever runs in it, and loads the page again. Whether it could: what does
+        it is WebKit's own, not in its public API."""
+        kill = "_killWebContentProcessAndResetState"
+        if not self.on:
+            return False
+        with self.lock:
+            try:
+                with self.rt.pool():
+                    views = [v.web_view for v in self.views] + ([self.own.wv] if self.own else [])
+                    if not all(self.rt.responds(wv, kill) for wv in views):
+                        raise Missing("no method %s" % kill)
+                    for wv in views:
+                        self.rt.on_main(wv, kill)
+            except Exception as e:
+                log("bridge: could not end the page's process (%s)" % e)
+                return False
+        log("bridge: the page's process was ended")
+        return self.reload()
+
     def stop(self, to_terminal=False, keep=False):
         """Puts back all that was changed; with `to_terminal`, a-Shell's
         terminal comes back in front (every window's, M19). BariStore's own

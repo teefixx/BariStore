@@ -38,7 +38,7 @@ function openLink(l) {
     inform({ link: l.id, title: "This link cannot be opened.", message: l.error, html: linkText(l), run: done });
     return;
   }
-  if (l.steps) { done(); moduleSteps(l.steps); return; }
+  if (l.steps) { done(); moduleSteps(l.steps, l.unasked); return; }
   if (l.kind === "jit" || l.kind === "lcjit") {       // a Home Screen icon: the tap was the ask
     done();
     act("jit", { bundle_id: l.bundle_id, name: l.name, lc: l.kind === "lcjit" }).then((r) => { if (!r.ok) toast(r.message, true); });

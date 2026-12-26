@@ -3,6 +3,9 @@ import os
 import sys
 import base64
 import tempfile
+import threading
+import time
+import tracemalloc
 import zipfile
 import io
 import json
@@ -219,7 +222,7 @@ class Modules(unittest.TestCase):
         raw = base64.b64decode(manifest["wasm"])
         with self.assertRaises(ValueError):
             b.validate(dict(manifest, wasm=base64.b64encode(raw.replace(bytes([5,4,1,1,1,1]),
-                                                                        bytes([5,4,1,1,1,17]))).decode()))
+                                                                        bytes([5,6,1,1,0x81,8,0x81,8]))).decode()))
         row = dict(id=mid, values=dict(edition=1), output=dict(resources={"edition.txt":"Notes Edition"}))
         original = manifest["targets"][0]
         for output in [{"rename":"Undeclared"}, {"resources":{"../evil.txt":"unsafe"}}, {"resources":{"/evil.txt":"unsafe"}},
@@ -265,6 +268,61 @@ class Modules(unittest.TestCase):
         for changes in [dict(info={"CFBundleIdentifier":"org.changed"}),dict(entitlements={"get-task-allow":True})]:
             with self.assertRaises(ValueError):
                 b.patch_options({}, changes)
+
+    def test_a_vpns_own_addresses(self):
+        h = sys.modules["baristore.http"]
+        asked = []
+
+        class Answer:
+            ok, status = True, 200
+
+            def __init__(self, data):
+                self.data = data
+
+            def json(self):
+                if isinstance(self.data, Exception):
+                    raise self.data
+                return self.data
+
+        def look(local, *answers):
+            asked.clear()
+            h._asked.clear()
+            answers = iter(answers)
+
+            def get(client, url, **kw):
+                asked.append(url)
+                return Answer(next(answers))
+            with patch.object(h.socket, "getaddrinfo", return_value=[(0, 0, 0, 0, (local, 443))]), \
+                 patch.object(h.Client, "get", get):
+                found = b.on_the_internet("example.org")
+                self.assertEqual(b.on_the_internet("example.org"), found)       # not asked for again
+                return found
+
+        def dns(kind, *found):
+            return {"Answer": [{"type": 5, "data": "cdn.example.org."}] + [{"type": kind, "data": a} for a in found]}
+        self.assertEqual(look("8.8.8.8"), "8.8.8.8")
+        self.assertEqual(asked, [])                     # an honest DNS is enough
+        self.assertEqual(look("172.19.0.7", dns(1, "185.199.108.133")), "185.199.108.133")
+        self.assertEqual(asked, ["https://1.1.1.1/dns-query?name=example.org&type=A"])
+        self.assertEqual(look("198.18.0.7", {}, dns(28, "2606:50c0:8000::154")), "2606:50c0:8000::154")
+        self.assertEqual(look("172.19.0.7", h.HttpError("no"), dns(1, "185.199.108.133")), "185.199.108.133")
+        self.assertTrue(asked[1].startswith("https://8.8.8.8/"))
+        for answers in ([dns(1, "192.168.1.1")], [dns(1, "185.199.108.133", "10.0.0.1")], [dns(1, "nonsense")],
+                        [{}, {}], [[], []], [h.HttpError("no")] * 2):
+            with self.assertRaises(ValueError):         # one of the Wi-Fi stays refused
+                look("172.19.0.7", *answers)
+
+    def test_a_repository_names_the_file_it_lists(self):
+        data = package()
+        for sha, right in ((b.digest(data), True), ("0" * 64, False)):
+            listing = {"schema": 1, "modules": [{"id": MID, "name": "Notes", "url": "https://example.org/a.bsm", "sha256": sha}]}
+            with patch.object(b, "download", lambda url, *a: data if url.endswith(".bsm") else json.dumps(listing).encode()):
+                row = self.m.request(None, {"op": "catalog"})["items"][0]
+                if right:
+                    self.assertEqual(self.m.request(None, {"op": "preview", **row})["preview"]["hash"], sha)
+                else:
+                    with self.assertRaisesRegex(ValueError, "The file changed."):
+                        self.m.request(None, {"op": "preview", **row})
 
     def test_provider_session_and_alternate_build(self):
         data = package()
@@ -409,6 +467,136 @@ class Modules(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.selected(row["key"],0,row["versions"][0]["offer"])
 
+    def test_a_module_may_be_a_whole_store(self):
+        """No count of apps, news or options is refused; the page gets each app once."""
+        apps = [dict(name="App %d" % i, ipa="https://example.org/%d.ipa" % i, bundleID="org.demo.app%d" % i,
+                     description="Words " * 60, screenshots=["https://example.org/%d-%d.png" % (i, n) for n in range(8)])
+                for i in range(2000)]
+        self.add(featured=apps, folder=[a["bundleID"] for a in apps],
+                 news=[dict(title="News %d" % i, body="x") for i in range(300)],
+                 installOptions=[dict(id="o%d" % i, title="O%d" % i, changes=dict(info={"Key%d" % i: True}))
+                                 for i in range(60)])
+        row = b.model()["items"][0]
+        self.assertEqual([a["bundle_id"] for a in row["offers"]], [a["bundleID"] for a in apps])
+        self.assertEqual(len(row["offers"][0]["screenshots"]), 8)
+        self.assertEqual(row["manifest"]["featured"][5], dict(bundleID=apps[5]["bundleID"], ipa=apps[5]["ipa"]))
+        self.assertEqual((len(row["manifest"]["news"]), len(row["controls"])), (300, 61))
+        with self.assertRaisesRegex(ValueError, "too big"):
+            self.m.preview(package(description="x", news=[dict(title="x", body=os.urandom(9000).hex())] * 300))
+
+    def test_big_plans_are_made_at_once(self):
+        """Thousands of files or keys take a moment, not minutes: the store waits for the plan."""
+        files = {"Files/%d.txt" % i: "" for i in range(20000)}
+        self.add(targets=[OTHER], installOptions=[dict(id="all", title="All", changes=dict(resources=files))])
+        self.add(id=OTHER, targets=[OTHER], installOptions=[
+            dict(id="key", title="Key", changes=dict(info={"K%d~ipad" % i: True for i in range(5000)})),
+            dict(id="one", title="One", changes=dict(resources={"files/7.TXT": "x"}))])
+        rows = [dict(id=MID, values=dict(all=1)), dict(id=OTHER, values=dict(key=1))]
+        began = time.monotonic()
+        self.assertEqual(len(self.m.plan(rows, OTHER)["changes"]["resources"]), 20000)
+        self.assertLess(time.monotonic() - began, 5)
+        rows[1]["values"] = dict(one=1)
+        with self.assertRaisesRegex(ValueError, "same option"):
+            self.m.plan(rows, OTHER)
+        for mid, key in ((MID, "A%d"), (OTHER, "B%d")):
+            self.add(id=mid, version="2.0.0", targets=[OTHER], installOptions=[
+                dict(id="o%d" % i, title="O", changes=dict(info={key % i: True})) for i in range(3000)])
+        began = time.monotonic()
+        plan = self.m.plan([dict(id=mid, values={"o%d" % i: 1 for i in range(3000)}) for mid in (MID, OTHER)], OTHER)
+        self.assertEqual(len(plan["changes"]["info"]), 6000)
+        self.assertLess(time.monotonic() - began, 2)
+
+    def test_an_archive_that_is_only_a_list(self):
+        """Refused by its end alone, before its list is read into memory."""
+        end = lambda size: b"PK\5\6" + bytes(8) + size.to_bytes(4, "little") + bytes(4) + b"\0\0"
+        with patch.object(b.zipfile, "ZipFile", side_effect=AssertionError("read")):
+            for data in (bytes(100) + end(b.LIMIT + 1), b"PK\6\7" + bytes(16) + end(10), end(b.LIMIT + 1) + b"comment",
+                         b""):
+                with self.assertRaises(ValueError):
+                    b.inspect(data)
+
+    def test_an_archive_with_a_comment(self):
+        """As `git archive` writes one."""
+        data = io.BytesIO(package())
+        with zipfile.ZipFile(data, "a") as z:
+            z.comment = b"0123456789abcdef"
+        self.assertEqual(b.inspect(data.getvalue())[0]["manifest"]["id"], MID)
+
+    def test_a_manifest_bigger_than_its_archive_says(self):
+        """No more of it is unpacked than was allowed for it."""
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("module.json", b" " * (200 << 20))
+        data = bytearray(data.getvalue())
+        at = data.rindex(b"PK\1\2") + 24
+        data[at:at + 4] = (100).to_bytes(4, "little")
+        tracemalloc.start()
+        try:
+            with self.assertRaises(ValueError):
+                b.inspect(bytes(data))
+            self.assertLess(tracemalloc.get_traced_memory()[1], 4 * b.LIMIT)
+        finally:
+            tracemalloc.stop()
+
+    def test_names_in_every_script(self):
+        for name in ("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\U0001F469\u200d\U0001F4BB Tools", "\u30ce\u30fc\u30c8\u3000A", "Prix\u00a0fixe"):
+            self.assertEqual(self.m.preview(package(name=name))["preview"]["manifest"]["name"], name)
+        for name in ("a\u202eb", "a\nb", "a\0b", "\u2066x"):
+            with self.assertRaises(ValueError):
+                self.m.preview(package(name=name))
+
+    def test_one_review_is_kept(self):
+        first, last = self.m.preview(package()), self.m.preview(package(id=OTHER))
+        self.assertEqual(list(self.m.pending), [last["token"]])
+        with self.assertRaises(ValueError):
+            self.m.commit(first["token"])
+        self.req("drop")
+        self.assertEqual(self.m.pending, {})
+
+    def test_a_program_of_the_page_that_does_not_stop(self):
+        ended = threading.Event()
+        self.a.page_stuck = ended.set
+        with patch.object(b, "STUCK", 0):
+            self.req("stuck", id=MID)
+            self.assertTrue(ended.wait(5))
+
+    def test_an_update_check_asks_only_for_what_changed(self):
+        class Answer:
+            def __init__(self, status, data=b""):
+                self.status, self.data = status, io.BytesIO(data)
+
+            def getheader(self, name, default=None):
+                return {"etag": '"one"'}.get(name.lower(), default)
+
+            def read(self, n=-1):
+                return self.data.read(n)
+
+            read1 = read
+
+        class Conn:
+            sent, answers = [], []
+
+            def __init__(self, *a, **k):
+                self.sock = None
+
+            def request(self, method, path, headers={}, **k):
+                Conn.sent.append(headers)
+
+            def getresponse(self):
+                return Conn.answers.pop(0)
+
+            def close(self):
+                pass
+        with patch.object(b, "dial"), \
+                patch.object(b.http.client, "HTTPSConnection", Conn), patch.object(b.ssl, "create_default_context"), \
+                patch.object(b.http.client.socket, "getaddrinfo", return_value=[(0, 0, 0, 0, ("8.8.8.8", 443))]):
+            Conn.answers[:] = [Answer(200, b"data"), Answer(304)]
+            etag = []
+            self.assertEqual((b.download(URL, etag=etag), etag), (b"data", ['"one"']))
+            self.assertIsNone(b.download(URL, etag=etag))
+        self.assertNotIn("If-None-Match", Conn.sent[0])
+        self.assertEqual(Conn.sent[1]["If-None-Match"], '"one"')
+
     def test_one_module_does_not_stop_the_others_updates(self):
         for mid in (MID, OTHER):
             self.add(id=mid)
@@ -429,7 +617,7 @@ class Modules(unittest.TestCase):
                 state.save_settings({"proxy": "http://10.0.0.2:80", "proxy_on": on})
                 with self.assertRaisesRegex(OSError, "stop"):
                     b.download(URL)
-                dial.assert_called_with("example.org", 443, 10, proxy, "8.8.8.8")
+                dial.assert_called_with("example.org", 443, 30, proxy, "8.8.8.8")
 
     def test_unsigned_never_automatic(self):
         self.add()

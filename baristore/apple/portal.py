@@ -123,7 +123,7 @@ def spki_matches(spki, pkcs1_public):
 
 def load_key():
     try:
-        with open(state.path("signing-key.der"), "rb") as f:
+        with open(state.mine("signing-key.der"), "rb") as f:
             return crypto.rsa_from_der(f.read())
     except (OSError, ValueError, TypeError):
         return None
@@ -135,7 +135,7 @@ def load_or_create_key():
         return key
     log("portal: generating a 2048-bit signing key")
     key = crypto.rsa_generate(2048)
-    state.write_private(state.path("signing-key.der"), crypto.rsa_to_der(key))
+    state.write_private(state.mine("signing-key.der"), crypto.rsa_to_der(key))
     return key
 
 
@@ -185,7 +185,8 @@ class Portal:
         h["X-Apple-I-Identity-Id"] = self.account.adsid
         return h
 
-    def call(self, endpoint, team=None, body=None):
+    def call(self, endpoint, team=None, body=None, watch=False):
+        """`watch`: the request is about an Apple Watch or a watch app: the iOS service, told watchOS."""
         platform = "" if endpoint == "listTeams" else "ios/"
         url = "https://developerservices2.apple.com/services/QH65B2/%s%s.action?clientId=XABBG36SBA" % (
             platform, endpoint)
@@ -197,6 +198,8 @@ class Portal:
         # Not listDevices: it lists every kind (as AltServer and Sidelight ask).
         if self.tv and endpoint in ("addDevice", "downloadTeamProvisioningProfile"):
             body.update({"DTDK_Platform": "tvos", "subPlatform": "tvOS"})
+        elif watch:
+            body["DTDK_Platform"] = "watchos"
         waits = list(RETRY_WAITS) if endpoint in READS else []
         while True:
             try:
@@ -240,12 +243,14 @@ class Portal:
         r = self.call("listTeams")
         return [Team(_s(t, "teamId"), _s(t, "name"), _s(t, "type"), is_free(t)) for t in _list(r, "teams")]
 
-    def ensure_device(self, team, udid, name):
-        """Registers the device unless the team already has it."""
+    def ensure_device(self, team, udid, name, watch=False):
+        """Registers the device unless the team already has it; whether it did."""
         norm = lambda u: u.replace("-", "").lower()
-        if any(norm(_s(d, "deviceNumber")) == norm(udid) for d in _list(self.call("listDevices", team), "devices")):
-            return
-        self.call("addDevice", team, {"deviceNumber": udid, "name": name})
+        listed = _list(self.call("listDevices", team, watch=watch), "devices")
+        if any(norm(_s(d, "deviceNumber")) == norm(udid) for d in listed):
+            return False
+        self.call("addDevice", team, {"deviceNumber": udid, "name": name}, watch)
+        return True
 
     def certificates(self, team):
         return _list(self.call("listAllDevelopmentCerts", team), "certificates")
@@ -319,7 +324,7 @@ class Portal:
         if listed is None:
             raise PortalError("This Apple ID does not list that certificate: it belongs to another Apple ID, or it "
                               "was revoked. Export it again where BariStore signs with it.")
-        state.write_private(state.path("signing-key.der"), crypto.rsa_to_der(key))
+        state.write_private(state.mine("signing-key.der"), crypto.rsa_to_der(key))
         return DevCert.listed(listed, cert_der, key).serial
 
     def app_ids(self, team):
@@ -369,8 +374,8 @@ class Portal:
             log("portal: the App Group was not assigned: %s" % e)
             return False
 
-    def profile(self, team, app):
-        r = self.call("downloadTeamProvisioningProfile", team, {"appIdId": app.id})
+    def profile(self, team, app, watch=False):
+        r = self.call("downloadTeamProvisioningProfile", team, {"appIdId": app.id}, watch)
         p = r.get("provisioningProfile") if isinstance(r.get("provisioningProfile"), dict) else {}
         if not isinstance(p.get("encodedProfile"), bytes):
             raise PortalError("Apple sent no provisioning profile.")
