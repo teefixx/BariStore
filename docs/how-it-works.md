@@ -179,6 +179,11 @@ LiveContainer its certificate, when Apple must be asked) asks you to **turn off 
 Airplane Mode asks nothing: the device is reached as it is. Pairing, the Shortcuts and BariStore's own checks ask
 for Wi-Fi (pairing cannot work without it: § Pairing).
 
+**On Wi-Fi without the loopback VPN** an install or an update started on the page does not stop: iOS runs one VPN at a
+time, and some reach GitHub only through another. It downloads and signs first, then waits at **Connect the loopback
+VPN** and goes on once it answers. With the loopback VPN on from the start the device is reached first, as always. A
+proxy (Options › Proxy, HTTP or SOCKS5) needs no change of VPN at all.
+
 ## Pairing
 
 a-Shell has no multicast entitlement. BariStore announces itself as a pairable host
@@ -243,6 +248,9 @@ A session stays open while BariStore runs and is checked before it is used again
     on the device, the install says so and offers **Install beside it** (under BariStore's identifier).
   - **Extension profiles:** a certificate's page takes more profiles of the same team; an extension whose App ID
     one of them is for is signed with it, the others with the certificate's own profile.
+  - **Apple TV:** the same page takes tvOS profiles of the same team and certificate. The apps of an Apple TV a module
+    pairs are signed with the one that lists it, a wildcard's before one App ID's, and last as long as it does. This
+    device need not be in them.
 
 ## Installing an app
 
@@ -268,8 +276,8 @@ A session stays open while BariStore runs and is checked before it is used again
    the watch is registered with your team, and the watch app gets an App ID and a watchOS profile of its own, with Use
    main profile too. watchOS does not take a free Apple ID's app from the device's Watch app, so BariStore sends it to
    the watch itself (`device/watch.py`): companion_proxy forwards the watch's lockdown, you tap **Trust** on the watch
-   once, and its streaming_zip_conduit installs the app. It takes a Series 9, Ultra 2, SE 3 or newer: signing leaves
-   the older watches' arm64_32 code out.
+   once, and its streaming_zip_conduit installs the app. Series 9, Ultra 2, SE 3 and newer run its arm64 code; Series 4
+   to 8 and the older SE only arm64_32, which not every app has: then the answer says so.
 9. **Afterwards:** SideStore, AltStore and StikDebug get the pairing file in their folder, and LiveContainer can get
    the certificate for its JIT-less mode.
 
@@ -278,13 +286,18 @@ A session stays open while BariStore runs and is checked before it is used again
 A free Apple ID's profiles last 7 days. **Refresh all** (My Apps, `baristore refresh`, or the Shortcut):
 
 - An app signed with the certificate BariStore still has only needs new profiles: Apple makes them and misagent
-  installs them. Nothing is downloaded, signed or sent, and it takes seconds.
+  installs them. Nothing is downloaded, signed or sent, and it takes seconds. BariStore looks at the app on the device
+  first: one that another tool installed again, or that is signed with an app group or a capability the new profile does
+  not have, is signed again instead.
 - An app whose App ID expired, or that is signed with another certificate, is signed and installed again over
   itself from the kept IPA. Its data stays. A refresh never changes an app's version: an IPA that was cleared is
   downloaded again only when its source still lists the version installed, and the download is checked against
   the version and build the app was signed from (an address whose file changed, as a nightly's does, gives
   another version). When the version is gone, the app is left as it is and the answer says to update it.
-- A free Apple ID's Apple Watch app is not renewed: its profile is on the watch. Install the app again.
+- A free Apple ID's Apple Watch app has its profile inside, on the watch: once it has less than four days left it is
+  signed and sent to the watch again. The device's app is left alone; a watch that is locked or away is said, and
+  the app counts as refreshed.
+- **Sign again** (My Apps › an app) signs and installs the whole app from the kept IPA at any time.
 - Apps deleted on the device are forgotten.
 - Once the new profiles are there, the same App ID's older ones of your team are removed from the device: iOS never does
   it, and they add up in Settings.

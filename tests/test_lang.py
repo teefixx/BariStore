@@ -252,6 +252,9 @@ class Catalogs(unittest.TestCase):
                     if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                         texts.append((node.lineno, arg.value))
             if name == "app":
+                from baristore.apple import anisette
+                texts += [(0, s) for s in (anisette.NO_ANSWER, anisette.NO_USE, anisette.ALONE_NO_ANSWER,
+                                           anisette.ALONE_NO_USE)]
                 texts += [(node.lineno, node.value.value) for node in tree.body if isinstance(node, ast.Assign)
                           and all(isinstance(t, ast.Name) and t.id.isupper() for t in node.targets)
                           and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)

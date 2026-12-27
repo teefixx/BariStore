@@ -785,7 +785,7 @@ def login(email, password, ask, status):
     * No URL bag from gsa.apple.com twice: Apple is not answering, which no
       other server changes (issue 53: "no anisette server answered" hid it)."""
     email = email.strip().lower()
-    last = Other("no anisette server answered")
+    last, silent = Other(anisette.NO_ANSWER), True
     refused, no_code, attempts, no_bag, mismatched = [], [], 0, 0, 0
     route = saved_route()
     anisette.refresh_routes()
@@ -800,7 +800,9 @@ def login(email, password, ask, status):
             # Apple's answer to an earlier one is kept (issue 40: the last
             # server's 502 was all a failed sign-in said).
             if not attempts:
-                last = Other(str(e))
+                silent = silent and isinstance(e, anisette.Unanswered)
+                last = Other(anisette.words(not silent))
+                last.__cause__ = e
             continue
         claims, remade, kept = list(anisette.CLAIMS), set(), None
         most = min(2 * IDENTITIES, mismatched + (IDENTITIES if len(anisette.routes()) > 1 else 2 * IDENTITIES))

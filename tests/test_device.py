@@ -1286,10 +1286,19 @@ class WatchInstall(unittest.TestCase):
             send()
             self.assertEqual(fake.pairs, 3)
             self.assertEqual(said, ["trust", "installing", "installing", "trust", "installing"])
-            fake.model = "Watch6,18"        # runs arm64_32 alone: told before it is asked to trust
+            fake.model = "Watch6,18"        # runs arm64_32 alone, which this app has not: told before it is asked to trust
             with self.assertRaises(watch.TooOld):
                 send()
             self.assertEqual((fake.pairs, len(said), fake.open), (3, 5, set()))
+            for code in (helpers.watch_macho(0x8000), helpers.fat(helpers.watch_macho(0x8000), helpers.macho(0x8000))):
+                with zipfile.ZipFile(ipa, "w") as z:
+                    z.writestr("Payload/A.app/Watch/W.app/W", code)
+                fake.results.append(done)
+                send()
+                self.assertEqual(fake.received[-1]["Payload/W.app/W"], code)
+            fake.model = "Watch3,4"
+            with self.assertRaises(watch.TooOld):
+                send()
         self.assertEqual(fake.errors, [])
 
 

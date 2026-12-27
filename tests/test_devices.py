@@ -202,6 +202,24 @@ class Devices(unittest.TestCase):
         devices.forget(MID, d.id)
         self.assertEqual((devices.of_module(MID), self.app.snapshot()["devices"]), ([], []))
 
+    def test_a_certificate_signs_for_an_apple_tv_with_its_tvos_profile(self):
+        """Issue 129: added on the certificate's page; without one the install says what is missing."""
+        import base64
+        cert, key = self.cert
+        self.ent = enterprise.save(p12.pkcs12(cert, key, "pw", "T"), "pw",
+                                   test_enterprise.profile(cert, Platform=["iOS"]), "")
+        d = self.paired()
+        self.assertIn("no profile for this Apple TV", self.install(d)[1])
+        self.assertEqual(self.fakes.sent, [])
+        tvos = lambda udid: base64.b64encode(test_enterprise.profile(
+            cert, Platform=["tvOS"], ProvisionsAllDevices=False, ProvisionedDevices=[udid])).decode()
+        with self.assertRaisesRegex(app_mod.TaskError, "your Apple TV"):
+            self.app.extension_profile(self.ent.serial, tvos("another"))
+        self.assertEqual(self.app.extension_profile(self.ent.serial, tvos(TV_UDID)), "*")
+        self.assertEqual(self.install(d), ("Notes is installed on Living Room.", None))
+        self.assertEqual(self.app.extension_profile(self.ent.serial, remove="*", tv=True), "removed")
+        self.assertIn("no profile for this Apple TV", self.install(d)[1])
+
     def test_two_devices_side_by_side(self):
         tv, pad = self.paired(), self.with_pad()
         self.assertIsNone(self.install(tv)[1])
@@ -246,7 +264,7 @@ class Devices(unittest.TestCase):
                                                              {"label": "Off", "changes": {"info": {"LSSupportsGameMode": False}}}]}]))["token"])
         lc, got = "com.kdt.livecontainer", []
         self.app.fetch = lambda v: ipa("lc.ipa", lc)
-        self.app.job, self.app.finish = lambda signer: None, lambda job: ""
+        self.app.job, self.app.finish = lambda signer, download: None, lambda job: ""
         self.app.sign_and_install = lambda job, path, opts, reuse, e: got.append((path, opts, e)) or "Done."
         for shown, copy in ((lc, ""), ("com.kdt.LiveContainer2", "LiveContainer2"), ("com.kdt.LiveContainer3", "LiveContainer3")):
             for index in (1, 2):
@@ -487,7 +505,7 @@ class Devices(unittest.TestCase):
         with patch.object(self.app, "job", lambda signer, other, s: Is(session=s, team=Is(id="T"), shared=[Is()])), \
                 patch.object(self.app, "ensure_shared", lambda job: None), patch.object(self.app, "portal", lambda job: None), \
                 patch.object(install, "fetch_profiles", lambda *a: None), patch.object(devices, "put", sent), \
-                patch.object(install, "install_profiles", lambda device, fetched, step, team: [
+                patch.object(install, "install_profiles", lambda device, fetched, step, team, entries: [
                     ("ok", later, "new"), again, again, again]):
             said["all"] = self.run_task(lambda a: devices.refresh(a, devices.find(MID, d.id)))
             self.assertEqual([(e.name, e.expires == later) for e in d.apps()][:1], [("A", True)])

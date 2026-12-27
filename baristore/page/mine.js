@@ -297,6 +297,7 @@ VIEWS.installed = (p) => {
     ${lab("JIT")}<div class="card">${jitScriptRow(i.bundle_id, t(JIT_NAMES[i.jit_auto] || "Attach only"))}</div>
     <div class="card ics">
       ${memoryButton ? action("turnOnMemory(this.dataset.id)", "cpu", COLOURS.orange, t("Turn on Increased Memory Limit")) : ""}
+      ${i.ipa ? action("signAgain(this.dataset.id)", "refresh", COLOURS.blue, t("Sign again")) : ""}
       ${action("changeIcon(this.dataset.id)", "image", COLOURS.green, t("Change icon"))}
       ${i.custom_icon || i.options.icon ? action("changeApp(this.dataset.id, { icon: '' }, 'its own icon')", "refresh", COLOURS.grey, t("Use its own icon again")) : ""}
       ${lc ? action("act('lc_certificate',{bundle_id:this.dataset.id,name:this.dataset.name})", "cert", COLOURS.purple, t("Give it the certificate")) : ""}
@@ -335,6 +336,16 @@ function changeApp(id, change, what) {
     ok: i.ipa ? "Sign again" : "Keep it", run: async () => {
       const r = await act("app_options", { bundle_id: id, name: i.name, ...change });
       if (!r.ok || r.message !== "started") toast(r.message, !r.ok);
+    } });
+}
+/** The whole app again from the IPA kept, for one that no longer opens though its profiles are new. */
+function signAgain(id) {
+  const i = installedOf(id);
+  if (!i) return;
+  ask({ title: t("Sign {0} again?", i.name), message: t("{0} is signed and installed again. Its data and App IDs stay.", i.name),
+    ok: "Sign again", run: async () => {
+      const r = await act("sign_again", { bundle_id: id, name: i.name });
+      if (!r.ok) toast(r.message, true);
     } });
 }
 function turnOnMemory(id) { changeApp(id, { increased_memory: true }, "Increased Memory Limit"); }

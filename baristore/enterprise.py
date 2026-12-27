@@ -29,7 +29,8 @@ class Profile:
     """A provisioning profile: made for a team, for an App ID (one, or a
     wildcard; `no_app_id` when it names none) and for certificates. An
     extension profile is one made for the certificate's team and certificate,
-    for an extension's App ID."""
+    for an extension's App ID; one for tvOS (`tv`) signs the apps of an Apple
+    TV (issue 129)."""
 
     def __init__(self, data, no_app_id=""):
         self.data = data
@@ -43,6 +44,16 @@ class Profile:
         self.app_id = app_id[len(prefix):] if isinstance(app_id, str) and app_id.startswith(prefix) else no_app_id
         self.name = self.plist.get("Name") if isinstance(self.plist.get("Name"), str) else self.app_id
         self.expires = der.unix(self.plist.get("ExpirationDate"))
+        platforms = self.plist.get("Platform")
+        platforms = platforms if isinstance(platforms, list) else []
+        self.tv = "tvOS" in platforms and "iOS" not in platforms
+        self.other_platform = bool(platforms) and "tvOS" not in platforms
+
+    def covers(self, udid):
+        """Whether it is for every device, or lists this one."""
+        listed = self.plist.get("ProvisionedDevices")
+        return self.plist.get("ProvisionsAllDevices") is True or isinstance(listed, list) and any(
+            isinstance(d, str) and d.lower() == udid.lower() for d in listed)
 
 
 class Enterprise(Profile):
@@ -57,6 +68,7 @@ class Enterprise(Profile):
         self.name = der.name_value(self.info.subject, "2.5.4.3") or "certificate"
         self.serial = self.info.serial.hex()
         self.extensions = []        # Profile each, the most particular App ID first (`for_extension`)
+        self.tv_profiles = []       # those for tvOS, in the same order (`for_tv`)
 
     def one_app(self):
         """A profile for one App ID (not `TEAM.*` or `TEAM.prefix.*`): every
@@ -74,6 +86,19 @@ class Enterprise(Profile):
                 return p
         return None
 
+    def for_tv(self, udid):
+        """This certificate as it signs for the Apple TV `udid`: with the
+        tvOS profile of the most App IDs that covers it, the others for their
+        extensions; else with its own profile, where that may cover it."""
+        fit = [p for p in self.tv_profiles if p.covers(udid) and not 0 < p.expires < time.time()]
+        if fit:
+            tv = Enterprise(self.cert_der, self.key, fit[-1].data)
+            tv.extensions = fit[:-1]
+            return tv
+        if self.other_platform or not self.covers(udid):
+            raise EnterpriseError("This certificate has no profile for this Apple TV. Add one in Options › Added certificates.")
+        return self
+
     def until(self, main, ids):
         """When an app signed now, `main` with the identifiers `ids` of its
         bundles, would end (0: no end)."""
@@ -86,7 +111,8 @@ class Enterprise(Profile):
         return {"memory": self.entitlements.get("com.apple.developer.kernel.increased-memory-limit") is True, "serial": self.serial, "name": self.name, "team": self.team, "team_name": self.team_name, "app_id": self.app_id,
                 # The first of them to end: the certificate, its profile or an extension profile (feature 12).
                 "expires": min(ends) if self.expires and ends else 0,
-                "extensions": [{"app_id": p.app_id, "name": p.name, "expires": p.expires} for p in self.extensions]}
+                "extensions": [{"app_id": p.app_id, "name": p.name, "expires": p.expires, "tv": p.tv}
+                               for p in self.extensions + self.tv_profiles]}
 
 
 def _specific(p):
@@ -108,10 +134,12 @@ def _read(folder):
     for name in names:
         try:
             with open(os.path.join(folder, EXTENSIONS, name), "rb") as f:
-                ent.extensions.append(Profile(f.read()))
+                p = Profile(f.read())
         except (OSError, bundle.BundleError):
             continue
+        (ent.tv_profiles if p.tv else ent.extensions).append(p)
     ent.extensions.sort(key=_specific)
+    ent.tv_profiles.sort(key=_specific)
     return ent
 
 
@@ -168,16 +196,13 @@ def checked_file(kind, data):
         raise EnterpriseError("The profile's file is not a provisioning profile.")
 
 
-def _fits(plist, cert, expires, udid):
-    """A profile made for `cert`, not expired, covering this device."""
-    listed = plist.get("DeveloperCertificates")
+def _fits(p, cert):
+    """A profile made for `cert`, not expired."""
+    listed = p.plist.get("DeveloperCertificates")
     if not isinstance(listed, list) or not any(bytes(c) == cert for c in listed if isinstance(c, (bytes, bytearray))):
         raise EnterpriseError("The profile was not made for this certificate.")
-    if expires and expires < time.time():
+    if p.expires and p.expires < time.time():
         raise EnterpriseError("The profile has expired.")
-    devices = plist.get("ProvisionedDevices")
-    if plist.get("ProvisionsAllDevices") is not True and not (isinstance(devices, list) and udid in devices):
-        raise EnterpriseError("The profile does not include this device.")
 
 
 def save(p12_data, password, profile, udid):
@@ -195,7 +220,11 @@ def save(p12_data, password, profile, udid):
         raise EnterpriseError("That is not a provisioning profile (%s)." % e)
     if ent.info.not_after and ent.info.not_after < time.time():
         raise EnterpriseError("The certificate has expired.")
-    _fits(ent.plist, cert, ent.expires, udid)
+    _fits(ent, cert)
+    if ent.tv:
+        raise EnterpriseError("This profile is for an Apple TV. Add this device's first, then this one on the certificate's page.")
+    if not ent.covers(udid):
+        raise EnterpriseError("The profile does not include this device.")
     if not ent.team:
         raise EnterpriseError("The profile names no team.")
     _moved_in()
@@ -207,9 +236,10 @@ def save(p12_data, password, profile, udid):
     return ent
 
 
-def add_extension_profile(serial, data, udid):
-    """An extension profile kept with its certificate (feature 12), in place
-    of one for the same App ID; the Profile."""
+def add_extension_profile(serial, data, udid, tvs=()):
+    """An extension profile (feature 12) or a tvOS one (issue 129) kept with
+    its certificate, in place of one for the same App ID; the Profile.
+    `udid`: this device's; `tvs`: those of the Apple TVs paired here."""
     ent = load(serial)
     if ent is None:
         raise EnterpriseError("That certificate is no longer in BariStore.")
@@ -220,23 +250,28 @@ def add_extension_profile(serial, data, udid):
         raise EnterpriseError("That is not a provisioning profile (%s)." % e)
     if p.team != ent.team or not p.app_id:
         raise EnterpriseError("The profile is for another team.")
-    _fits(p.plist, ent.cert_der, p.expires, udid)
+    _fits(p, ent.cert_der)
+    if p.tv and tvs and not any(p.covers(u) for u in tvs):
+        raise EnterpriseError("The profile does not include your Apple TV.")
+    if not p.tv and not p.covers(udid):
+        raise EnterpriseError("The profile does not include this device.")
     folder = os.path.join(state.path(DIR), serial, EXTENSIONS)
     os.makedirs(folder, exist_ok=True)
-    state.write_private(os.path.join(folder, _file_of(p.app_id)), data)
-    log("enterprise: an extension profile for %s added" % p.app_id)
+    state.write_private(os.path.join(folder, _file_of(p.app_id, p.tv)), data)
+    log("enterprise: %s profile for %s added" % ("a tvOS" if p.tv else "an extension", p.app_id))
     return p
 
 
-def remove_extension_profile(serial, app_id):
+def remove_extension_profile(serial, app_id, tv=False):
     try:
-        os.remove(os.path.join(state.path(DIR), serial, EXTENSIONS, _file_of(app_id)))
+        os.remove(os.path.join(state.path(DIR), serial, EXTENSIONS, _file_of(app_id, tv)))
     except OSError:
         pass
 
 
-def _file_of(app_id):
-    return app_id.replace("*", "_wildcard_").replace("/", "_") + ".mobileprovision"
+def _file_of(app_id, tv=False):
+    # No App ID has an @.
+    return app_id.replace("*", "_wildcard_").replace("/", "_") + ("@tv" if tv else "") + ".mobileprovision"
 
 
 def forget(serial=""):

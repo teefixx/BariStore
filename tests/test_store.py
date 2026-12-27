@@ -961,6 +961,38 @@ class MainProfile(unittest.TestCase):
             with self.assertRaisesRegex(app_mod.TaskError, "Add IPA"):
                 app_mod.App().resign(app_mod.Job(None, None, None, "", ""), entry)
 
+    def test_the_app_on_the_device_is_looked_at_first(self):
+        """Issue 127: new profiles do nothing for an app another tool installed again, or that is signed with what
+        they do not have. What the device does not say, or cannot be signed again, stops no refresh."""
+        from unittest.mock import patch
+        main = "com.a." + self.TEAM
+        sh = install.Shared(self.cert, [portal.AppId("id", main, "A", {}, 1)], [main])
+        group = {bundle.APP_GROUPS: ["group.x"]}
+        vpn = {"com.apple.developer.networking.vpn.api": ["allow-vpn"]}
+        there = dict(CFBundleIdentifier=main, CFBundleShortVersionString="1", CFBundleVersion="2", Path="/here")
+        full = lambda why: ("full", why)
+        for name, app, kept, again, said in (
+                ("as BariStore left it", {}, True, True, "ok"), ("no folder known", {"Path": None}, True, True, "ok"),
+                ("another tool's", {"Path": "/there"}, True, True, full(install.REPLACED)),
+                ("another tool's, no IPA", {"Path": "/there"}, False, True, "ok"),
+                ("another tool's, Apple out of reach", {"Path": "/there"}, True, False, "ok"),
+                ("another tool's other version", {"Path": "/there", "CFBundleVersion": "3"}, True, True, "ok"),
+                ("a group", {"Entitlements": group}, True, True, full(install.INVALID)),
+                ("a capability", {"Entitlements": vpn}, False, True, full(install.INVALID)),
+                ("nothing more", {"Entitlements": {"get-task-allow": True, "keychain-access-groups": ["x"]}}, True, True, "ok"),
+                ("not listed", None, True, True, "ok")):
+            entry = install.Installed(bundle_id=main, team=self.TEAM, cert_serial=self.cert.serial, path="/here",
+                                      ipa_path=__file__ if kept else "", ipa_version="1", ipa_build="2")
+            fetched = install.fetch_profiles(self.portal, self.TEAM, [entry], sh, lambda s: None)
+            with self.subTest(name), patch.object(services, "install_profile") as send, \
+                    patch.object(services, "installed_apps", return_value=[] if app is None else [dict(there, **app)]):
+                out = install.install_profiles(lambda: None, fetched, lambda s: None, self.TEAM, [entry], again)[0]
+                self.assertEqual("ok" if out[0] == "ok" else (out[0], out[2]), said)
+                self.assertEqual(send.call_count, 1 if said == "ok" else 0)
+        with patch.object(services, "install_profile"), \
+                patch.object(services, "installed_apps", side_effect=services.ServiceError("no")):
+            self.assertEqual(install.install_profiles(lambda: None, fetched, lambda s: None, self.TEAM, [entry])[0][0], "ok")
+
     def test_restore_local_id_without_ipa(self):
         from unittest.mock import patch
         main = "com.local." + self.TEAM
@@ -1028,16 +1060,17 @@ class MainProfile(unittest.TestCase):
 
         def prepare(job_, ipa, opts, reuse, e, new):
             tries.append((opts.main_profile, e.bundle_id, new))
-            return len(tries)
+            return app_mod.Ready(e, None, opts, new, None)
 
         def put(job_, ready):
-            if ready == 1:
+            if len(tries) == 1:
                 fresh.bundle_id, fresh.ids = main, {self.MAIN: main, self.WIDGET: main + ".widget"}
                 raise refused
             return "A is installed."
 
         fresh = install.Installed(name="A")
         me = type("Store", (), {"_prepare": staticmethod(prepare), "_put": staticmethod(put),
+                                "install_ready": app_mod.App.install_ready,
                                 "beside_refused": staticmethod(lambda *a: None), "main_profile_refused": staticmethod(
             lambda job_, error, opts, e: app_mod.App.main_profile_refused(store(lambda o: o[0]), job_, error, opts,
                                                                           e))})()
@@ -1844,7 +1877,7 @@ class Refreshes(unittest.TestCase):
         cert = type("Cert", (), {"serial": "C1"})()
         self.job = app_mod.Job(None, (None, None), portal.Team("TEAM", "Me", "free", True), "udid", "iPhone")
         self.job.shared[0] = install.Shared(cert, [], ["a.TEAM", "b.TEAM", "c.TEAM"])
-        a.job = lambda signer="": self.job
+        a.job = lambda signer="", download=False: self.job
         a.finish = lambda job: ""
         a.signer_of = lambda e, certs: "apple"
         install.save_installed([install.Installed(bundle_id=i, original_id=i[:1], name=i[:1].upper(), version="1",
@@ -1854,7 +1887,7 @@ class Refreshes(unittest.TestCase):
         plans = [[], ("its App ID b.TEAM expired and is registered again", install.APP_ID_EXPIRED),
                  ("it is signed with another certificate", install.ANOTHER_CERTIFICATE)]
         install.fetch_profiles = lambda portal_, team, entries, sh, status: (cert, plans[:len(entries)], {})
-        install.install_profiles = lambda device, fetched, status, team: [
+        install.install_profiles = lambda device, fetched, status, team, entries, again: [
             ("ok", now + 6 * self.DAY + 3600, "C1") if p == [] else ("full",) + p for p in fetched[1]]
 
         def restore():
@@ -1941,7 +1974,7 @@ class Refreshes(unittest.TestCase):
         install.save_installed(entries)
         self.app.signer_of = lambda e, certs: "E1" if e.cert_serial == "E1" else "apple"
         jobs = {"E1": app_mod.Job(None, (None, None), None, "udid", "iPhone", enterprise=ent)}
-        self.app.job = lambda signer="": jobs.get(signer, self.job)
+        self.app.job = lambda signer="", download=False: jobs.get(signer, self.job)
         task = self.run_task(lambda a: a.refresh_all())
         self.assertEqual(task["step"], "1 app refreshed, valid for 6 days. 2 apps with a certificate need no refresh.")
         texts.language = lambda: "tr"
@@ -2433,6 +2466,59 @@ class MobileData(NetCase):
         a.cancelled.clear()
         self.assertEqual((len(raised), calls), (1, [True]))
 
+    def test_downloads_and_signs_before_the_loopback_vpn(self):
+        """Issue 131: GitHub may only be reached through another VPN, and iOS has one at a time. An install the page
+        started on Wi-Fi takes what it needs from the internet first; a Shortcut's, a refresh, a device that is not
+        paired or whose UDID is not known fail as they did."""
+        a, events = self.app, []
+        self.net.update(wifi=True, vpn=False)
+        self.addCleanup(setattr, app_mod.flow, "load_record", app_mod.flow.load_record)
+        app_mod.flow.load_record = lambda: "record"
+        self.session.VPN_WAIT = 0.01
+        self.addCleanup(setattr, self.session, "VPN_WAIT", 5)
+        self.session.looped = lambda wait: self.net["vpn"]
+        a.i["setup"].update(udid="U", device_name="iPhone", devmode=True)
+        a.i["device_apps"] = [{"bundle_id": "x.y", "version": "1"}]
+        a.apple = lambda: ("gs", "account")
+        a.team_checked = lambda apple: portal.Team("TEAM", "Me", "free", True)
+        live = type("Session", (), {"udid": "U"})()
+
+        def device(wait=True, airplane=False, force=False):
+            a.check_route(airplane, force)
+            events.append("device")
+            return live
+        a.device = device
+
+        def go(**kw):
+            job = a.job("apple", **kw)
+            events.append("downloads and signs")
+            self.assertEqual((job.later, job.cellular, job.device_ids(a.i["device_apps"])), (True, False, ["x.y"]))
+            self.assertIs(job.session, live)
+            self.assertIs(job.device_ids([]), live)
+        a.task_request = {"action": "install"}
+        t = threading.Thread(target=go, kwargs={"download": True}, name="task")
+        t.start()
+        end = time.monotonic() + 10
+        while (a.i["task"] or {}).get("wait") != "vpn" and time.monotonic() < end:
+            time.sleep(0.005)
+        self.assertEqual((events, a.i["task"]["step"]), (["downloads and signs"], "Connect the loopback VPN."))
+        self.net["vpn"] = True
+        t.join(10)
+        self.assertEqual(events, ["downloads and signs", "device"])
+        # Connected from the start: the device first, as ever.
+        job = self.in_task(lambda: a.job("apple", download=True))
+        self.assertEqual((job.later, job.device_ids(None)), (False, live))
+        self.net["vpn"] = False
+        for changed, kw in (({}, {}), ({"request": {"action": "install", "command": True}}, {"download": True}),
+                            ({"udid": ""}, {"download": True}), ({"devmode": False}, {"download": True}),
+                            ({"record": None}, {"download": True})):
+            a.task_request = changed.get("request", {"action": "install"})
+            a.i["setup"].update(udid=changed.get("udid", "U"), devmode=changed.get("devmode", True))
+            app_mod.flow.load_record = lambda: changed.get("record", "record")
+            with self.subTest(changed), self.assertRaises(app_mod.TaskError) as e:
+                self.in_task(lambda: a.job("apple", **kw))
+            self.assertEqual(str(e.exception), self.session.NO_VPN)
+
     def test_a_shortcuts_jit_fails_at_once_without_the_loopback_vpn(self):
         self.net.update(wifi=True, vpn=False)
         self.session.VPN_WAIT = 0.01
@@ -2584,7 +2670,8 @@ class MobileData(NetCase):
         install.fetch_profiles = lambda p, team, es, sh, status: events.append("profiles from Apple") or (
             cert, [[], ("signed with another", install.ANOTHER_CERTIFICATE)], {})
 
-        def put_profiles(device, fetched, status, team):
+        def put_profiles(device, fetched, status, team, there, again):
+            self.assertEqual((there, again), (entries, False))
             events.append("profiles on the device: %s" % device())
             return [("ok", 0, "C1"), ("full", "signed with another", install.ANOTHER_CERTIFICATE)]
         install.install_profiles = put_profiles

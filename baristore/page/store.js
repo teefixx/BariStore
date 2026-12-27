@@ -392,8 +392,7 @@ function advancedHtml(app, p) {
 }
 /** What Install on Apple Watch takes, here and in Options › Install options. */
 function watchNote() {
-  return t("Needs an Apple Watch Series 9, Ultra 2, SE 3 or newer.")
-    + (freeTeam() ? " " + t("Uses more App IDs. Refresh does not renew it on the watch: install the app again every 7 days.") : "");
+  return freeTeam() ? t("Uses more App IDs. Refresh renews it on the watch too: keep the watch near and unlocked.") : "";
 }
 /** Advanced, closed: what it holds in one line. */
 function advancedSummary(app, p) {

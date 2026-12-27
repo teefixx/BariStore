@@ -50,6 +50,35 @@ class IdentityLost(RuntimeError):
         self.own = own
 
 
+class Unanswered(RuntimeError):
+    """A server that did not answer, or only its front end did: nothing is known of what it is."""
+
+
+class Unusable(RuntimeError):
+    """No server allowed gave what was asked, in words for the page; the log has each one's own."""
+
+
+NO_ANSWER = "No anisette server answered. Check the internet, the VPN or the proxy, then try again."
+NO_USE = "No anisette server could be used. Try again later."
+ALONE_NO_ANSWER = "%s did not answer. Choose Automatic in Options › Apple ID › Anisette server."
+ALONE_NO_USE = "%s could not be used. Choose Automatic in Options › Apple ID › Anisette server."
+
+
+def words(answered):
+    """What the page says when no server allowed was of use. `answered`: one answered, but not with what was asked."""
+    selected, allow = policy()
+    if selected and not allow:
+        return (ALONE_NO_USE if answered else ALONE_NO_ANSWER) % selected
+    return NO_USE if answered else NO_ANSWER
+
+
+def in_words(e):
+    """The Unusable an error comes from, else None."""
+    while e is not None and not isinstance(e, Unusable):
+        e = e.__cause__
+    return e
+
+
 def valid_feed(data, now):
     if not isinstance(data, dict) or type(data.get("schema")) is not int or data["schema"] != 1:
         return False
@@ -226,17 +255,42 @@ def claim_info(claim, advertised):
     return {"client_info": CURRENT_MAC_CLIENT_INFO, "user_agent": CURRENT_MAC_USER_AGENT}
 
 
+def _ask_server(ask, server, seconds):
+    """The response of `ask(timeout)`. Another server is asked promptly instead; one no other may stand in for is asked
+    once more, for twice as long, when it did not answer in time or its front end said that it could not (issue 132)."""
+    alone = len(routes(server)) == 1
+    for last in (not alone, True):
+        try:
+            r = ask(seconds * 2 if last and alone else seconds)
+        except http.HttpError as e:
+            if last or not e.timeout:
+                raise
+            log("anisette: %s: %s; asking again" % (server, e))
+            continue
+        if last or r.status not in (502, 503, 504):
+            return r
+        r.read()
+        log("anisette: %s answered %d; asking again" % (server, r.status))
+        time.sleep(1)
+
+
+def _failed(server, e):
+    """What `e`, of a request to `server`, says of it: one that gave no answer, or an answer of no use."""
+    silent = not isinstance(e, (ValueError, RecursionError)) and not re.match(r"HTTP [1-4]|the answer is not JSON", str(e))
+    return (Unanswered if silent else RuntimeError)("%s: %s" % (server, e))
+
+
 def advertised(client, server):
     """What `server` advertises (/v3/client_info). Servers on Apple's Android
     library are refused: Apple turns down their token (-80046)."""
     try:
-        r = client.get(server + "/v3/client_info", timeout=8, redirects=0)
+        r = _ask_server(lambda secs: client.get(server + "/v3/client_info", timeout=secs, redirects=0), server, 8)
         if not r.ok:
             r.close()
             raise http.HttpError("HTTP %d" % r.status)
         info = r.json()
     except (http.HttpError, OSError, ValueError, RecursionError) as e:
-        raise RuntimeError("%s: %s" % (server, e)) from e
+        raise _failed(server, e) from e
     if (not isinstance(info, dict) or not isinstance(info.get("client_info"), str) or
             not isinstance(info.get("user_agent", ""), str)):
         raise RuntimeError("%s: bad client_info" % server)
@@ -268,7 +322,7 @@ def advertised_for(client, server, claim):
         first = first or RuntimeError("%s: saved anisette identity unavailable" % other)
     if answered:
         raise IdentityLost(str(first)) from first
-    raise first or RuntimeError("no anisette server answered")
+    raise Unusable(words(first is not None and not isinstance(first, Unanswered))) from first
 
 
 class Headers:
@@ -349,7 +403,8 @@ class Anisette:
         for _ in range(3):
             if self.adi_pb is None:
                 if self.server not in routes(self.server):
-                    raise IdentityLost("%s made the identity and is no longer used" % self.server)
+                    log("anisette: %s made the identity and is no longer used" % self.server)
+                    raise IdentityLost(NO_USE)
                 try:
                     self._provision(gs)
                 except RuntimeError as e:
@@ -369,8 +424,9 @@ class Anisette:
                 self.forget()
                 forgotten = True
                 continue
-            raise RuntimeError("anisette server refused: %s" % message)
-        raise IdentityLost("anisette provisioning kept failing")
+            raise Unusable(words(True))
+        log("anisette: provisioning kept failing")
+        raise IdentityLost(words(True))
 
     def _ask(self, client, body):
         """The reply of the server that answered last, else of the identity's
@@ -379,7 +435,7 @@ class Anisette:
         server can say it is lost (-45061): another that refuses it (a
         different ADI) is passed over. IdentityLost when one refused it and
         none took it."""
-        first, refused, own = None, False, False
+        first, refused, own, silent = None, False, False, True
         failures = {}
         for server in attempts(self.via):
             try:
@@ -389,7 +445,7 @@ class Anisette:
                 status = re.search(r"HTTP [0-9]{3}\b", str(e))
                 kind = status.group() if status else "unavailable or invalid response"
                 failures[kind] = failures.get(kind, 0) + 1
-                first = first or e
+                first, silent = first or e, silent and isinstance(e, Unanswered)
                 continue
             if reply.get("result") != "Headers":
                 if server == self.server and "-45061" in str(reply.get("message") or ""):
@@ -407,40 +463,29 @@ class Anisette:
                 if self.adi_pb is not None:
                     self._save()
             return reply
-        selected, allow = policy()
-        if selected and not allow and first and not refused:
-            raise RuntimeError("%s. Try Auto in Options → Anisette server." % first) from first
-        if first:
-            summary = ", ".join("%s × %d" % item for item in failures.items())
-            message = "No compatible anisette server answered (%s). First error: %s" % (summary, first)
-            raise (IdentityLost(message, own) if refused else RuntimeError(message)) from first
-        raise RuntimeError("no anisette server answered")
+        log("anisette: no server gave headers: %s" % ", ".join("%s × %d" % item for item in failures.items()))
+        said = words(refused or not silent)
+        if refused:
+            raise IdentityLost(said, own) from first
+        raise Unusable(said) from first
 
     def _get_headers(self, client, server, body):
-        """Try another endpoint promptly in automatic mode; retry a pinned one."""
-        limit = 2 if len(routes(server)) == 1 else 1
-        for asked in range(1, limit + 1):
-            try:
-                r = client.post(server + "/v3/get_headers", json=body, timeout=10, redirects=0)
-                if r.status in (502, 503, 504) and asked < limit:
-                    r.read()
-                    log("anisette: %s answered %d; asking again" % (server, r.status))
-                    time.sleep(1)
-                    continue
-                if not r.ok:
-                    r.close()
-                    raise http.HttpError("HTTP %d" % r.status)
-                reply = r.json()
-                if not isinstance(reply, dict) or not reply.get("result"):
-                    raise http.HttpError("bad header response")
-                if reply["result"] == "Headers" and not all(
-                        isinstance(reply.get(key), str) and reply[key].strip() and reply[key].isprintable()
-                        for key in ("X-Apple-I-MD-M", "X-Apple-I-MD")):
-                    raise http.HttpError("incomplete headers")
-                return reply
-            except (http.HttpError, OSError, ValueError, RecursionError) as e:
-                raise RuntimeError("%s: %s" % (server, e)) from e
-        raise RuntimeError("%s: no answer" % server)
+        try:
+            r = _ask_server(lambda secs: client.post(server + "/v3/get_headers", json=body, timeout=secs, redirects=0),
+                            server, 10)
+            if not r.ok:
+                r.close()
+                raise http.HttpError("HTTP %d" % r.status)
+            reply = r.json()
+        except (http.HttpError, OSError, ValueError, RecursionError) as e:
+            raise _failed(server, e) from e
+        if not isinstance(reply, dict) or not reply.get("result"):
+            raise RuntimeError("%s: bad header response" % server)
+        if reply["result"] == "Headers" and not all(
+                isinstance(reply.get(key), str) and reply[key].strip() and reply[key].isprintable()
+                for key in ("X-Apple-I-MD-M", "X-Apple-I-MD")):
+            raise RuntimeError("%s: incomplete headers" % server)
+        return reply
 
     def _provision(self, gs):
         start, finish = gs.url("midStartProvisioning"), gs.url("midFinishProvisioning")
@@ -449,16 +494,19 @@ class Anisette:
         try:
             ws = http.websocket(ws_url, timeout=30)
         except http.HttpError as e:
-            raise RuntimeError("anisette provisioning socket: %s" % e) from e
+            log("anisette: %s: provisioning socket: %s" % (self.server, e))
+            raise Unusable(words(False)) from e
         extra = {"X-Apple-I-MD-LU": self.local_user(), "X-Mme-Device-Id": self.device_id()}
         try:
             while True:
                 try:
                     text = ws.next_text(30)
                 except http.HttpError as e:
-                    raise RuntimeError("anisette provisioning: %s" % e) from e
+                    log("anisette: %s: provisioning: %s" % (self.server, e))
+                    raise Unusable(words(False)) from e
                 if text is None:
-                    raise RuntimeError("anisette provisioning socket closed")
+                    log("anisette: %s: provisioning socket closed" % self.server)
+                    raise Unusable(words(True))
                 m = json.loads(text)
                 result = m.get("result")
                 if result == "GiveIdentifier":
@@ -475,7 +523,8 @@ class Anisette:
                     log("anisette: provisioned with %s" % self.server)
                     return
                 else:
-                    raise RuntimeError("anisette provisioning failed: %s %s" % (result, m.get("message") or ""))
+                    log("anisette: %s: provisioning failed: %s %s" % (self.server, result, m.get("message") or ""))
+                    raise Unusable(words(True))
                 ws.send_text(json.dumps(reply))
         finally:
             ws.close()

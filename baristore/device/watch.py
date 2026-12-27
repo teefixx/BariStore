@@ -16,7 +16,7 @@ import zlib
 
 from .. import crypto, der, state
 from ..log import line as log
-from ..sign import bundle
+from ..sign import bundle, codesign
 from .services import ServiceConn, ServiceError, companion
 from .session import OpenError
 from .tcp import TcpError
@@ -26,13 +26,14 @@ ZIP_CONDUIT = "com.apple.streaming_zip_conduit"
 CONNECT_SECONDS = 20
 TRUST_SECONDS = 120
 SILENCE_SECONDS = 180
-FIRST_ARM64 = 7     # Watch7,x: Series 9, Ultra 2, SE 3 and newer
+# The first models (Watch7,x) that run arm64 code, Series 9, Ultra 2 and SE 3, and that run arm64_32, Series 4.
+FIRST_ARM64, FIRST_ARM64_32 = 7, 4
 # The extra field (times, owner) of every entry, as Xcode's tools send it.
 ZIP_EXTRA = bytes.fromhex("55540d0007f3a2ec60f6a2ec60f3a2ec6075780b000104f50100000414000000")
 
 
 class TooOld(ServiceError):
-    """A watch that runs only arm64_32 code, which BariStore leaves out as it signs."""
+    """A watch that does not run the code the app has."""
 
 
 class Tls:
@@ -180,15 +181,16 @@ class Forward:
                 time.sleep(0.2)
 
 
-def open_lockdown(forward, ask_trust):
-    """(the watch's lockdown in a session, the file of our identity). Pairs when it was not yet, or no longer is."""
+def open_lockdown(forward, ask_trust, oldest):
+    """(the watch's lockdown in a session, the file of our identity). Pairs when it was not yet, or no longer is, with
+    a watch of the model `oldest` or newer."""
     for again in (False, True):
         lockdown = ServiceConn(forward.connect())
         try:
             device_key = lockdown_value(lockdown, "DevicePublicKey")
             model = re.match(r"Watch(\d+),", str(lockdown_value(lockdown, "ProductType") or ""))
-            if model and int(model[1]) < FIRST_ARM64:
-                raise TooOld("Watch%s runs no arm64 code" % model[1])
+            if model and int(model[1]) < oldest:
+                raise TooOld("Watch%s does not run this app: Watch%d or newer" % (model[1], oldest))
             if not isinstance(device_key, bytes):
                 raise ServiceError("the watch did not say its key")
             kept = os.path.join(folder(), hashlib.sha256(device_key).hexdigest()[:16] + ".pem")
@@ -261,6 +263,15 @@ def watch_apps(ipa):
     return list(apps.items())
 
 
+def oldest_model(files):
+    """The first model that runs a watch app: Series 4 where its own program has arm64_32 code, else Series 9."""
+    for path, data in files:
+        if "/" not in path and codesign.is_macho(data) and (codesign.is_arm64_32(data) or data[:4] == b"\xca\xfe\xba\xbe" and
+                                                            any(s[0] == codesign.CPU_ARM64_32 for s in codesign.fat_slices(data))):
+            return FIRST_ARM64_32
+    return FIRST_ARM64
+
+
 def install(session, ipa, ask_trust, installing):
     """Installs the watch apps of the signed IPA on the paired Apple Watch. `ask_trust` is called when the watch asks
     its wearer, `installing` once it is connected to."""
@@ -268,7 +279,7 @@ def install(session, ipa, ask_trust, installing):
     if not apps:
         return
     with Forward(session, LOCKDOWN_PORT, "com.apple.mobile.lockdownd") as forward:
-        lockdown, identity = open_lockdown(forward, ask_trust)
+        lockdown, identity = open_lockdown(forward, ask_trust, max(oldest_model(files) for _, files in apps))
         try:
             installing()
             for name, files in apps:

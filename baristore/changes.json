@@ -1,4 +1,102 @@
 {
+ "1.7.2": {
+  "en": [
+   "Plugins whose signature is damaged, such as WCDuoStyle.dylib, are signed instead of stopping the install.",
+   "Refresh looks at each app on the device first and signs it again where new profiles alone would not keep it running; Sign again on an app's page does so whenever you want.",
+   "Without the loopback VPN, an install or an update downloads and signs first and asks for the VPN at the end.",
+   "Apple TV apps can be signed with your own certificate: add its tvOS profile on the certificate's page.",
+   "Install on Apple Watch works on Series 4 to 8 and SE too when the app has code for them, and Refresh renews the app on the watch.",
+   "A chosen anisette server that is slow to answer is asked once more, and what went wrong is said in your language."
+  ],
+  "es": [
+   "Los plugins con la firma dañada, como WCDuoStyle.dylib, se firman en vez de detener la instalación.",
+   "Renovar mira primero cada app en el dispositivo y la vuelve a firmar cuando los perfiles nuevos no bastan; Volver a firmar, en la página de una app, lo hace cuando quieras.",
+   "Sin la VPN loopback, una instalación o actualización descarga y firma primero y pide la VPN al final.",
+   "Las apps de Apple TV se pueden firmar con tu propio certificado: añade su perfil de tvOS en la página del certificado.",
+   "Instalar en el Apple Watch también funciona en Series 4 a 8 y SE si la app tiene código para ellos, y Renovar la renueva en el reloj.",
+   "Un servidor de anisette elegido que tarda en responder se consulta otra vez, y los errores se muestran en tu idioma."
+  ],
+  "pt": [
+   "Os plugins com a assinatura danificada, como WCDuoStyle.dylib, são assinados em vez de parar a instalação.",
+   "Renovar verifica primeiro cada app no dispositivo e assina-a de novo quando os perfis novos não bastam; Assinar de novo, na página de uma app, faz isso quando quiser.",
+   "Sem a VPN loopback, uma instalação ou atualização descarrega e assina primeiro e pede a VPN no fim.",
+   "As apps de Apple TV podem ser assinadas com o seu próprio certificado: adicione o perfil do tvOS na página do certificado.",
+   "Instalar no Apple Watch também funciona nos Series 4 a 8 e SE quando a app tem código para eles, e Renovar renova-a no relógio.",
+   "Um servidor de anisette escolhido que demora a responder é consultado mais uma vez, e os erros aparecem no seu idioma."
+  ],
+  "fr": [
+   "Les plugins dont la signature est abîmée, comme WCDuoStyle.dylib, sont signés au lieu d’arrêter l’installation.",
+   "Renouveler regarde d’abord chaque app sur l’appareil et la signe à nouveau quand de nouveaux profils ne suffisent pas ; Signer à nouveau, sur la page d’une app, le fait quand vous voulez.",
+   "Sans le VPN loopback, une installation ou une mise à jour télécharge et signe d’abord, puis demande le VPN à la fin.",
+   "Les apps Apple TV peuvent être signées avec votre propre certificat : ajoutez son profil tvOS sur la page du certificat.",
+   "Installer sur l’Apple Watch fonctionne aussi sur les Series 4 à 8 et SE quand l’app a du code pour elles, et Renouveler la renouvelle sur la montre.",
+   "Un serveur anisette choisi qui tarde à répondre est interrogé une seconde fois, et les erreurs sont dans votre langue."
+  ],
+  "it": [
+   "I plugin con la firma danneggiata, come WCDuoStyle.dylib, vengono firmati invece di fermare l'installazione.",
+   "Rinnova guarda prima ogni app sul dispositivo e la firma di nuovo quando i nuovi profili non bastano; Firma di nuovo, nella pagina di un'app, lo fa quando vuoi.",
+   "Senza la VPN di loopback, un'installazione o un aggiornamento prima scarica e firma, poi chiede la VPN alla fine.",
+   "Le app per Apple TV possono essere firmate con il tuo certificato: aggiungi il suo profilo tvOS nella pagina del certificato.",
+   "Installa su Apple Watch funziona anche su Series 4-8 e SE quando l'app ha codice per loro, e Rinnova la rinnova sull'orologio.",
+   "Un server Anisette scelto che tarda a rispondere viene interpellato ancora una volta, e gli errori sono nella tua lingua."
+  ],
+  "nl": [
+   "Plug-ins met een beschadigde handtekening, zoals WCDuoStyle.dylib, worden ondertekend in plaats van de installatie te stoppen.",
+   "Vernieuw bekijkt eerst elke app op het apparaat en ondertekent die opnieuw als nieuwe profielen niet genoeg zijn; Opnieuw ondertekenen op de pagina van een app doet dat wanneer je wilt.",
+   "Zonder de loopback-VPN downloadt en ondertekent een installatie of update eerst en vraagt aan het einde om de VPN.",
+   "Apple TV-apps kunnen met je eigen certificaat worden ondertekend: voeg het tvOS-profiel toe op de pagina van het certificaat.",
+   "Installeren op Apple Watch werkt ook op Series 4 tot en met 8 en SE als de app er code voor heeft, en Vernieuw vernieuwt de app op het horloge.",
+   "Een gekozen anisette-server die traag antwoordt, wordt nog een keer gevraagd, en fouten staan in je eigen taal."
+  ],
+  "tr": [
+   "İmzası bozuk eklentiler (WCDuoStyle.dylib gibi) artık yüklemeyi durdurmuyor, imzalanıyor.",
+   "Yenile önce aygıttaki uygulamaya bakar, yeni profiller yetmeyecekse uygulamayı yeniden imzalar; uygulamanın sayfasındaki Yeniden imzala bunu istediğiniz zaman yapar.",
+   "Loopback VPN bağlı değilken yükleme ve güncelleme önce indirip imzalar, VPN'i en son ister.",
+   "Apple TV uygulamaları kendi sertifikanızla imzalanabilir: tvOS profilini sertifikanın sayfasında ekleyin.",
+   "Apple Watch'a yükle, uygulamada kodu varsa Series 4-8 ve SE'de de çalışır; Yenile saatteki uygulamayı da yeniler.",
+   "Seçtiğiniz anisette sunucusu geç yanıt verirse bir kez daha sorulur, hatalar kendi dilinizde gösterilir."
+  ],
+  "ru": [
+   "Плагины с повреждённой подписью, например WCDuoStyle.dylib, теперь подписываются и не прерывают установку.",
+   "«Продлить» сначала проверяет каждое приложение на устройстве и подписывает его заново, если новых профилей недостаточно; «Подписать заново» на странице приложения делает это в любой момент.",
+   "Без loopback VPN установка или обновление сначала загружает и подписывает, а VPN запрашивает в конце.",
+   "Приложения для Apple TV можно подписывать своим сертификатом: добавьте профиль tvOS на странице сертификата.",
+   "«Установить на Apple Watch» работает и на Series 4–8 и SE, если в приложении есть код для них, а «Продлить» продлевает его и на часах.",
+   "Выбранный сервер anisette, который долго отвечает, запрашивается ещё раз, а ошибки показываются на вашем языке."
+  ],
+  "ar": [
+   "الإضافات ذات التوقيع التالف، مثل WCDuoStyle.dylib، تُوقَّع بدلًا من إيقاف التثبيت.",
+   "يفحص «تجديد» كل تطبيق على الجهاز أولًا ويعيد توقيعه عندما لا تكفي ملفات التعريف الجديدة؛ و«التوقيع مرة أخرى» في صفحة التطبيق يفعل ذلك متى شئت.",
+   "من دون loopback VPN ينزّل التثبيت أو التحديث التطبيق ويوقّعه أولًا، ثم يطلب VPN في النهاية.",
+   "يمكن توقيع تطبيقات Apple TV بشهادتك الخاصة: أضِف ملف تعريف tvOS في صفحة الشهادة.",
+   "يعمل «التثبيت على Apple Watch» أيضًا على Series 4 إلى 8 وSE إذا كان في التطبيق كود لها، ويجدّد «تجديد» التطبيق على الساعة.",
+   "خادم anisette المختار الذي يتأخر في الرد يُسأل مرة أخرى، وتظهر الأخطاء بلغتك."
+  ],
+  "zh": [
+   "签名损坏的插件（如 WCDuoStyle.dylib）现在会被正常签名，不再中断安装。",
+   "刷新会先查看设备上的每个 App，仅靠新描述文件不够时会重新签名；也可随时在 App 页面点“重新签名”。",
+   "未连接 loopback VPN 时，安装或更新会先下载并签名，最后才要求连接 VPN。",
+   "Apple TV App 可用你自己的证书签名：在证书页面添加其 tvOS 描述文件。",
+   "如果 App 带有相应代码，“安装到 Apple Watch”也支持 Series 4 至 8 和 SE；刷新时也会刷新手表上的 App。",
+   "所选的 Anisette 服务器响应较慢时会再询问一次，错误信息会以你的语言显示。"
+  ],
+  "zh-Hant": [
+   "簽章損壞的外掛（如 WCDuoStyle.dylib）現在會正常簽署，不再中斷安裝。",
+   "重新整理會先查看裝置上的每個 App，單靠新描述檔不夠時會重新簽署；也可隨時在 App 頁面點「重新簽署」。",
+   "未連接 loopback VPN 時，安裝或更新會先下載並簽署，最後才要求連接 VPN。",
+   "Apple TV App 可用你自己的憑證簽署：在憑證頁面加入其 tvOS 描述檔。",
+   "如果 App 帶有相應程式碼，「安裝到 Apple Watch」也支援 Series 4 至 8 和 SE；重新整理時也會更新手錶上的 App。",
+   "所選的 Anisette 伺服器回應較慢時會再詢問一次，錯誤訊息會以你的語言顯示。"
+  ],
+  "ja": [
+   "WCDuoStyle.dylibのように署名が壊れたプラグインも、インストールを止めずに署名します。",
+   "更新はまずデバイス上の各Appを確認し、新しいプロファイルだけでは動かない場合は再署名します。Appのページの「再署名」でいつでも実行できます。",
+   "loopback VPNが未接続でも、インストールやアップデートは先にダウンロードと署名を行い、最後にVPNを求めます。",
+   "Apple TVのAppを自分の証明書で署名できます。証明書のページでtvOSのプロファイルを追加してください。",
+   "「Apple Watchにインストール」は、Appに対応するコードがあればSeries 4～8とSEでも使え、更新するとWatchのAppも更新されます。",
+   "選択したAnisetteサーバの応答が遅いときはもう一度問い合わせ、エラーは使用中の言語で表示します。"
+  ]
+ },
  "1.7.1": {
   "en": [
    "Fixes signing in and refreshing with an Apple ID: in 1.7.0 both could fail after Apple accepted them.",

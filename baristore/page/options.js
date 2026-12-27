@@ -156,14 +156,16 @@ VIEWS.certificate = (p) => {
   const c = S.setup.enterprise.find((x) => x.serial === p.serial);
   if (!c) return pageHtml(t("Added certificates"), `<div class="empty">${t("That certificate is no longer in BariStore.")}</div>`);
   const line = (k, v) => `<div class="li"><span class="grow t">${k}</span><span class="val ell" dir="auto">${esc(v)}</span></div>`;
-  const ext = (c.extensions || []).map((x) => `<div class="li">${sq("puzzle", COLOURS.teal)}<div class="grow">
-      <div class="ell" dir="ltr">${esc(x.app_id)}</div><div class="muted small ell" dir="auto">${esc(x.name)} · ${esc(t("until {0}", dateText(x.expires, true)))}</div></div>
-      <button class="get" data-id="${esc(x.app_id)}" onclick="removeExtensionProfile(this.dataset.id)">${t("Remove")}</button></div>`).join("");
+  const profiles = (tv) => (c.extensions || []).filter((x) => !!x.tv === tv).map((x) => `<div class="li">${sq(tv ? "film" : "puzzle", tv ? COLOURS.slate : COLOURS.teal)}<div class="grow" style="overflow-wrap:anywhere">
+      <div><bdi dir="ltr">${esc(x.app_id)}</bdi></div><div class="muted small" dir="auto">${esc(x.name)} · ${esc(t("until {0}", dateText(x.expires, true)))}</div></div>
+      <button class="get" data-id="${esc(x.app_id)}" onclick="removeExtensionProfile(this.dataset.id, ${tv})">${t("Remove")}</button></div>`).join("");
   return pageHtml(c.team_name, `<div class="card">${line(t("Certificate"), c.name)}${line(t("App ID"), c.app_id)}
       ${line(t("Until"), dateText(c.expires, true))}</div>
-    ${lab(t("Extension profiles"))}<div class="card ics">${ext}${navRow("addExtensionProfile()", sq("plus", COLOURS.green), t("Add an extension profile"))}</div>
+    ${lab(t("Extension profiles"))}<div class="card ics">${profiles(false)}${navRow("addExtensionProfile()", sq("plus", COLOURS.green), t("Add an extension profile"))}</div>
     ${foot(t("An extension whose App ID a profile here is for is signed with it; the others with the certificate's own profile."))}
-    <div class="card"><button class="li tap" data-serial="${esc(c.serial)}" onclick="confirmEnterpriseStop(this.dataset.serial)"><span class="grow t center bad">${t("Remove the certificate")}</span></button></div>`);
+    ${lab("Apple TV")}<div class="card ics">${profiles(true)}${navRow("addExtensionProfile()", sq("plus", COLOURS.green), t("Add an Apple TV profile"))}</div>
+    ${foot(t("A tvOS profile that lists your Apple TV signs its apps with this certificate."))}
+    <div class="card" style="margin-top:22px"><button class="li tap" data-serial="${esc(c.serial)}" onclick="confirmEnterpriseStop(this.dataset.serial)"><span class="grow t center bad">${t("Remove the certificate")}</span></button></div>`);
 };
 function addExtensionProfile() {
   const serial = cur().serial;
@@ -173,10 +175,11 @@ function addExtensionProfile() {
     toast(t("Profile for {0} added.", r.message));
   });
 }
-function removeExtensionProfile(appId) {
+function removeExtensionProfile(appId, tv) {
   const serial = cur().serial;
-  ask({ title: t("Remove the profile for {0}?", appId), message: "Its extension is signed with the certificate's own profile from the next install.",
-    ok: "Remove", danger: true, run: () => actShown("extension_profile", { serial, remove: appId }) });
+  ask({ title: t("Remove the profile for {0}?", appId), message: tv ? "Apps on an Apple TV cannot be signed with this certificate without one."
+    : "Its extension is signed with the certificate's own profile from the next install.",
+    ok: "Remove", danger: true, run: () => actShown("extension_profile", { serial, remove: appId, tv }) });
 }
 VIEWS.pairing = () => {
   const st = S.setup;

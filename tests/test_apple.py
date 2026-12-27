@@ -521,8 +521,18 @@ class AnisetteFallback(unittest.TestCase):
         a = self.identity(self.down)
         with self.assertRaises(RuntimeError) as e:
             a.headers(gsa.http_client(), None)
-        self.assertIn(self.down, str(e.exception))
+        self.assertEqual(str(e.exception), anisette.NO_USE)
         self.assertEqual(anisette.Anisette(self.down, a.info).adi_pb, b"provisioned")
+        anisette.SERVERS = [self.down]
+        with self.assertRaises(anisette.Unusable) as e:
+            a.headers(gsa.http_client(), None)
+        self.assertEqual(str(e.exception), anisette.NO_ANSWER)
+        # A chosen server is named, in setup too.
+        state.save_settings({"anisette": self.down})
+        for ask in (lambda: a.headers(gsa.http_client(), None), lambda: gsa.login("a@example.com", "p", None, lambda s: None)):
+            with self.assertRaises((RuntimeError, gsa.Other)) as e:
+                ask()
+            self.assertEqual(str(e.exception), anisette.ALONE_NO_ANSWER % self.down)
 
     def test_manual_asks_only_its_server(self):
         self.assertEqual(anisette.fallbacks(self.down), [self.refusing_url, self.ok_url, self.other_url])

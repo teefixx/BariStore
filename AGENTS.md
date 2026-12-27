@@ -362,13 +362,36 @@ pairing is tried three times (a device restored from another one needs it).
   the file whose SHA-256 the repository lists (1.6.9).
 - A row's words wrap before they are cut (owner, 2026-12-23): check long names at 320 px.
 
+## 1.7.2 (untested on device)
+
+- **A library whose signature is not its end is signed** (issue 133, `codesign.code_end`): what stands behind the last
+  piece a load command names is dropped; a file cut before it is refused.
+- **A Mac's "._" files are left out** (issue 135, `bundle._of_a_mac`, told by their content): iOS takes `PlugIns/._X.appex`
+  for an extension, and BariStore then asked about the main profile.
+- **arm64_32 is kept and signed** (pull request 134, nuan4q; 4 KiB pages): a watch from Series 4 on takes an app whose own
+  program has it (`watch.oldest_model`). Install on Apple Watch stays off at first; the pull request's on was not taken.
+- **A quick refresh looks at the device's app first** (issue 127, `install.unfit`): another folder than BariStore's
+  install left (`Installed.path`), or a signed capability or app group the new profile lacks, means signing again. What
+  the device does not say changes nothing. `ProfileValidated` is only logged: what it means of an app whose profile
+  was renewed is not known.
+- **The watch app is renewed by a refresh** (`App.refresh_watches`): signed again, sent to the watch alone; a failure is
+  a note, never a failed refresh.
+- **My Apps' date is the app's own profile's** (issue 116), not the earliest of its extensions'.
+- **Without the loopback VPN** (issue 131) an install or an update from the page downloads and signs first
+  (`Job.later`, `Job.vpn`, `App.after_vpn`); `Job.cellular` is mobile data alone. A refresh, a Shortcut and an unpaired
+  device fail at once, as before.
+- **Anisette errors are whole sentences** (issue 132, `anisette.words`); each server's own words are in the log. A chosen
+  server is asked twice, the second time for twice as long.
+- **tvOS profiles** of a certificate (issue 129, `Enterprise.for_tv`) sign for a module's Apple TVs.
+- Refused: a refresh on mobile data by a Shortcut (issue 128, as 67): the device takes no new connection there.
+
 ## 1.7.1
 
 - **Install on Apple Watch** (pull request 115, ivan-leschinsky; `device/watch.py`): an install option, and its default in Options ›
   Install options, off at first (owner, 2026-12-26: shown on an app's page only where the app has a watch app), as a watch
-  app takes App IDs of its own and Refresh does not reach the watch. The way to the watch is proven on an Apple
-  Watch Ultra 2 by its author; the option, the model check and the messages are untested on device. Signing leaves
-  arm64_32 out, so a watch older than Series 9, Ultra 2 or SE 3 is told so before it is asked to trust.
+  app takes App IDs of its own. The way to the watch is proven on an Apple
+  Watch Ultra 2 by its author; the option, the model check and the messages are untested on device. A watch that does not
+  run the app's code is told so before it is asked to trust.
 - **`tests/test_regressions.py` looks up every name taken from a module** (issue 124: 1.7.0 shipped without
   `crypto.aes_gcm_open`; the tests had replaced `gsa.app_token`). A step only Apple can end gets a test of its own.
 
@@ -400,7 +423,7 @@ pairing is tried three times (a device restored from another one needs it).
   servers that answer refuse its identity; never for a server, a network or an HTTP 503 (owner, 2026-12-26).
 - **`baristore/switch.py` is an empty file kept for one release**: the stores of 1.5.2 to 1.6.9 refuse an update without
   it (their own `validate.REQUIRED`). 1.7.0 no longer asks for it: delete it, and its line in `test_regressions.py`, in
-  the release after 1.7.1 (1.7.1 came the same day, before most had 1.7.0). Any file taken out of the package needs such a release first.
+  the release after 1.7.2 (1.7.1 and 1.7.2 came within days, before most had 1.7.0). Any file taken out of the package needs such a release first.
 - **No Telegram community** (issue 114; owner, 2026-12-26): no time to moderate one. Do not propose it.
 - **What's New** (issue 111): `changes.json` holds each version's news in every language, one plain sentence each: write
   it with every release, under the base version (its alphas show it too).

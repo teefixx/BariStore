@@ -802,7 +802,7 @@ def action(app, r, web):
                 return {"ok": False, "message": str(e)}
         if name == "extension_profile":
             try:
-                return ok(app.extension_profile(_s(r, "serial"), _s(r, "profile"), _s(r, "remove")))
+                return ok(app.extension_profile(_s(r, "serial"), _s(r, "profile"), _s(r, "remove"), r.get("tv") is True))
             except TaskError as e:
                 return {"ok": False, "message": str(e)}
         if name == "enterprise_stop":

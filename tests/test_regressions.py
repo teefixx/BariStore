@@ -159,7 +159,7 @@ class Changes(unittest.TestCase):
                 patch.object(services, "installed_profiles", return_value=profiles) as listed:
             self.app.load_device_apps()
             days = {e.bundle_id: e.expires // 86400 for e in install.installed()}
-            self.assertEqual(days, {"lc": 8, "two": 8, "half": 9, "old": 6, "theirs": 6})
+            self.assertEqual(days, {"lc": 8, "two": 9, "half": 9, "old": 6, "theirs": 6})
             listed.side_effect = services.ServiceError("no")
             self.app.load_device_apps()
 
@@ -383,14 +383,14 @@ class Changes(unittest.TestCase):
     def test_a_free_teams_watch_app_goes_to_the_watch(self):
         """A paid team's is installed by the device itself. What fails on the watch is said, and the app is kept."""
         missed = " Its Apple Watch app was not installed. Unlock the watch and try again."
-        old = " Its Apple Watch app needs Series 9, Ultra 2, SE 3 or newer."
+        old = " Its Apple Watch app was not installed. It does not run on this watch."
         for for_watch, free, error, sent, end in ((True, True, None, 1, ""), (True, True, OSError("gone"), 1, missed),
                                                   (True, True, app.watch.TooOld("Watch6"), 1, old),
                                                   (True, False, None, 0, ""), (False, True, None, 0, " No paired Apple Watch was found."),
                                                   (None, True, None, 0, "")):
             install.save_installed([install.Installed(bundle_id="other"), install.Installed(bundle_id="another")])
             entry = install.Installed(bundle_id="a.T", name="A", original_id="a")
-            prepared = Mock(path=state.path("test.ipa"), size=1, main_id="a.T", for_watch=for_watch)
+            prepared = Mock(path=state.path("test.ipa"), size=1, main_id="a.T", for_watch=for_watch, expires=77)
             self.app.i["task"] = {"done": False, "step": "", "progress": None, "note": ""}
             job = app.Job(object(), None, Mock(free=free), "", "")
             with self.subTest((for_watch, free, error)), patch.object(app.services, "installed_apps", return_value=[]), \
@@ -398,7 +398,37 @@ class Changes(unittest.TestCase):
                     patch.object(app.watch, "install", side_effect=error) as send:
                 said = self.app._put(job, app.Ready(entry, prepared, install.Options(watch_app=True), True, ""))
             self.assertEqual((send.call_count, said), (sent, "A is installed." + end))
-            self.assertIn("a.T", [e.bundle_id for e in install.installed()])
+            until = {e.bundle_id: e.watch_until for e in install.installed()}
+            self.assertEqual(until["a.T"], 77 if sent and end != missed else 0)
+
+    def test_a_refresh_renews_the_watch_app(self):
+        """Its app's new profiles do nothing for it: it is signed and sent to the watch again when it ends soon, the
+        app on the device left alone. A watch that does not take it is said, and fails nothing."""
+        ids = {"Payload/A.app": "a.T", "Payload/A.app/Watch/W.app": "a.T.w"}
+        path = state.path("signed.ipa")
+        for name, options, until, watches, error, sent, note in (
+                ("due", {}, 0, ["w"], None, 1, []), ("later", {}, install.now() + 6 * 86400, ["w"], None, 0, []),
+                ("no watch", {}, 0, [], None, 0, []), ("off", {"watch_app": False}, 0, ["w"], None, 0, []),
+                ("no extensions", {"remove_extensions": True}, 0, ["w"], None, 0, []),
+                ("locked", {}, 0, ["w"], OSError("PasswordProtected"), 1,
+                 ["The Apple Watch app of A was not refreshed. Unlock the watch and try again."])):
+            entry = install.Installed(bundle_id="a.T", name="A", ids=ids, watch_until=until,
+                                      options=install.Options(**dict(dict(watch_app=True), **options)))
+            install.save_installed([entry])
+            Path(path).touch()
+            self.app.i["task"] = {"done": False, "step": "", "progress": None, "note": ""}
+            report, job = app.Report(), app.Job(object(), None, Mock(free=True), "", "")
+            report.done(entry)
+            ready = app.Ready(entry, Mock(path=path, for_watch=True, expires=99), entry.options, False, "")
+            with self.subTest(name), patch.object(install, "paired_watches", return_value=watches), \
+                    patch.object(self.app, "resign", return_value=ready) as sign, \
+                    patch.object(install.services, "install") as device, \
+                    patch.object(app.watch, "install", side_effect=error) as send:
+                self.app.refresh_watches(job, ["a.T"], report)
+            self.assertEqual((sign.call_count, send.call_count, device.call_count), (sent, sent, 0), name)
+            self.assertEqual((report.notes, report.failed), (note, []), name)
+            self.assertEqual(install.installed()[0].watch_until, 99 if sent and not error else until, name)
+            self.assertEqual(os.path.exists(path), not sent, name)
 
     def test_the_pages_check_leaves_a_tasks_tunnel_open(self):
         from baristore.device.tcp import TcpError
@@ -457,7 +487,7 @@ class Changes(unittest.TestCase):
             updated.append(bundle_id)
             listed[:] = [u for u in listed if u["bundle_id"] != bundle_id]
         self.app.updates = lambda *a: list(listed)
-        self.app.jobs = lambda: ((lambda e: Mock(cellular=False)), {})
+        self.app.jobs = lambda download: ((lambda e: Mock(later=False)), {})
         self.app.update_one, self.app.sign_in_again = update_one, lambda renew: asked.append(1)
         self.app.i["task"] = {"done": False, "title": ""}
         self.assertEqual(self.app.run_job(lambda a: a.update_all({"a": "oa", "b": "ob"})), "1 app updated.")
