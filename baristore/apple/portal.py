@@ -1,6 +1,7 @@
 """Developer services (developerservices2.apple.com, protocol QH65B2): teams,
 devices, development certificates, App IDs, app groups, profiles, and the
-v1 bundleIds PATCH that adds Increased Memory Limit."""
+v1 bundleIds PATCH that adds Increased Memory Limit and Extended Virtual
+Addressing."""
 
 import base64
 import json
@@ -383,8 +384,21 @@ class Portal:
 
     def add_increased_memory(self, team, app):
         """Increased Memory Limit on an App ID (works on free teams, as
-        GetMoreRam and isideload show). Needs a new profile and a reinstall to
-        apply."""
+        GetMoreRam and isideload show), with Extended Virtual Addressing where
+        Apple gives it (it refuses a free team: HTTP 403). Both in one
+        request: one that names Increased Memory Limit alone can take the
+        other off an App ID that has it (issue 140). Needs a new profile and a
+        reinstall to apply."""
+        r, text = self._add_capabilities(team, app, "INCREASED_MEMORY_LIMIT", "EXTENDED_VIRTUAL_ADDRESSING")
+        if not r.ok:
+            log("portal: no Extended Virtual Addressing for %s (HTTP %d)" % (app.identifier, r.status))
+            r, text = self._add_capabilities(team, app, "INCREASED_MEMORY_LIMIT")
+        if not r.ok:
+            raise PortalError("Apple refused Increased Memory Limit (HTTP %d): %s" % (
+                r.status, text[:200].decode("utf-8", "replace")))
+
+    def _add_capabilities(self, team, app, *names):
+        """The PATCH that turns these on: (the response, its text)."""
         body = {"data": {
             "type": "bundleIds", "id": app.id,
             "attributes": {"hasExclusiveManagedCapabilities": False, "teamId": team, "bundleType": "bundle",
@@ -392,8 +406,8 @@ class Portal:
             "relationships": {"bundleIdCapabilities": {"data": [{
                 "type": "bundleIdCapabilities",
                 "attributes": {"settings": [], "enabled": True},
-                "relationships": {"capability": {"data": {"id": "INCREASED_MEMORY_LIMIT", "type": "capabilities"}}},
-            }]}},
+                "relationships": {"capability": {"data": {"id": name, "type": "capabilities"}}},
+            } for name in names]}},
         }}
         h = self._headers()
         h["Content-Type"] = "application/vnd.api+json"
@@ -401,9 +415,6 @@ class Portal:
         try:
             r = self.gs.http.patch("https://developerservices2.apple.com/services/v1/bundleIds/" + app.id, headers=h,
                                    body=json.dumps(body, separators=(",", ":")))
-            text = r.read()
+            return r, r.read()
         except http.HttpError as e:
             raise PortalError(str(e)) from e
-        if not r.ok:
-            raise PortalError("Apple refused Increased Memory Limit (HTTP %d): %s" % (
-                r.status, text[:200].decode("utf-8", "replace")))

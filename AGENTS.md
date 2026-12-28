@@ -60,7 +60,7 @@ and its tasks), `web.py` (the page's server, its watch, shares), `page/` (the pa
 (a-Shell's web view and windows, from inside its process), `links.py` (the `ashell://` links), `home.py` (Home Screen
 profiles), `ashell.py` (a-Shell's commands), `held.py` (iOS stopping a-Shell), `awake.py` (silent audio while JIT is
 served), `update.py`, `store.py` (sources, catalog, downloads), `install.py` (signing plans, the installed apps),
-`enterprise.py` (certificates), `accounts.py` (the Apple IDs), `modules.py`, `package.py`, `programs.py`, `devices.py`, `buttons.py` (§ Modules), `icons.py`,
+`enterprise.py` (certificates), `accounts.py` (the Apple IDs), `modules.py`, `package.py`, `programs.py`, `devices.py`, `buttons.py` (§ Modules), `libraries.py` (Add .dylib), `icons.py`,
 `png.py` (PNGs without Pillow), `lcapps.py` (LiveContainer's apps), `doctor.py` (the report), `texts.py` (answers in
 the page's language), `state.py`, `log.py`, `http.py`, `der.py`, `crypto.py`, `srp.py`; `apple/`
 (anisette, GrandSlam, developer portal); `sign/` (code signature, bundles, zip, PKCS#12); `device/` (RemotePairing,
@@ -361,6 +361,28 @@ pairing is tried three times (a device restored from another one needs it).
 - **A repository's module that is here** says Installed and opens its settings; one added from there has to be
   the file whose SHA-256 the repository lists (1.6.9).
 - A row's words wrap before they are cut (owner, 2026-12-23): check long names at 320 px.
+
+## 1.7.3 (untested on device)
+
+- **Add .dylib** (issue 144; Advanced; `libraries.py`): for an Apple ID and a certificate alike, kept in the app's options
+  (`Options.libraries`), so an update adds them again; the kept IPA stays without them. An app never goes out with one
+  that would end it as it opens: what each needs is looked for among those added, in the app and in iOS (dyld asked:
+  `in_system`), else the install says what is missing. BariStore ships no hooking library: the user adds one (ElleKit).
+  The load command asks for no version: before iOS 12's SDK dyld refuses a tweak's 0. Not for Install to LiveContainer.
+- **An app several sources list shows what each version's source says** (issue 146, pull request 147, AadityaJain-Dev;
+  `store.as_shown`, `asShown`): the catalog's app is the first source's, `by_source` holds only what another says
+  differently. An installed app's page opens on its own source's version.
+- **Increased Memory Limit asks for Extended Virtual Addressing too** (issue 140), in one request: naming one alone can
+  take the other off the App ID. Apple refuses the second to a free team (others measured HTTP 403), then the first
+  goes alone. An extension with an App ID of its own that came signed with either (LiveContainer's LiveProcess) gets
+  them as well.
+- **A nightly without its IPA is kept in BariStore's source for two days** (issue 141, `build.py` on `altsource`): on
+  2026-12-27 LiveContainer's upload failed halfway and the next run of the schedule came seven hours later (GitHub
+  delays it by 3 to 7 hours). A nightly has no SHA-256 there, as its file changes at the same address in between.
+- **Deleting off Wi-Fi** (issue 149): only the device is needed, so it goes JIT's way (`App.near_device`): asked for
+  Airplane Mode on mobile data, nothing asked in Airplane Mode.
+- Refused: watch-only IPAs (pull request 137): BariStore's list, refresh and profiles are of apps on the device. A
+  module cannot do it either: none reaches the watch.
 
 ## 1.7.2 (untested on device)
 

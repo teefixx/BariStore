@@ -1185,5 +1185,13 @@
  "The profile does not include your Apple TV.": "描述文件不包含你的 Apple TV。",
  "Add an Apple TV profile": "添加 Apple TV 描述文件",
  "A tvOS profile that lists your Apple TV signs its apps with this certificate.": "包含你的 Apple TV 的 tvOS 描述文件会用此证书为其 App 签名。",
- "Apps on an Apple TV cannot be signed with this certificate without one.": "没有描述文件，就无法用此证书为 Apple TV 上的 App 签名。"
+ "Apps on an Apple TV cannot be signed with this certificate without one.": "没有描述文件，就无法用此证书为 Apple TV 上的 App 签名。",
+ "Add .dylib": "添加 .dylib",
+ "Loaded as the app opens. One that is not made for the app can crash it.": "打开 App 时加载。不适合此 App 的文件可能导致它闪退。",
+ "{0} is larger than 64 MB.": "{0} 大于 64 MB。",
+ "{0} is not a .dylib for this device.": "{0} 不是适用于此设备的 .dylib。",
+ "{0} cannot be added to this app.": "无法将 {0} 添加到此 App。",
+ "{0} is already in the app.": "App 中已有 {0}。",
+ "{0} needs {1}, which is not in the app. Add it too.": "{0} 需要 {1}，但 App 中没有。请一并添加。",
+ "The .dylib you added is gone: add it again.": "你添加的 .dylib 已不存在：请重新添加。"
 }

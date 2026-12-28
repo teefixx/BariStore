@@ -357,7 +357,7 @@ function viewerHtml(v) {
 }
 /** The screenshots over the app's page; they close with ✕ alone (owner, S10). */
 function openViewer(i) {
-  const p = cur(), a = appOf(p.key);
+  const p = cur(), a = pageApp(p);
   if (!a) return;
   viewer = { shots: appShots(a) };
   renderOverlay();

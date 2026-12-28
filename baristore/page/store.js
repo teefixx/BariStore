@@ -4,14 +4,27 @@
 const CATEGORIES = [["games", "Games", "game", "#2E5BE0"], ["entertainment", "Entertainment", "film", "#E0703A"], ["stores", "Stores", "bag", "#7A4BE0"],
   ["utilities", "Utilities", "wrench", "#1D9A74"], ["developer", "Developer", "code", "#3A4A6B"], ["photo-video", "Photo & Video", "camera", "#D6336C"],
   ["social", "Social", "chat", "#0A84FF"], ["lifestyle", "Lifestyle", "heart", "#E84A5F"], ["other", "Other", "sparkle", "#8E8E93"]];
-function categoryOf(a) { const c = (a.category || "").toLowerCase(); return CATEGORIES.some(([k]) => k === c) ? c : "other"; }
+function categoryOf(a) { const c = (asShown(a).category || "").toLowerCase(); return CATEGORIES.some(([k]) => k === c) ? c : "other"; }
 function categoryName(c) { return c === "all" ? t("All apps") : t(CATEGORIES.find(([k]) => k === c)?.[1] || "Other"); }
 const appOf = (key) => catalogApps().find((a) => a.key === key);
 function matches(a, q) {
   q = (q || "").trim().toLowerCase();
-  return !q || [a.name, a.developer, a.subtitle, a.bundle_id, ...a.versions.map((v) => v.app_name)]
+  return !q || [a.name, a.developer, a.subtitle, a.bundle_id, ...a.versions.map((v) => v.app_name),
+    ...Object.values(a.by_source || {}).flatMap((f) => [f.name, f.developer, f.subtitle])]
     .some((x) => (x || "").toLowerCase().includes(q));
 }
+/** The app as one of its versions shows it (`i`; else the one its page opens on): where several sources list it,
+ *  the name, developer, subtitle, description, icon, tint, screenshots and category that version's source gives,
+ *  each the app's own where that source gives none (store.py, as_shown). */
+function asShown(a, i) {
+  if (!a.by_source) return a;
+  const said = a.by_source[a.versions[i ?? defaultVersion(a)]?.source_url];
+  if (!said) return a;
+  const out = { ...a };
+  for (const [k, x] of Object.entries(said)) if (Array.isArray(x) ? x.length : x) out[k] = x;
+  return out;
+}
+const byShownName = (a, b) => asShown(a).name.localeCompare(asShown(b).name);
 /** BariStore's installs of a store app: from its own catalog entry, or added by hand with its identifier. */
 function copyOf(i, a) { if(a.module)return !!a.bundle_id && (i.ipa_id||i.original_id)===a.bundle_id; return i.store_key ? i.store_key === a.key : i.original_id === a.bundle_id; }
 function isInstalled(a) { return (S.installed || []).some((i) => copyOf(i, a)); }
@@ -29,9 +42,10 @@ function appMark(a) {
 }
 /** The whole row opens the app's page. */
 function lockup(a, { i = "", name = "", sub = "" } = {}) {
+  const s = asShown(a, i === "" ? undefined : +i);
   return `<button class="lock" data-key="${esc(a.key)}" data-i="${i}"
-    onclick="openApp(this.dataset.key, this.dataset.i)">${iconHtml(a)}
-    <div class="grow"><div class="nm ell" dir="auto">${esc(name || a.name)}</div><div class="ds ell" dir="auto">${esc(a.module?t("Module")+" · "+moduleById(a.module).manifest.name:sub || shortText(a) || a.developer || "")}</div></div>
+    onclick="openApp(this.dataset.key, this.dataset.i)">${iconHtml(s)}
+    <div class="grow"><div class="nm ell" dir="auto">${esc(name || s.name)}</div><div class="ds ell" dir="auto">${esc(a.module?t("Module")+" · "+moduleById(a.module).manifest.name:sub || shortText(s) || s.developer || "")}</div></div>
     ${appMark(a)}</button>`;
 }
 /** A list shows a batch at a time: the next one when its end comes near (scrolling). */
@@ -77,8 +91,8 @@ VIEWS.home_featured = () => {
     return head + `<div class="empty" style="padding-top:18vh">${S.refreshing ? `<div style="position:relative;height:40px"><span class="spin"></span></div>${t("Loading sources…")}`
       : `${t("No apps.")}<div class="btns"><button class="btn sec" onclick="push({kind:'sources'})">${t("Sources")}</button></div>`}</div>`;
   }
-  const carousel = !hero.length ? "" : `<div class="carousel" onscroll="heroDots(this)">${hero.map((a) => {
-    const c = tintOf(a);
+  const carousel = !hero.length ? "" : `<div class="carousel" onscroll="heroDots(this)">${hero.map((app) => {
+    const a = asShown(app), c = tintOf(a);
     return `<button class="hero" data-key="${esc(a.key)}" onclick="openApp(this.dataset.key)"
       style="background:linear-gradient(140deg, color-mix(in srgb, ${c} 88%, #000) 0%, color-mix(in srgb, ${c} 48%, #000) 100%)">
       ${iconHtml(a, "glyph")}<div class="eyebrow">${t("Recommended")}</div><h3 dir="auto">${esc(a.name)}</h3><p dir="auto">${esc(shortText(a))}</p>
@@ -125,7 +139,7 @@ function setStatusFilter(filter) {
 }
 const filteredApps = (p) => p.filter ? catalogApps().filter((a) => isInstalled(a) === (p.filter === 2)) : catalogApps();
 VIEWS.category = (p) => {
-  const list = filteredApps(p).filter((a) => p.cat === "all" || categoryOf(a) === p.cat).sort((a, b) => a.name.localeCompare(b.name));
+  const list = filteredApps(p).filter((a) => p.cat === "all" || categoryOf(a) === p.cat).sort(byShownName);
   return pageHtml(categoryName(p.cat), `${statusFilter(p)}<div class="foot" style="padding-top:0">${plural(list.length, "app")}</div>
     <div class="card" style="margin-top:12px">${list.length ? batched(list, p, (a) => lockup(a)) : `<div class="empty">${t("No apps.")}</div>`}</div>`);
 };
@@ -134,7 +148,7 @@ OPEN.search = (p) => { p.q = p.q || ""; if (booted) setTimeout(() => { if (cur()
 function searchResults(p) {
   const q = (p.q || "").trim();
   if (!q) return `<div class="empty">${t("Search by name, developer or identifier.")}</div>`;
-  const list = filteredApps(p).filter((a) => matches(a, q)).sort((a, b) => a.name.localeCompare(b.name));
+  const list = filteredApps(p).filter((a) => matches(a, q)).sort(byShownName);
   return statusFilter(p) + (list.length ? `<div class="card">${batched(list, p, (a) => lockup(a))}</div>` : `<div class="empty">${t("No apps match.")}<div class="btns"><button class="btn sec" onclick="push({kind:'sources'})">${t("Add a source")}</button></div></div>`);
 }
 VIEWS.search = (p) => navBar() + `<h1 class="ptitle">${t("Search")}</h1>
@@ -153,16 +167,17 @@ function searched(q) {
 // ---------------------------------------------------------------- an app's page
 /** reuse_id: the App ID choice the user tapped (null: the first one, see idChoices); custom_id: one typed for
  *  Custom App ID; icon: a picture BariStore keeps for the app's icon ("": the app's own), icon_url to show it;
+ *  libraries: the .dylib files added to it, as BariStore keeps them ("<24 hex>-<file name>");
  *  main_profile: Use main profile (its extensions on the app's App ID and profile); watch_app: its Apple Watch app
  *  goes on the paired watch. */
 function freshOpts() {
   return { remove_extensions: !!S.settings.remove_extensions, increased_memory: !!S.settings.increased_memory,
            main_profile: mainProfileOn(), watch_app: !!S.settings.watch_app, keep_id: S.settings.keep_id !== false, reuse_id: null, reuse_extensions: false,
            custom_id: "", icon: "",
-           icon_url: "" };
+           icon_url: "", libraries: [] };
 }
-/** The app of an install page: a store app, or an added IPA. */
-const pageApp = (p) => p.kind === "local" ? p.ipa : appOf(p.key);
+/** The app of an install page: a store app as the version picked shows it, or an added IPA. */
+const pageApp = (p) => { const a = p.kind === "local" ? p.ipa : appOf(p.key); return a && asShown(a, p.v); };
 /** Taps an App ID choice. Replacing a copy BariStore installed takes its options over: Increased Memory Limit
  *  once it has it (owner, 1.1.0: an update turned it off), its icon, Remove extensions, and how its extensions
  *  were signed (an app installed before Use main profile keeps an App ID for each). */
@@ -184,10 +199,15 @@ function copyDefaults(app, p) {
   o.watch_app = !!copy.options.watch_app;
   o.icon = copy.options.icon || "";
   o.icon_url = o.icon ? "custom:" + o.icon : "";
+  o.libraries = [...(copy.options.libraries || [])];
 }
-/** The version an app's page starts on: the newest stable one; a track's (nightly, beta) when no stable one is
- *  left that its developers do not mark (owner, 1.4.0: "if the newest stable is marked outdated, nightly"). */
+/** The version an app's page starts on: the installed copy's (its source and track, as its updates come); else the
+ *  newest stable one; a track's (nightly, beta) when no stable one is left that its developers do not mark (owner,
+ *  1.4.0: "if the newest stable is marked outdated, nightly"). */
 function defaultVersion(a) {
+  const copy = !a.module && (S.installed || []).find((x) => x.store_key && x.store_key === a.key);
+  const mine = copy ? a.versions.findIndex((v) => v.source_url === copy.origin && (v.channel || "") === (copy.channel || "")) : -1;
+  if (mine >= 0) return mine;
   const all = a.versions.map((v, i) => ({ v, i }));
   const usable = all.filter(({ v }) => !v.warning);
   const stable = usable.filter(({ v }) => !v.channel || /^(stable|release)$/i.test(v.channel));
@@ -387,7 +407,12 @@ function advancedHtml(app, p) {
       ${ours("icon", `<div class="li">${iconHtml(shown, "i30")}<div class="grow"><div>${t("App icon")}</div>
         <div class="muted small">${o.icon ? t("Your picture") : t("The app's own")}</div></div>
         ${o.icon ? `<button class="get" onclick="const o = cur().opts; o.icon = ''; o.icon_url = ''; render()">${t("Reset")}</button>` : ""}
-        <button class="get" onclick="choosePageIcon()">${t("Choose")}</button></div>`)}</div>
+        <button class="get" onclick="choosePageIcon()">${t("Choose")}</button></div>`)}
+      <div class="li">${sq("code", COLOURS.slate)}<div class="grow"><div>${t("Add .dylib")}</div>
+        <div class="muted small">${t("Loaded as the app opens. One that is not made for the app can crash it.")}</div></div>
+        <button class="get" onclick="addLibrary()">${t("Add")}</button></div>
+      ${o.libraries.map((n, i) => `<div class="li"><div class="grow ell"><bdi dir="ltr">${esc(libraryName(n))}</bdi></div>
+        <button class="get" onclick="cur().opts.libraries.splice(${i}, 1); render()">${t("Remove")}</button></div>`).join("")}</div>
     ${processorRows(p)}${appIds}</div>`;
 }
 /** What Install on Apple Watch takes, here and in Options › Install options. */
@@ -403,6 +428,7 @@ function advancedSummary(app, p) {
   else if (p.opts.watch_app && p.info?.watch) parts.push(t("Install on Apple Watch"));
   if (p.opts.increased_memory) parts.push(t("Increased Memory Limit"));
   if (p.opts.icon) parts.push(t("Your picture"));
+  parts.push(...p.opts.libraries.map(libraryName));
   return parts.join(" · ");
 }
 function advanced(app, p) {
@@ -414,6 +440,20 @@ function advanced(app, p) {
 function choosePageIcon() {
   const p = cur();
   pickIcon((r) => { p.opts.icon = r.icon; p.opts.icon_url = r.url; render(); });
+}
+const libraryName = (kept) => kept.slice(25);
+/** Advanced › Add .dylib: BariStore looks at the file at once; what it needs is looked for as the app is signed. */
+function addLibrary() {
+  const p = cur();
+  pickFile(".dylib,application/octet-stream", async (file) => {
+    if (file.size > 64 << 20) return toast(t("{0} is larger than 64 MB.", file.name), true);
+    try {
+      const r = await (await timed(T + "/api/library?name=" + encodeURIComponent(file.name), { method: "POST", body: file }, 60000)).json();
+      if (!r.ok) return toast(r.message, true);
+      p.opts.libraries = [...p.opts.libraries.filter((n) => libraryName(n) !== libraryName(r.library)), r.library];
+      render();
+    } catch (e) { toast("Sending failed.", true); }
+  }, "file");
 }
 /** Photos or Files for an app's icon. The page makes it square (the middle of the picture), 512 px, on white
  *  (iOS shows an icon's see-through parts black), and BariStore keeps it; `done` gets {icon, url}. */
@@ -515,12 +555,13 @@ function versionFact(value, installed = "") {
 }
 const factBox = (k, val) => `<div><div class="k">${k}</div><div class="v" dir="auto">${esc(val)}</div></div>`;
 VIEWS.app = (p) => {
-  const a = appOf(p.key);
+  let a = appOf(p.key);
   if (!a) return navBar() + `<div class="empty" style="padding-top:20vh">${S.refreshing || C.rev == null || !mods.rev && String(p.key).startsWith("module:") ? t("Loading sources…") : t("This app is no longer in your sources.")}</div>`;
   if (!p.opts) OPEN.app(p);
   if (p.offer && a.versions[p.v]?.offer !== p.offer) p.v = a.versions.findIndex((v) => v.offer === p.offer);
   const v = a.versions[p.v], info = p.info;
   if (!v || !p.offer) return pageHtml(a.name, `<div class="notice">${t("This version is no longer offered.")}</div>` + versionRows(a, p));
+  a = asShown(a, p.v);
   const shots = appShots(a);
   const ext = info?.state === "ok" ? (info.extensions ? String(info.extensions) : t("None")) : info?.state === "loading" ? "…" : "—";
   const desc = plain(tr(a.description || "")), notes = plain(v?.notes, v?.version);
@@ -547,13 +588,13 @@ function installOpts(app, p) {
     toast("Type a custom App ID such as com.example.app.", true);
     return null;
   }
-  return { rename: o.rename || "", processors: installSelection(p), remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon,
+  return { rename: o.rename || "", processors: installSelection(p), remove_extensions: o.remove_extensions, increased_memory: o.increased_memory, icon: o.icon, libraries: o.libraries,
            main_profile: !!o.main_profile && !o.remove_extensions, watch_app: !!o.watch_app && !o.remove_extensions, keep_id: !!o.keep_id,
            reuse_id: c?.custom ? "" : c?.id || "", custom_id: c?.custom ? o.custom_id.trim() : "",
            reuse_extensions: !!(o.reuse_extensions && extensionsToo(c, p)?.ok) };
 }
 function install() {
-  const p = cur(), a = appOf(p.key), o = a && installOpts(a, p);
+  const p = cur(), a = pageApp(p), o = a && installOpts(a, p);
   if (!o) return;
   const { offer, v: version } = p;
   reviewInstall(a, o, async (signer) => {
@@ -591,7 +632,7 @@ function signerRows(app) {
 /** LiveContainer keeps the app in its own container: no App ID, no signing here. An app from one of your sources
  *  goes through LiveContainer's Sources (the source is given to it first when it does not list it). */
 function installToLc() {
-  const p = cur(), a = appOf(p.key);
+  const p = cur(), a = pageApp(p);
   if (!a) return;
   const { offer, v: version } = p;
   reviewShared(a, (more) => {
@@ -754,7 +795,7 @@ function newsApps(n) {
     appsById = new Map();
     for (const a of C.apps) if (!appsById.has(a.bundle_id)) appsById.set(a.bundle_id, a);
   }
-  return (n.apps || []).map((id) => appsById.get(id)).filter(Boolean);
+  return (n.apps || []).map((id) => appsById.get(id)).filter(Boolean).map((a) => asShown(a));
 }
 /** A news item's picture; its app's icon is not one (sources often give it): the row shows that icon anyway. */
 const newsPic = (n) => n.image && !newsApps(n).some((a) => (a.icon || a.icon_url) === n.image) ? n.image : "";

@@ -1,4 +1,78 @@
 {
+ "1.7.3": {
+  "en": [
+   "Advanced › Add .dylib adds libraries to an app before it is signed, with an Apple ID or a certificate.",
+   "An app that several sources list shows the name, description, icon and screenshots of the version you pick.",
+   "With Increased Memory Limit on, apps also get Extended Virtual Addressing where Apple allows it.",
+   "An app can be deleted without Wi-Fi too: BariStore asks for Airplane Mode."
+  ],
+  "es": [
+   "Avanzado › Agregar .dylib agrega bibliotecas a una app antes de firmarla, con un ID de Apple o un certificado.",
+   "Una app que ofrecen varias fuentes muestra el nombre, la descripción, el icono y las capturas de la versión que elijas.",
+   "Con el Límite de memoria ampliado activado, las apps también reciben Extended Virtual Addressing cuando Apple lo permite.",
+   "También puedes eliminar una app sin Wi-Fi: BariStore te pide el modo Avión."
+  ],
+  "pt": [
+   "Avançado › Adicionar .dylib adiciona bibliotecas a um app antes da assinatura, com um ID Apple ou um certificado.",
+   "Um app oferecido por várias fontes mostra o nome, a descrição, o ícone e as capturas da versão que você escolher.",
+   "Com o Limite de Memória Aumentado ativado, os apps também recebem Extended Virtual Addressing quando a Apple permite.",
+   "Também é possível apagar um app sem Wi-Fi: o BariStore pede o Modo Avião."
+  ],
+  "fr": [
+   "Avancé › Ajouter un .dylib ajoute des bibliothèques à une app avant sa signature, avec un compte Apple ou un certificat.",
+   "Une app proposée par plusieurs sources affiche le nom, la description, l'icône et les captures de la version choisie.",
+   "Avec la limite de mémoire étendue activée, les apps reçoivent aussi Extended Virtual Addressing lorsque Apple le permet.",
+   "Une app peut aussi être supprimée sans Wi-Fi : BariStore demande le mode Avion."
+  ],
+  "it": [
+   "Avanzate › Aggiungi .dylib aggiunge librerie a un'app prima della firma, con un Apple ID o un certificato.",
+   "Un'app offerta da più sorgenti mostra il nome, la descrizione, l'icona e gli screenshot della versione scelta.",
+   "Con Limite di memoria aumentato attivo, le app ricevono anche Extended Virtual Addressing dove Apple lo consente.",
+   "Puoi eliminare un'app anche senza Wi-Fi: BariStore chiede di attivare Uso in aereo."
+  ],
+  "nl": [
+   "Geavanceerd › Voeg .dylib toe voegt bibliotheken aan een app toe voordat die wordt ondertekend, met een Apple ID of een certificaat.",
+   "Een app die meerdere bronnen aanbieden, toont de naam, beschrijving, het symbool en de schermafbeeldingen van de gekozen versie.",
+   "Met Verhoogde geheugenlimiet aan krijgen apps ook Extended Virtual Addressing waar Apple dat toestaat.",
+   "Je kunt een app ook zonder wifi verwijderen: BariStore vraagt om de vliegtuigmodus."
+  ],
+  "tr": [
+   "Gelişmiş › .dylib ekle, uygulamaya imzalanmadan önce kitaplık ekler. Apple Kimliği'yle de sertifikayla da çalışır.",
+   "Birden fazla kaynağın sunduğu bir uygulama, seçtiğiniz sürümün adını, açıklamasını, simgesini ve ekran görüntülerini gösterir.",
+   "Artırılmış bellek sınırı açıkken uygulamalar, Apple izin verdiğinde Extended Virtual Addressing yetkisini de alır.",
+   "Bir uygulama Wi-Fi olmadan da silinebilir: BariStore Uçak Modu'nu ister."
+  ],
+  "ru": [
+   "«Дополнительно» › «Добавить .dylib» добавляет библиотеки в приложение перед подписью с Apple ID или сертификатом.",
+   "Приложение из нескольких источников показывает название, описание, значок и снимки экрана выбранной версии.",
+   "При включенном увеличенном лимите памяти приложения также получают Extended Virtual Addressing, если Apple это разрешает.",
+   "Приложение можно удалить и без Wi-Fi: BariStore попросит включить авиарежим."
+  ],
+  "ar": [
+   "خيار متقدم › إضافة ‎.dylib يضيف مكتبات إلى التطبيق قبل توقيعه بمعرف Apple أو بشهادة.",
+   "التطبيق الذي تعرضه عدة مصادر يُظهر اسم الإصدار الذي تختاره ووصفه وأيقونته ولقطات شاشته.",
+   "عند تفعيل حد الذاكرة المتزايد، تحصل التطبيقات أيضًا على Extended Virtual Addressing حيث تسمح Apple بذلك.",
+   "يمكن حذف التطبيق من دون Wi-Fi أيضًا: يطلب BariStore تشغيل وضع الطيران."
+  ],
+  "zh": [
+   "“高级”›“添加 .dylib”可在签名前向 App 添加库，Apple ID 和证书均可使用。",
+   "多个源提供的 App 会显示你所选版本的名称、描述、图标和截屏。",
+   "打开“提高内存限制”后，在 Apple 允许的情况下，App 还会获得 Extended Virtual Addressing。",
+   "没有 Wi-Fi 也可以删除 App：BariStore 会请你打开飞行模式。"
+  ],
+  "zh-Hant": [
+   "「高級」›「添加 .dylib」可在簽署前將函式庫添加到 App，Apple ID 與憑證皆適用。",
+   "多個來源提供的 App 會顯示你所選版本的名稱、描述、圖像和截圖。",
+   "打開「提高記憶體限制」後，在 Apple 允許的情況下，App 也會取得 Extended Virtual Addressing。",
+   "沒有 Wi-Fi 也可以刪除 App：BariStore 會請你開啟飛航模式。"
+  ],
+  "ja": [
+   "「詳細設定」›「.dylibを追加」で、署名の前にAppへライブラリを追加できます。Apple IDでも証明書でも使えます。",
+   "複数のソースにあるAppは、選んだバージョンの名前、説明、アイコン、スクリーンショットを表示します。",
+   "「メモリ制限の引き上げ」がオンのとき、Appleが許可する場合はAppにExtended Virtual Addressingも付与されます。",
+   "Wi-FiがなくてもAppを削除できます。BariStoreが機内モードをオンにするよう案内します。"
+  ]
+ },
  "1.7.2": {
   "en": [
    "Plugins whose signature is damaged, such as WCDuoStyle.dylib, are signed instead of stopping the install.",

@@ -1248,5 +1248,13 @@
  "The profile does not include your Apple TV.": "El perfil no incluye tu Apple TV.",
  "Add an Apple TV profile": "Agregar un perfil de Apple TV",
  "A tvOS profile that lists your Apple TV signs its apps with this certificate.": "Un perfil de tvOS que incluye tu Apple TV firma sus apps con este certificado.",
- "Apps on an Apple TV cannot be signed with this certificate without one.": "Sin un perfil, las apps de un Apple TV no se pueden firmar con este certificado."
+ "Apps on an Apple TV cannot be signed with this certificate without one.": "Sin un perfil, las apps de un Apple TV no se pueden firmar con este certificado.",
+ "Add .dylib": "Agregar .dylib",
+ "Loaded as the app opens. One that is not made for the app can crash it.": "Se carga al abrir la app. Si no está hecho para ella, la app puede cerrarse.",
+ "{0} is larger than 64 MB.": "{0} ocupa más de 64 MB.",
+ "{0} is not a .dylib for this device.": "{0} no es un .dylib para este dispositivo.",
+ "{0} cannot be added to this app.": "No se puede agregar {0} a esta app.",
+ "{0} is already in the app.": "{0} ya está en la app.",
+ "{0} needs {1}, which is not in the app. Add it too.": "{0} necesita {1}, que no está en la app. Agrégalo también.",
+ "The .dylib you added is gone: add it again.": "El .dylib que agregaste ya no está: agrégalo de nuevo."
 }

@@ -51,6 +51,27 @@ def macho(text):
     return bytes(d)
 
 
+def library(needs=(), name="", platform=2, weak=(), arm64e=False, kind=codesign.MH_DYLIB, encrypted=False):
+    """A library (or a program) made for `platform`, called `name`, that loads `needs` and does without `weak`."""
+    d = bytearray(macho(0x8000))
+    struct.pack_into("<I", d, 12, kind)
+    if arm64e:
+        struct.pack_into("<I", d, 8, 0x80000002)
+    commands = [struct.pack("<6I", 0x32, 24, platform, 0, 0, 0)] if platform else []
+    for cmd, names in ((0xD, [name] if name else []), (0xC, needs), (0x80000018, weak)):
+        for n in names:
+            raw = n.encode() + b"\0"
+            raw += bytes(-len(raw) % 8)
+            commands.append(struct.pack("<6I", cmd, 24 + len(raw), 24, 2, 0x10000, 0x10000) + raw)
+    if encrypted:
+        commands.append(struct.pack("<6I", 0x2C, 24, 0x4000, 0x4000, 1, 0))
+    count, size = struct.unpack_from("<2I", d, 16)
+    body = b"".join(commands)
+    d[32 + size:32 + size + len(body)] = body
+    struct.pack_into("<2I", d, 16, count + len(commands), size + len(body))
+    return bytes(d)
+
+
 def armv7():
     """A thin 32-bit (armv7) Mach-O's header, as old tweak libraries carry
     beside their arm64 slice."""

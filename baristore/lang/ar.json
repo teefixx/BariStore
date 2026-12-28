@@ -1292,5 +1292,13 @@
  "The profile does not include your Apple TV.": "ملف التعريف لا يشمل جهاز Apple TV الخاص بك.",
  "Add an Apple TV profile": "إضافة ملف تعريف Apple TV",
  "A tvOS profile that lists your Apple TV signs its apps with this certificate.": "ملف تعريف tvOS الذي يشمل جهاز Apple TV الخاص بك يوقّع تطبيقاته بهذه الشهادة.",
- "Apps on an Apple TV cannot be signed with this certificate without one.": "من دون ملف تعريف لا يمكن توقيع تطبيقات Apple TV بهذه الشهادة."
+ "Apps on an Apple TV cannot be signed with this certificate without one.": "من دون ملف تعريف لا يمكن توقيع تطبيقات Apple TV بهذه الشهادة.",
+ "Add .dylib": "إضافة ‎.dylib",
+ "Loaded as the app opens. One that is not made for the app can crash it.": "يُحمَّل عند فتح التطبيق. إذا لم يكن مصمَّمًا له فقد يتوقف التطبيق.",
+ "{0} is larger than 64 MB.": "حجم {0} أكبر من 64 م.ب.",
+ "{0} is not a .dylib for this device.": "{0} ليس ملف ‎.dylib لهذا الجهاز.",
+ "{0} cannot be added to this app.": "تتعذر إضافة {0} إلى هذا التطبيق.",
+ "{0} is already in the app.": "{0} موجود في التطبيق بالفعل.",
+ "{0} needs {1}, which is not in the app. Add it too.": "يحتاج {0} إلى {1} غير الموجود في التطبيق. أضفه أيضًا.",
+ "The .dylib you added is gone: add it again.": "ملف ‎.dylib الذي أضفته لم يعد موجودًا: أضفه مجددًا."
 }

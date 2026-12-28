@@ -10,7 +10,7 @@ import traceback
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from . import VERSION, accounts, ashell, devices, enterprise, held, home, http, install, lcapps, links, state, store, texts
+from . import VERSION, accounts, ashell, devices, enterprise, held, home, http, install, lcapps, libraries, links, state, store, texts
 from .apple import anisette, gsa, portal as portal_mod
 from .device import jit, jsjit, mounter, services, session as session_mod, watch
 from .device.tcp import TcpError
@@ -720,13 +720,14 @@ class App:
         return bool(isinstance(asked, dict) and asked.get("action") and not asked.get("command")
                     and not session_mod.override_endpoint())
 
-    def mobile_data(self, jit=False):
+    def mobile_data(self, near=False):
         """Off Wi-Fi a task the page started asks once whether to go on on
         mobile data (S27): Apple and downloads there, the device (which takes
         no new connection there) in Airplane Mode, where the loopback VPN
         still carries it (the owner saw it work). Try again looks for Wi-Fi
-        again, Cancel ends the task. JIT in Airplane Mode asks nothing: the
-        device is reached as it is. Shortcuts, commands and the page's own
+        again, Cancel ends the task. A task that needs only the device
+        (`near`: JIT, deleting) asks nothing in Airplane Mode: it is reached
+        as it is. Shortcuts, commands and the page's own
         checks ask for Wi-Fi; pairing too (it does not come here)."""
         if self.on_mobile_data is not None:
             return self.on_mobile_data
@@ -734,7 +735,7 @@ class App:
             return False
         options = ["Continue on mobile data", "Try again", "Cancel"]
         while netinfo.wifi_joined() is False:
-            if jit and netinfo.cellular_up() is False:
+            if near and netinfo.cellular_up() is False:
                 return False
             answer = self.ask("choice", "No Wi-Fi", MOBILE_DATA, options)
             if answer == options[0]:
@@ -1214,14 +1215,16 @@ class App:
         from . import icons, modules
         with self.lock:
             catalog = self.i["catalog"]
-        keep = [u for a in catalog for u in a.get("screenshots", []) + [a.get("icon", "")]]
+        # Each app as its sources show it too (`by_source`: an app several sources list).
+        shown = [f for a in catalog for f in [a, *(a.get("by_source") or {}).values()]]
+        keep = [u for f in shown for u in (f.get("screenshots") or []) + [f.get("icon") or ""]]
         keep += [u for e in install.installed() for u in (e.shown_icon(), e.icon_url)]
         keep += [a["icon"] for a in lcapps.saved_apps()]
         keep += [u for a in modules.on_offer().values() for u in a["screenshots"] + [a["icon"]]]
 
         def pictures():
             icons.prune(keep)
-            icons.prefetch([a.get("icon", "") for a in catalog], icons.ICON)
+            icons.prefetch(list(dict.fromkeys(f.get("icon") or "" for f in shown)), icons.ICON)
 
         threading.Thread(target=pictures, daemon=True, name="icons").start()
 
@@ -1909,7 +1912,7 @@ class App:
                 raise TaskError("The IPA is another app: %s." % original)
         e = Installed(original_id=entry["bundle_id"], name=v.get("app_name") or entry["name"], version=v["version"],
                       source_url="" if entry.get("module") and v.get("sha256") else v["url"],
-                      ipa_path=ipa_path, icon_url=entry["icon"], store_key=entry["key"], origin=v["source_url"],
+                      ipa_path=ipa_path, icon_url=store.as_shown(entry, v)["icon"], store_key=entry["key"], origin=v["source_url"],
                       channel=v["channel"], version_date=v.get("date", ""))
         opts = opts.but(copy=v.get("copy") or "")
         reuse = replacing(e, reuse)
@@ -2122,7 +2125,8 @@ class App:
         elif job.enterprise is not None:
             if opts.increased_memory and job.enterprise.entitlements.get(install.INCREASED_MEMORY) is not True:
                 raise TaskError("This profile does not allow Increased Memory Limit.")
-            prepared = enterprise.prepare_and_sign(job.enterprise, ipa, opts, previous, self.step, self.progress)
+            with libraries.in_app(ipa, opts.libraries) as whole:
+                prepared = enterprise.prepare_and_sign(job.enterprise, whole, opts, previous, self.step, self.progress)
         else:
             if job.vpn and opts.watch_app and not opts.remove_extensions and bundle.peek(ipa).watch:
                 job.session     # its Apple Watch app is signed for the paired watch, which only the device names
@@ -2130,7 +2134,8 @@ class App:
                                   job.device_ids(self.i["device_apps"]), self.asker(), reuse, previous,
                                   bool(job.other and job.other.tv))
             ctx.authorize = authorize
-            prepared = install.prepare_and_sign(ctx, job.shared, ipa, opts, self.step, self.progress)
+            with libraries.in_app(ipa, opts.libraries) as whole:
+                prepared = install.prepare_and_sign(ctx, job.shared, whole, opts, self.step, self.progress)
         if install.reads_pairing_file(prepared.kind) and flow.load_record() and not job.other:
             authorize("pairing", prepared.main_id, prepared.cert_serial)
         if not entry.version:
@@ -3359,10 +3364,10 @@ class App:
         JIT: on Wi-Fi as 1.4.4 did, in Airplane Mode as it is, and off Wi-Fi
         on mobile data (the question asked once) in Airplane Mode, asked for
         (S27)."""
-        off = self.mobile_data(jit=True)
+        off = self.mobile_data(near=True)
         if off and not jit.ddi_kept(self.disk_image()):
             self.ddi_download()
-        s = self.jit_session()
+        s = self.near_device()
         with self.lock:
             if self.i["setup"]["devmode"] is False:
                 raise TaskError(DEVMODE_OFF)
@@ -3370,19 +3375,19 @@ class App:
         if mounter.mounted(s) if self.disk_image() is mounter.IMAGE else jit.ddi_installed(s):
             return s
         if self.ddi_download():
-            s = self.jit_session()      # Airplane Mode went off for the files: on again for the device
+            s = self.near_device()      # Airplane Mode went off for the files: on again for the device
         self.ddi_install(s)
         # The debugger service appears with the image: ask RSD again.
         self._drop_session()
-        return self.jit_session()
+        return self.near_device()
 
     def disk_image(self):
         """The developer disk image this device takes: a cryptex from iOS 26.4 on, before it the image mounter's."""
         version = (self.facts or {}).get("OSVersion") or ashell.ios_version()
         return mounter.IMAGE if mounter.needed(version) else jit.CRYPTEX
 
-    def jit_session(self):
-        """The device for JIT: after Airplane Mode asked for (a task that went
+    def near_device(self):
+        """The device for JIT and deleting: after Airplane Mode asked for (a task that went
         on off Wi-Fi), else as it is, on Wi-Fi or in Airplane Mode. A task the
         page started waits for the loopback VPN rather than fail (a
         Shortcut's command fails at once: NO_VPN)."""
@@ -3458,7 +3463,9 @@ class App:
         jit.keep_ticket(identity, chip, nonce, ticket)
 
     def delete_app(self, bundle_id):
-        s = self.device()
+        """Only the device is needed: off Wi-Fi it is reached in Airplane Mode, as for JIT (issue 149)."""
+        self.mobile_data(near=True)
+        s = self.near_device()
         self.step("Deleting")
         services.uninstall(s, bundle_id)
         entries = install.installed()
@@ -3470,7 +3477,7 @@ class App:
             except OSError:
                 pass
         try:
-            self.load_device_apps()
+            self.load_device_apps(s)
         except Exception:
             pass
         with self.lock:
@@ -3481,8 +3488,8 @@ class App:
         """While no task runs, how many have run; None while one does."""
         return None if self.busy() else self.tasks
 
-    def load_device_apps(self):
-        s, since = self.device(), self.quiet()
+    def load_device_apps(self, s=None):
+        s, since = s or self.device(), self.quiet()
         apps = services.installed_apps(s)
         self.device_apps_seen(device_list(apps), since)
         if since is None or not install.installed():
@@ -3680,7 +3687,7 @@ class App:
         self.modules.updates.clear()
         self.modules.change()
         for d in (state.path("modules"), state.path(accounts.DIR), state.path("ipas"), state.path("icons"), icons.custom_dir(),
-                  lcapps.icon_dir(), jsjit.folder(), watch.folder()):
+                  libraries.folder(), lcapps.icon_dir(), jsjit.folder(), watch.folder()):
             state.remove_tree(d)
             if os.path.exists(d):
                 remaining.append(d)
@@ -3911,7 +3918,7 @@ def stopped_task():
 
 def prune_files():
     """Drops the IPAs no installed app needs and broken downloads, and the
-    icons chosen for no installed app, and what a module's work on an app left
+    icons and libraries chosen for no installed app, and what a module's work on an app left
     where a-Shell was closed in the middle of it. Files from the last hour stay: an
     install sheet may be open for one, or a failed install be tried again. A
     signed IPA left by a task that stopped goes too. Run while no task is."""
@@ -3929,9 +3936,10 @@ def prune_files():
     entries = install.installed() + devices.all_apps()
     keep = {e.ipa_path for e in entries}
     keep |= {os.path.join(icons.custom_dir(), n) for e in entries for n in (e.options.icon, e.custom_icon) if n}
+    keep |= {os.path.join(libraries.folder(), n) for e in entries for n in e.options.libraries}
     hour_ago = time.time() - 3600
     freed = 0
-    for d in (state.path("ipas"), icons.custom_dir()):
+    for d in (state.path("ipas"), icons.custom_dir(), libraries.folder()):
         try:
             names = os.listdir(d)
         except OSError:

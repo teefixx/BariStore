@@ -21,7 +21,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, links, state, store
+from . import BRANCH, REPOSITORY, ashell, bridge as bridge_mod, icons, install, libraries, links, state, store
 from .apple import anisette, gsa, portal
 from .device import session as session_mod
 from .log import line as log
@@ -220,6 +220,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "icon": name, "url": icons.custom_icon_url(name)})
             except (ValueError, OSError) as e:
                 return self._json({"ok": False, "message": str(e)})
+        if route == "/api/library":
+            # A .dylib for an app (Advanced › Add .dylib).
+            body = self._body(libraries.LIMIT)
+            if body is None:
+                return
+            try:
+                return self._json({"ok": True, "library": libraries.save(
+                    (urllib.parse.parse_qs(query).get("name") or [""])[0], body)})
+            except ValueError as e:
+                return self._json({"ok": False, "message": str(e)})
+            except OSError:
+                return self._json({"ok": False, "message": "Sending failed."})
         if route == "/api/part":
             if not 0 <= int(self.headers.get("Content-Length") or 0) <= 16 << 20:
                 return self._send(413)
@@ -668,7 +680,7 @@ def _reuse(app, r):
 def _options(r):
     return install.Options(r.get("remove_extensions") is True, r.get("increased_memory") is True, _s(r, "icon"),
                            main_profile=r.get("main_profile") is True, keep_id=r.get("keep_id") is True, rename=_s(r, "rename"),
-                           watch_app=r.get("watch_app") is True)
+                           watch_app=r.get("watch_app") is True, libraries=r.get("libraries"))
 
 
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose

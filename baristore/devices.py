@@ -20,7 +20,7 @@ import re
 import threading
 import time
 
-from . import install, state
+from . import install, state, store
 from .apple import gsa, portal as portal_mod
 from .device import rppairing, services, session
 from .log import line as log
@@ -562,6 +562,6 @@ def install_version(app, d, key, index, expected, opts, signer="", review=None):
     if (plan or entry.get("module")) and not modules.same(info.id, entry["bundle_id"]):
         raise DeviceError("The IPA is another app: %s." % info.id)
     e = install.Installed(original_id=info.id, name=v.get("app_name") or entry["name"], version=v["version"],
-                          ipa_path=path, icon_url=entry["icon"], store_key=entry["key"], origin=v["source_url"],
+                          ipa_path=path, icon_url=store.as_shown(entry, v)["icon"], store_key=entry["key"], origin=v["source_url"],
                           channel=v["channel"], source_url=v["url"], version_date=v.get("date", ""))
     return install_on(app, d, e, opts, signer, plan)

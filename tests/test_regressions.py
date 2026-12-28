@@ -252,6 +252,24 @@ class Changes(unittest.TestCase):
         lcapps.add_bookmark(link, "Demo")
         self.assertEqual(lcapps.bookmark_url(key), link)
 
+    def test_an_app_several_sources_list_updates_from_its_own(self):
+        """Installed from A, an app is updated from A alone: B's newer version of the same app is no update (issue 146)."""
+        def read(name, url, version):
+            r = source(name, url)
+            r["apps"][0]["versions"][0]["version"] = version
+            return r
+
+        store.add(URL, read=read("A", URL, "1.0.0"))
+        store.add(URL + "B", read=read("B", URL + "B", "2.0.0"))
+        self.app.sources_changed()
+        entry = install.Installed(name="A", bundle_id="example.app.team", original_id="example.app",
+                                  version="1.0.0", store_key="example.app", origin=URL)
+        install.save_installed([entry])
+        self.assertEqual(self.app.updates(), [])
+        store.set_off(URL, False, read("A", URL, "1.5.0"))
+        self.app.sources_changed()
+        self.assertEqual([u["to"] for u in self.app.updates()], ["1.5.0"])
+
     def test_offer_replaced_at_same_index(self):
         store.add(URL, read=source())
         store.add(URL + "B", read=source("B", URL + "B"))

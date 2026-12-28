@@ -1290,5 +1290,13 @@
  "The profile does not include your Apple TV.": "Профиль не включает ваш Apple TV.",
  "Add an Apple TV profile": "Добавить профиль Apple TV",
  "A tvOS profile that lists your Apple TV signs its apps with this certificate.": "Профиль tvOS, включающий ваш Apple TV, подписывает его приложения этим сертификатом.",
- "Apps on an Apple TV cannot be signed with this certificate without one.": "Без профиля приложения на Apple TV нельзя подписать этим сертификатом."
+ "Apps on an Apple TV cannot be signed with this certificate without one.": "Без профиля приложения на Apple TV нельзя подписать этим сертификатом.",
+ "Add .dylib": "Добавить .dylib",
+ "Loaded as the app opens. One that is not made for the app can crash it.": "Загружается при открытии приложения. Если файл не для него, приложение может закрываться.",
+ "{0} is larger than 64 MB.": "{0} больше 64 МБ.",
+ "{0} is not a .dylib for this device.": "{0} не является файлом .dylib для этого устройства.",
+ "{0} cannot be added to this app.": "{0} нельзя добавить в это приложение.",
+ "{0} is already in the app.": "{0} уже есть в приложении.",
+ "{0} needs {1}, which is not in the app. Add it too.": "Для {0} нужен {1}, которого нет в приложении. Добавьте и его.",
+ "The .dylib you added is gone: add it again.": "Добавленного файла .dylib больше нет: добавьте его снова."
 }

@@ -1248,5 +1248,13 @@
  "The profile does not include your Apple TV.": "Je Apple TV staat niet in het profiel.",
  "Add an Apple TV profile": "Voeg een Apple TV-profiel toe",
  "A tvOS profile that lists your Apple TV signs its apps with this certificate.": "Een tvOS-profiel met je Apple TV erin ondertekent de apps ervan met dit certificaat.",
- "Apps on an Apple TV cannot be signed with this certificate without one.": "Zonder profiel kunnen apps op een Apple TV niet met dit certificaat worden ondertekend."
+ "Apps on an Apple TV cannot be signed with this certificate without one.": "Zonder profiel kunnen apps op een Apple TV niet met dit certificaat worden ondertekend.",
+ "Add .dylib": "Voeg .dylib toe",
+ "Loaded as the app opens. One that is not made for the app can crash it.": "Wordt geladen als de app opent. Is het niet voor de app gemaakt, dan kan de app sluiten.",
+ "{0} is larger than 64 MB.": "{0} is groter dan 64 MB.",
+ "{0} is not a .dylib for this device.": "{0} is geen .dylib voor dit apparaat.",
+ "{0} cannot be added to this app.": "{0} kan niet aan deze app worden toegevoegd.",
+ "{0} is already in the app.": "{0} zit al in de app.",
+ "{0} needs {1}, which is not in the app. Add it too.": "{0} heeft {1} nodig, dat niet in de app zit. Voeg dat ook toe.",
+ "The .dylib you added is gone: add it again.": "De toegevoegde .dylib is weg: voeg hem opnieuw toe."
 }

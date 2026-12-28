@@ -4,6 +4,7 @@ CodeDirectory v0x20400 (SHA-256, 16 KiB pages), the designated requirement,
 XML + DER entitlements, and a detached CMS SignedData carrying Apple's
 1.2.840.113635.100.9.1/.2 cdhash attributes."""
 
+import contextlib
 import hashlib
 import io
 import plistlib
@@ -30,6 +31,10 @@ LINKEDIT_DATA = (0x1E, 0x26, 0x29, 0x2B, 0x2E, 0x33, 0x34, 0x36)
 LC_ENCRYPTION_INFO = (0x21, 0x2C)
 LC_LOAD_DYLIB = 0xC
 LC_LOAD_WEAK_DYLIB = 0x80000018
+LC_ID_DYLIB = 0xD
+LOADS = (0xC, 0x18, 0x1F, 0x23)     # plain, weak, re-exported, upward
+LC_BUILD_VERSION = 0x32
+VERSION_MIN = {0x24: 1, 0x25: 2, 0x2F: 3, 0x30: 4}      # the older commands: macOS, iOS, tvOS, watchOS
 MH_EXECUTE = 2
 MH_DYLIB = 6
 CPU_ARCH_ABI64 = 0x01000000     # a fat slice's cputype: 64-bit code (arm64, x86_64)
@@ -258,30 +263,79 @@ class Thin:
         return any(cmd in LC_ENCRYPTION_INFO and size >= 20 and _le32(self.head, off + 16) != 0
                    for off, cmd, size in self.commands())
 
+    def _named(self, kinds):
+        """(where, kind, size, name) of the load commands of these `kinds` that name a library."""
+        for off, cmd, size in self.commands():
+            if cmd & 0x7FFFFFFF in kinds and size > 24:
+                at = _le32(self.head, off + 8)
+                yield off, cmd, size, bytes(self.head[off + at:off + size]).split(b"\0", 1)[0].decode("utf-8", "replace")
+
     def loads(self):
         """The libraries it loads, by the names in its load commands."""
-        out = []
+        return [name for _, _, _, name in self._named(LOADS)]
+
+    def needs(self):
+        """[(a library it loads, whether it does without it)]."""
+        return [(name, cmd == LC_LOAD_WEAK_DYLIB) for _, cmd, _, name in self._named(LOADS)]
+
+    def install_name(self):
+        """The name a library was made with, "" for none."""
+        return next((name for _, _, _, name in self._named((LC_ID_DYLIB,))), "")
+
+    def platform(self):
+        """The system it was made for (2 iOS, 3 tvOS, 7 iOS's simulator…); None when it does not say."""
         for off, cmd, size in self.commands():
-            if cmd & 0x7FFFFFFF in (0xC, 0x18, 0x1F, 0x23) and size > 24:
-                at = _le32(self.head, off + 8)
-                out.append(bytes(self.head[off + at:off + size]).split(b"\0", 1)[0].decode("utf-8", "replace"))
-        return out
+            if cmd == LC_BUILD_VERSION and size >= 24:
+                return _le32(self.head, off + 8)
+            if cmd in VERSION_MIN:
+                return VERSION_MIN[cmd]
+        return None
+
+    def _room(self, end, taken):
+        """Raises SignError unless the load commands can end at `end`: before the first section, over nothing (behind
+        `taken`), with room kept for a signature's own command."""
+        end += 0 if self.signature else 16
+        if self.first_section is None or self.first_section < end or len(self.head) < end or any(self.head[taken:end]):
+            raise SignError("no room for another library in this binary")
 
     def loading(self, name, weak):
         """The head with one more library to load, `name`; None when it loads it already. The command goes into the
-        room the linker left before the first section, with room kept for a signature's own command."""
+        room the linker left before the first section, with room kept for a signature's own command. It asks for no
+        version: dyld ends an app whose library, made for a system before iOS 12, has a lower one than asked (tweaks
+        have 0)."""
         if name in self.loads():
             return None
         raw = name.encode() + b"\0"
         size = (24 + len(raw) + 7) & ~7
         at = self.start + self.sizeofcmds
-        end = at + size + (0 if self.signature else 16)
-        if self.first_section is None or self.first_section < end or len(self.head) < end or any(self.head[at:end]):
-            raise SignError("no room for another library in this binary")
+        self._room(at + size, at)
         d = bytearray(self.head)
         struct.pack_into("<II", d, 16, self.ncmds + 1, self.sizeofcmds + size)
-        struct.pack_into("<IIIIII", d, at, LC_LOAD_WEAK_DYLIB if weak else LC_LOAD_DYLIB, size, 24, 2, 0x10000, 0x10000)
+        struct.pack_into("<IIIIII", d, at, LC_LOAD_WEAK_DYLIB if weak else LC_LOAD_DYLIB, size, 24, 2, 0x10000, 0)
         d[at + 24:at + 24 + len(raw)] = raw
+        return bytes(d)
+
+    def pointing(self, names):
+        """The head with the libraries it loads renamed ({name: new name}), in their order, as symbols are bound by
+        it, and of no version asked for (`loading`); None when it names none of them."""
+        renamed = {off: names[name] for off, _, _, name in self._named(LOADS) if names.get(name, name) != name}
+        if not renamed:
+            return None
+        parts = []
+        for off, _, size in self.commands():
+            piece = bytes(self.head[off:off + size])
+            if off in renamed:
+                at = _le32(piece, 8)
+                raw = renamed[off].encode() + b"\0"
+                piece = piece[:at] + raw + bytes(-(at + len(raw)) % 8)
+                piece = piece[:4] + struct.pack("<I", len(piece)) + piece[8:20] + bytes(4) + piece[24:]
+            parts.append(piece)
+        commands, taken = b"".join(parts), self.start + self.sizeofcmds
+        if len(commands) > self.sizeofcmds:
+            self._room(self.start + len(commands), taken)
+        d = bytearray(self.head)
+        struct.pack_into("<I", d, 20, len(commands))
+        d[self.start:max(taken, self.start + len(commands))] = commands.ljust(self.sizeofcmds, b"\0")
         return bytes(d)
 
 
@@ -296,14 +350,35 @@ def slices(f, length):
 
 
 def load_library(f, length, name, weak=False):
-    """Makes every 64-bit slice of the Mach-O file `f` (open for reading and writing) load `name`. Nothing is
-    written unless every slice has the room; whether anything changed."""
+    """Makes every 64-bit slice of the Mach-O file `f` (open for reading and writing) load `name`; whether anything
+    changed."""
+    return _change(f, length, lambda thin: thin.loading(name, weak))
+
+
+def point_libraries(f, length, names):
+    """Renames the libraries every 64-bit slice of `f` loads ({name: new name}); whether anything changed."""
+    return _change(f, length, lambda thin: thin.pointing(names))
+
+
+def platform_of(data):
+    """The system a program was made for, by its first bytes (`Thin.platform`)."""
+    f = io.BytesIO(data)
+    for at, _ in slices(f, len(data)):
+        f.seek(at)
+        with contextlib.suppress(SignError, struct.error):
+            return Thin(read_head(f, len(data)), len(data)).platform()
+    return None
+
+
+def _change(f, length, new_head):
+    """Writes the head `new_head` gives for each 64-bit slice of `f`. Nothing is written unless every one has the
+    room."""
     changes = []
     for at, size in slices(f, length):
         f.seek(at)
         head = read_head(f, size)
-        head += read_exact(f, min(1024, size - len(head)))      # the new command's room
-        new = Thin(head, size).loading(name, weak)
+        head += read_exact(f, min(8192, size - len(head)))      # the room for what is added
+        new = new_head(Thin(head, size))
         if new is not None:
             changes.append((at, new))
     for at, new in changes:

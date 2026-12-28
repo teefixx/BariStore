@@ -1185,5 +1185,13 @@
  "The profile does not include your Apple TV.": "プロファイルにお使いのApple TVが含まれていません。",
  "Add an Apple TV profile": "Apple TVのプロファイルを追加",
  "A tvOS profile that lists your Apple TV signs its apps with this certificate.": "お使いのApple TVを含むtvOSのプロファイルがあれば、そのアプリをこの証明書で署名します。",
- "Apps on an Apple TV cannot be signed with this certificate without one.": "プロファイルがないと、Apple TVのアプリはこの証明書で署名できません。"
+ "Apps on an Apple TV cannot be signed with this certificate without one.": "プロファイルがないと、Apple TVのアプリはこの証明書で署名できません。",
+ "Add .dylib": ".dylibを追加",
+ "Loaded as the app opens. One that is not made for the app can crash it.": "Appを開くときに読み込まれます。このApp用でないものは強制終了の原因になります。",
+ "{0} is larger than 64 MB.": "{0}は64 MBを超えています。",
+ "{0} is not a .dylib for this device.": "{0}はこのデバイス用の.dylibではありません。",
+ "{0} cannot be added to this app.": "{0}はこのAppに追加できません。",
+ "{0} is already in the app.": "{0}はすでにAppにあります。",
+ "{0} needs {1}, which is not in the app. Add it too.": "{0}には{1}が必要ですが、Appにありません。それも追加してください。",
+ "The .dylib you added is gone: add it again.": "追加した.dylibがなくなっています。もう一度追加してください。"
 }

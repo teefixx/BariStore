@@ -70,6 +70,16 @@ class Web(unittest.TestCase):
         self.action(action="source_off", url="https://example.invalid/a.json", off=True)
         self.assertIn("page: source_off", said)
 
+    def test_a_library_for_an_app(self):
+        from baristore import libraries
+        post = lambda name, data: json.loads(self.request("POST", "/%s/api/library?name=%s" % (KEY, name), data)[1])
+        got = post("My%20Tweak%2B.dylib", helpers.library())
+        self.assertTrue(got["ok"], got)
+        self.assertEqual(libraries.shown(got["library"]), "My Tweak+.dylib")
+        self.assertEqual(web._options({"libraries": [got["library"], 5]}).libraries, [got["library"]])
+        self.assertEqual(web._options({"libraries": "x"}).libraries, [])
+        self.assertEqual(post("a.dylib", b"PK"), {"ok": False, "message": "a.dylib is not a .dylib for this device."})
+
     def test_key_and_host(self):
         r, data = self.request("GET", "/%s/" % KEY)
         self.assertEqual(r.status, 200)

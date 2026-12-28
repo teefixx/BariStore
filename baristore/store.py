@@ -629,8 +629,13 @@ def _from_old_catalog(s, cached):
 
     def kept_version(v):
         return dict(v, source_url=s["url"], channel="" if v.get("channel") == "stable" else v.get("channel", ""))
-    apps = [dict(a, versions=[kept_version(v) for v in a["versions"] if mine(v.get("source_url", ""))])
-            for a in cached if any(mine(v.get("source_url", "")) for v in a.get("versions", []))]
+    apps = []
+    for a in cached:
+        versions = [v for v in a.get("versions", []) if mine(v.get("source_url", ""))]
+        if versions:
+            a = dict(a, **as_shown(a, versions[0]), versions=[kept_version(v) for v in versions])
+            a.pop("by_source", None)
+            apps.append(a)
     news = [n for n in cached_news() if n.get("source_url") == s["url"]]
     return {"url": s["url"], "name": s["name"], "identifier": s["identifier"], "apps": apps, "news": news, "at": 0}
 
@@ -639,12 +644,24 @@ def build(listed=None):
     """The catalog and the news of the sources that are on, from what each
     gave when last read, in the order they were added (a drag changes only
     the order shown); an app two sources have keeps the first's details and
-    both's versions. Written for the next start. A Built of the list as it
-    is now (`listed`: as the caller has it, else read)."""
+    both's versions, and what the others say of it differently (`by_source`).
+    Written for the next start. A Built of the list as it is now (`listed`:
+    as the caller has it, else read)."""
     with _lock:
         listed = with_errors(listed if listed is not None else sources())
         catalog, news = _build(listed)
         return Built(catalog, news, listed, _gen[0])
+
+
+# What a source says of an app; of one several sources list, each source's is shown with its versions (issue 146).
+SOURCE_FIELDS = ("name", "developer", "subtitle", "description", "icon", "tint", "screenshots", "category")
+
+
+def as_shown(app, v):
+    """What the source of `app`'s version `v` says of the app (SOURCE_FIELDS),
+    each the app's own where that source says nothing."""
+    said = (app.get("by_source") or {}).get(v.get("source_url")) or {}
+    return {k: said.get(k) or app.get(k) for k in SOURCE_FIELDS}
 
 
 def _build(listed):
@@ -671,6 +688,9 @@ def _build(listed):
                     if name and name != existing["name"]:
                         v["app_name"] = name
                     existing["versions"].append(v)
+            said = {k: app[k] for k in SOURCE_FIELDS if app.get(k) and app[k] != existing.get(k)}
+            if said:
+                existing.setdefault("by_source", {})[s["url"]] = said
             for k in ("icon", "screenshots", "category"):
                 if not existing.get(k):
                     existing[k] = app.get(k)

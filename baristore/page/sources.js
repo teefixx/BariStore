@@ -62,7 +62,7 @@ function sourceApps(url) {
 function sourceRows(p) {
   const found = sourceApps(p.url).filter((x) => matches(x.a, p.q));
   return found.length ? `<div class="card">${batched(found, p, ({ a, i, name }) => lockup(a, { i, name,
-      sub: [a.versions[i].version, a.developer].filter(Boolean).join(" · ") }))}</div>`
+      sub: [a.versions[i].version, asShown(a, i).developer].filter(Boolean).join(" · ") }))}</div>`
     : `<div class="empty">${S.refreshing ? t("Loading sources…") : p.q ? t("No apps match.") : t("No apps.")}</div>`;
 }
 async function moveSource(delta) {

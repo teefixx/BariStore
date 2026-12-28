@@ -652,7 +652,7 @@ function fitBar(el) {
 function pageTitle(p) {
   if (p.kind === "home") return needsSetup() ? "BariStore" : tabName(tab);
   if (p.kind === "setup") return "BariStore";
-  if (p.kind === "app") return appOf(p.key)?.name || t("Back");
+  if (p.kind === "app") return pageApp(p)?.name || t("Back");
   if (p.kind === "category") return categoryName(p.cat);
   if (p.kind === "source") return C.sources.find((x) => x.url === p.url)?.name || t("Sources");
   if (p.kind === "installed") return (S.installed || []).find((x) => x.bundle_id === p.id)?.name || t("Back");

@@ -121,7 +121,6 @@ section { padding: 72px 0 0; }
   background:#fff9; border:1px solid #132d6255; transition:width .2s; }
 .seg button[aria-selected=true]::before { width:30px; background:#fff; }
 .caption { text-align:center; font-size:14px; max-width:300px; }
-#start-install .cmd { display:flex; }
 /* Four facts: one card, four tiles, each with its icon */
 .facts { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 0; }
 .facts > div { padding: 28px 22px; position: relative; }
@@ -153,9 +152,10 @@ details.feat + details.feat::before { inset-inline-start: 62px; }
 details.feat p { padding-inline-start: 62px; margin-top: -4px; }
 
 /* Install */
-.need { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
-.need span { background: var(--card); border-radius: 9px; padding: 7px 14px; font-size: 14px; font-weight: 600; }
+/* What it needs, a line each under the section's title, in line with it. */
+.need { display: grid; gap: 4px; margin-top: 16px; color: var(--muted); font-size: 14px; font-weight: 600; }
 .elsewhere, .older { margin-top: 16px; padding: 12px 16px; border-radius: 16px; background: var(--soft); color: var(--acc); font-size: 15px; }
+.elsewhere { margin-top: 0; }
 .older a { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 html:not(.not-ios) .elsewhere { display: none; }
 .steps { list-style: none; margin: 24px 0 0; padding: 0; counter-reset: s; }
@@ -247,9 +247,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: s
 #install { margin-top:0; border:0; padding-top:66px; }
 section > .head { grid-column:1; grid-row:1 / span 2; }
 section > :not(.head) { grid-column:2; min-width:0; }
-#install .need, .groups, .news, .sctabs { margin-top:0; }
-.need span { padding:0; background:transparent; color:var(--muted); }
-.need span + span::before { content:"·"; margin-inline-end:8px; }
+.groups, .news, .sctabs { margin-top:0; }
 .groups { grid-template-columns:1fr; gap:0; }
 .groups .card + .card { border-top:1px solid var(--line); }
 .feat summary { padding-block:16px; }
@@ -406,8 +404,8 @@ section > :not(.head) { grid-column:2; min-width:0; }
     <div class="head">
       <h2 data-t>Install</h2>
       <p data-t>A few minutes, once.</p>
+      <div class="need"><span data-t>iPhone or iPad, iOS 17.4 or newer</span><span>Wi-Fi</span><span data-t>A free Apple ID or a certificate</span></div>
     </div>
-    <div class="need"><span data-t>iPhone or iPad, iOS 17.4 or newer</span><span>Wi-Fi</span><span data-t>A free Apple ID or a certificate</span></div>
     <p class="elsewhere" data-t>Open this page on your iPhone or iPad: BariStore is installed there.</p>
     <ol class="steps card">
       <li><h3 data-t>Get the apps</h3>
@@ -426,13 +424,14 @@ section > :not(.head) { grid-column:2; min-width:0; }
           <div class="cmd link"><code id="profile" dir="ltr">https://barismd.github.io/<wbr>BariStore/<wbr>loopback.yaml</code><button class="copy" type="button" data-copy="profile">Copy</button></div>
         </details></li>
       <li id="start-install"><h3 data-t>Install BariStore</h3>
-        <p data-t>Paste this command into the app</p>
-        <div class="cmd"><code id="cmd" dir="ltr">curl -fsSL https://barismd.github.io/<wbr>BariStore/<wbr>install.sh | sh</code><button class="copy" type="button" data-copy="cmd">Copy</button></div>
-        <p class="divider" data-t>or</p>
         <div class="apps"><a href="ashell://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-t>Run installer</span></a></div>
         <details class="manual"><summary data-t>Install manually</summary>
-        <p data-t>Open a specific app</p>
-        <div class="apps"><a href="ashellmini://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh">a-Shell mini</a><a href="ashellplus://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh">a-Shell</a></div></details></li>
+          <p data-t>Paste this command into the app</p>
+          <div class="cmd"><code id="cmd" dir="ltr">curl -fsSL https://barismd.github.io/<wbr>BariStore/<wbr>install.sh | sh</code><button class="copy" type="button" data-copy="cmd">Copy</button></div>
+          <p class="divider" data-t>or</p>
+          <p data-t>Open a specific app</p>
+          <div class="apps"><a href="ashellmini://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh">a-Shell mini</a><a href="ashellplus://cd%20~/Documents%0Acurl%20-fsSL%20https%3A%2F%2Fbarismd.github.io%2FBariStore%2Finstall.sh%20%7C%20sh">a-Shell</a></div>
+        </details></li>
       <li><h3 data-t>Type <code>baristore</code></h3>
         <p data-t>The store opens and guides you through the rest: Developer Mode, pairing and your Apple ID.</p></li>
     </ol>

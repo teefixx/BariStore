@@ -288,6 +288,7 @@ VIEWS.installed = (p) => {
       ${line(t("Expires"), left ? esc(new Date(i.expires * 1000).toLocaleString(locale(), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : "–")}
       ${line(t("Increased Memory Limit"), esc(memory))}
       ${line(t("Extensions"), i.options.remove_extensions ? t("Removed") : i.options.main_profile ? t("Kept, on the main profile") : t("Kept"))}
+      ${i.options.libraries?.length ? line(t("Libraries"), `<bdi>${esc(i.options.libraries.map(libraryName).join(", "))}</bdi>`) : ""}
       ${line(t("Installed from"), i.source_url ? t("Store") : t("Added IPA"))}
       ${S.setup.enterprise.length ? line(t("Signed by"), i.signer ? esc(S.setup.enterprise.find((c) => c.serial === i.signer)?.team_name || "") : t("Apple ID")) : ""}
       ${(S.accounts || []).length > 1 && !i.signer ? line(t("Apple ID"), `<bdi>${esc((S.accounts.find((a) => a.team === i.team) || {}).email || t("Not signed in."))}</bdi>`) : ""}
