@@ -288,25 +288,26 @@ def livecontainer_group(team):
     return "group.com.kdt.livecontainer.%s" % team
 
 
-def group_for(original_main, team, ipa):
-    """The app group an app is given: for apps whose own code reads
+def groups_for(original_main, team, ipa):
+    """The app groups an app is given: for apps whose own code reads
     ALTAppGroups, the group id each looks up (behaviour as documented by
     nab138/isideload); for any other app that came signed with app groups,
-    the first of them under this team, as AltStore and SideStore give an
+    all of them under this team, as AltStore and SideStore give an
     app its groups (FetchProvisioningProfilesOperation: the group's
     identifier, a dot, the team's). An app that finds its group in its own
     entitlements has no container without one: iSH's AppGroup.m, and LinPad
     after it, whose Linux system lives there (a user, on 1.4.0: LinPad
-    failed at its file system, Feather's copy did not)."""
+    failed at its file system, Feather's copy did not). Only the first was
+    given before 1.7.4 (issue 156): an app found no container for its others.
+    LiveContainer + SideStore gets its own (SideStore's, AltStore's) behind
+    the one its apps are in: LiveContainer looks at SideStore's first."""
+    signed = [g if g.endswith("." + team) else "%s.%s" % (g, team) for g in ipa.signed_app_groups()]
     base = original_main.removesuffix(".Beta")
     if base == "com.kdt.livecontainer" and has_sidestore_framework(ipa):
-        return "group.com.SideStore.SideStore.%s" % team
+        return list(dict.fromkeys(["group.com.SideStore.SideStore.%s" % team] + signed))
     if base in ("com.SideStore.SideStore", "com.rileytestut.AltStore", "com.kdt.livecontainer"):
-        return "group.%s.%s" % (original_main, team)
-    own = ipa.signed_app_groups()
-    if not own:
-        return None
-    return own[0] if own[0].endswith("." + team) else "%s.%s" % (own[0], team)
+        return ["group.%s.%s" % (original_main, team)]
+    return list(dict.fromkeys(signed))
 
 
 def new_identifier(original, team):
@@ -766,17 +767,17 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
         app_ids[b.dir] = found
     if ids[main.dir] not in sh.on_device:
         sh.on_device.append(ids[main.dir])
-    group = livecontainer_group(team) if opts.copy else group_for(main.id, team, ipa)
-    group_id = portal.group_id(team, group) if group else None
-    if group:
-        log("install: app group %s%s" % (group, "" if group_id else " refused"))
+    groups = [livecontainer_group(team)] if opts.copy else groups_for(main.id, team, ipa)
+    group_ids = portal.group_ids(team, groups) if groups else {}
+    for group in groups:
+        log("install: app group %s%s" % (group, "" if group in group_ids else " refused"))
     register_watches(portal, team, watches)
     more_memory = with_more_memory(ipa, main, own, for_watch) if opts.increased_memory else ()
     status("Profile%s for %s" % ("" if len(own) == 1 else "s", main.name))
 
     def profile_for(b):
         app_id = app_ids[b.dir]
-        grouped = portal.assign_group(team, app_id, group_id) if group_id else False
+        grouped = portal.assign_groups(team, app_id, group_ids.values()) if group_ids else False
         if b.dir in more_memory:
             try:
                 portal.add_increased_memory(team, app_id)
@@ -811,8 +812,8 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
     for b in apps:
         # An extension of Use main profile: the app's profile, App ID and groups; Increased Memory Limit is the app's.
         grouped, profile, entitlements, app_id = profiles.get(b.dir) or profiles[main.dir]
-        if grouped and group:
-            info_edits[b.dir] = {"ALTAppGroups": [group]}
+        if grouped:
+            info_edits[b.dir] = {"ALTAppGroups": list(group_ids)}
         entitlements = dict(entitlements)
         if b.dir not in profiles:
             entitlements.pop(INCREASED_MEMORY, None)
@@ -966,13 +967,14 @@ def fetch_profiles(portal, team, entries, sh, status):
             profile = portal.profile(team, app)
             p = bundle.profile_plist(profile)
             ent = p.get("Entitlements") or {}
-            missing = [g for g in groups if g not in (ent.get(bundle.APP_GROUPS) or [])]
+            has = ent.get(bundle.APP_GROUPS) or []
+            missing = [g for g in groups if g not in has]
             increase = memory and not ent.get(INCREASED_MEMORY)
             if missing or increase:
-                for group in missing:
-                    gid = portal.group_id(team, group)
-                    if not gid or not portal.assign_group(team, app, gid):
-                        return None, "could not restore the app group"
+                if missing:
+                    ids = portal.group_ids(team, list(dict.fromkeys(groups + has)))
+                    if any(g not in ids for g in groups) or not portal.assign_groups(team, app, ids.values()):
+                        return None, "could not restore the app groups"
                 if increase:
                     portal.add_increased_memory(team, app)
                 profile = portal.profile(team, app)

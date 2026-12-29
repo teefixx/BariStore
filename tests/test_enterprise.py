@@ -235,6 +235,14 @@ class Enterprise(unittest.TestCase):
         self.assertEqual(device["com.c.ENTTEAM123"], "C")
         self.assertEqual(sorted(x.bundle_id for x in install.installed()),
                          ["com.a.ENTTEAM123", "com.b.ENTTEAM123", "com.c.ENTTEAM123"])
+        # A copy picked on the app's page (Replace) is updated in place, and stays in My Apps.
+        entry = install.Installed(original_id="com.a", name="A", version="2.0", ipa_path="x")
+        reuse = app_mod.replacing(entry, install.Reuse("com.a.ENTTEAM123"))
+        j = job()
+        done = store.sign_and_install(j, app_ipa("com.a", "A"), install.Options(False, False, ""), reuse, entry)
+        self.assertNotIn("old copy", done)
+        self.assertEqual((j.moved, [x.version for x in install.installed() if x.bundle_id == "com.a.ENTTEAM123"]),
+                         ([], ["2.0"]))
 
 
 class Certificates(unittest.TestCase):

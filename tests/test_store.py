@@ -493,6 +493,44 @@ class Sources(unittest.TestCase):
         self.assertNotIn("by_source", read)
         self.assertEqual(store.as_shown(old, merged["versions"][1])["description"], "Alpha")
 
+    def test_a_source_names_its_icon(self):
+        """AltStore's `iconURL`, else ESign's `META.repoIcon`; an https address only."""
+        icon = "https://icons.example/s.png"
+        for given, wanted in (({"iconURL": icon}, icon), ({"META": {"repoIcon": icon}}, icon),
+                              ({"iconURL": "http://icons.example/s.png", "META": {"repoIcon": icon}}, icon),
+                              ({}, ""), ({"iconURL": 7}, ""), ({"iconURL": ["x"]}, ""), ({"META": "x"}, ""),
+                              ({"iconURL": "http://icons.example/s.png"}, ""), ({"iconURL": "data:image/png,x"}, ""),
+                              ({"iconURL": "https://icons.example/a b.png"}, "")):
+            self.assertEqual(store.source_icon(given), wanted, given)
+
+        url = "https://a.example/s.json"
+        answers = [dict(doc("A", "com.a"), iconURL=icon)]
+        # A list and a kept file from 1.7.2 have no icon: none until the source is read again, and no error.
+        store.save_sources([store.source(url, "A", n=0)])
+        store.keep({"url": url, "name": "A", "identifier": "", "apps": [], "news": [], "at": 0})
+        self.assertEqual(store.sources()[0]["icon"], "")
+        self.assertEqual(store.build().listed[0]["icon"], "")
+        with Fetches(lambda u: answers[0]):
+            listed = store.refresh().listed
+            self.assertEqual(listed[0]["icon"], icon)
+            self.assertEqual(store.sources()[0]["icon"], icon)
+            self.assertEqual(store.kept(url)["icon"], icon)
+            # A new icon replaces it; one taken away goes.
+            answers[0] = dict(doc("A", "com.a"), META={"repoIcon": "https://icons.example/new.png"})
+            self.assertEqual(store.refresh().listed[0]["icon"], "https://icons.example/new.png")
+            answers[0] = doc("A", "com.a")
+            self.assertEqual(store.refresh().listed[0]["icon"], "")
+            self.assertNotIn("icon", json.loads(store.state.read_text("sources.json"))[0])
+            # Added, imported or turned on again, a source has its icon at once.
+            answers[0] = dict(doc("B", "com.b"), iconURL=icon)
+            self.assertEqual(store.add("https://b.example/s.json")["icon"], icon)
+            store.set_off(url, True)
+            store.set_off(url, False, store.read_source(url))
+        self.assertEqual(store.sources()[0]["icon"], icon)
+        names, _ = store.import_batch([{"url": "https://c.example/s.json", "name": "C", "identifier": "",
+                                        "icon": icon, "apps": [], "news": [], "at": 0}])
+        self.assertEqual((names, store.sources()[-1]["icon"]), (["C"], icon))
+
     def test_sources_that_do_not_answer_keep_their_cached_versions(self):
         def version(src, number):
             return {"source": src, "source_url": "https://%s.example/s.json" % src, "channel": "", "version": number,
@@ -705,11 +743,15 @@ class Install(unittest.TestCase):
             install.livecontainer_group("T1")
         install.save_installed([install.Installed(bundle_id="com.kdt.livecontainer.T1", kind=install.LIVECONTAINER)])
         self.assertEqual(install.livecontainer_group("T1"), "group.com.kdt.livecontainer.T1")
-        self.assertEqual(install.group_for("com.kdt.livecontainer", "T1", _NoSideStore()),
-                         install.livecontainer_group("T1"))
+        self.assertEqual(install.groups_for("com.kdt.livecontainer", "T1", _Signed()),
+                         [install.livecontainer_group("T1")])
         install.save_installed([install.Installed(bundle_id="com.kdt.livecontainer.T1",
                                                   kind=install.LIVECONTAINER_SIDESTORE)])
         self.assertEqual(install.livecontainer_group("T1"), "group.com.SideStore.SideStore.T1")
+        # LiveContainer + SideStore came with both stores' (issue 156): the one its apps are in stays first.
+        with patch.object(install, "has_sidestore_framework", return_value=True):
+            self.assertEqual(install.groups_for("com.kdt.livecontainer", "T1", _Signed()),
+                             ["group.com.SideStore.SideStore.T1", "group.com.rileytestut.AltStore.T1"])
         install.save_installed([])
 
     def test_kinds_of_old_entries(self):
@@ -734,11 +776,11 @@ class FakePortal:
     def __init__(self, cert):
         self.cert, self.added, self.profiles, self.memory, self.groups = cert, [], [], set(), {}
 
-    def group_id(self, team, group):
-        return "grp-" + group
+    def group_ids(self, team, groups):
+        return {g: "grp-" + g for g in groups if "refused" not in g}
 
-    def assign_group(self, team, app, group_id):
-        self.groups[app.identifier] = group_id[4:]
+    def assign_groups(self, team, app, group_ids):
+        self.groups[app.identifier] = [i[4:] for i in group_ids]
         return True
 
     def add_app_id(self, team, identifier, name):
@@ -755,7 +797,7 @@ class FakePortal:
         if app.identifier in self.memory:
             ents[install.INCREASED_MEMORY] = True
         if app.identifier in self.groups:
-            ents[bundle.APP_GROUPS] = [self.groups[app.identifier]]
+            ents[bundle.APP_GROUPS] = self.groups[app.identifier]
         d = {"AppIDName": app.name, "Entitlements": ents, "DeveloperCertificates": [self.cert],
              "ExpirationDate": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)}
         return b"\x30\x80" + plistlib.dumps(d) + b"\x00\x00"
@@ -892,18 +934,21 @@ class MainProfile(unittest.TestCase):
         holder = [install.Shared(self.cert, list(existing), list(on_device))]
         return install.prepare_and_sign(ctx, holder, self.ipa, opts, lambda s: None, lambda s, p: None)
 
-    def test_an_app_keeps_its_own_group(self):
-        """An app that came signed with app groups gets the first under this
-        team, as AltStore and SideStore give it: iSH and LinPad find their
-        container by the group in their own entitlements."""
+    def test_an_app_keeps_its_own_groups(self):
+        """An app that came signed with app groups gets them all under this
+        team, as AltStore and SideStore give them (issue 156), without one
+        Apple refuses: iSH and LinPad find their container by the group in
+        their own entitlements."""
         ident = helpers.identity()[0]
         came = lambda groups: codesign.sign_macho(helpers.macho(0x8000), codesign.Target(
             "x", {bundle.APP_GROUPS: groups}), ident)
         info = lambda id_, exe: plistlib.dumps({"CFBundleIdentifier": id_, "CFBundleExecutable": exe,
                                                 "CFBundleShortVersionString": "1.0"})
         for groups, wanted in ((["group.com.valentinneagu.ish.arm64", "group.b"],
-                                "group.com.valentinneagu.ish.arm64." + self.TEAM),
-                               (["x", "group.b." + self.TEAM], "group.b." + self.TEAM), (["x", "group."], None)):
+                                ["group.com.valentinneagu.ish.arm64." + self.TEAM, "group.b." + self.TEAM]),
+                               (["x", "group.b." + self.TEAM, "group.b"], ["group.b." + self.TEAM]),
+                               (["group.refused", "group.b"], ["group.b." + self.TEAM]),
+                               (["group.refused"], None), (["x", "group."], None)):
             self.portal = FakePortal(self.cert.der)
             d = helpers.scratch("groups")
             self.addCleanup(helpers.rmtree, d)
@@ -918,9 +963,8 @@ class MainProfile(unittest.TestCase):
             with zipfile.ZipFile(prepared.path) as z:
                 for d, exe in ((self.MAIN, "A"), (self.WIDGET, "W")):
                     ents = plistlib.loads(helpers.blob_at(z.read(d + "/" + exe), 5)[8:])
-                    self.assertEqual(ents.get(bundle.APP_GROUPS), [wanted] if wanted else None, d)
-                    self.assertEqual(plistlib.loads(z.read(d + "/Info.plist")).get("ALTAppGroups"),
-                                     [wanted] if wanted else None, d)
+                    self.assertEqual(ents.get(bundle.APP_GROUPS), wanted, d)
+                    self.assertEqual(plistlib.loads(z.read(d + "/Info.plist")).get("ALTAppGroups"), wanted, d)
 
     def test_one_app_id_signs_the_extensions(self):
         prepared = self.sign(install.Options(increased_memory=True, main_profile=True))
@@ -1065,18 +1109,22 @@ class MainProfile(unittest.TestCase):
         with patch.object(services, "install_profile") as send:
             self.assertEqual(refresh()[0], "ok")
             self.assertEqual(self.portal.added, [main])
-            self.assertEqual(self.portal.groups, {main: group})
+            self.assertEqual(self.portal.groups, {main: [group]})
+            # One of its groups gone from the App ID: given again beside the one it still has.
+            entry.profile_groups = {main: [group, "group.b"]}
+            self.assertEqual(refresh()[0], "ok")
+            self.assertEqual(self.portal.groups, {main: [group, "group.b"]})
             self.assertIn(main, self.portal.memory)
             self.assertEqual(refresh()[0], "ok")
             self.assertEqual(self.portal.added, [main])
             sh.app_ids.clear()
             entry.cert_serial = "revoked"
             self.assertEqual(refresh()[2], install.ANOTHER_CERTIFICATE)
-            self.assertEqual(send.call_count, 2)
+            self.assertEqual(send.call_count, 3)
             entry.cert_serial = self.cert.serial
             with patch.object(self.portal, "add_app_id", side_effect=portal.PortalError("limit")):
                 self.assertEqual(refresh()[2], install.APP_ID_EXPIRED)
-            self.assertEqual(send.call_count, 2)
+            self.assertEqual(send.call_count, 3)
 
     def test_asked_when_ios_refuses_it(self):
         main = "com.a." + self.TEAM
@@ -1136,9 +1184,12 @@ class MainProfile(unittest.TestCase):
                          "A is installed.")
         self.assertEqual(tries, [(True, "", True), (False, main, True)])
 
-class _NoSideStore:
-    """An IPA without SideStore's framework, for group_for."""
+class _Signed:
+    """LiveContainer's IPA as it comes signed, without SideStore's framework, for groups_for."""
     files = {}
+
+    def signed_app_groups(self):
+        return ["group.com.rileytestut.AltStore", "group.com.SideStore.SideStore"]
 
 
 class Labels(unittest.TestCase):

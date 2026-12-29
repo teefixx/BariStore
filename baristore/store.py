@@ -69,11 +69,12 @@ DEFAULT_SOURCES = [
 RETIRED = ["https://gorlev.github.io/stremio-altstore/stremio-ios.json"]
 
 
-def source(url, name, identifier="", also=(), off=False, n=0):
+def source(url, name, identifier="", also=(), off=False, n=0, icon=""):
     """A source as listed: `off` a disabled one (kept, not read, its apps not
     shown), `n` the order it was added in (the catalog's: a drag changes
-    only the order shown)."""
-    s = {"url": url, "name": name, "error": "", "identifier": identifier, "also": list(also), "off": off, "n": n}
+    only the order shown), `icon` the picture it names for itself."""
+    s = {"url": url, "name": name, "error": "", "identifier": identifier, "also": list(also), "off": off, "n": n,
+         "icon": icon}
     if address(url) == address(OWN):
         s["own"] = True
     return s
@@ -146,7 +147,8 @@ def sources():
             n = d.get("n")
             s = source(d["url"], _text(d, "name") or default_name(d["url"]) or _host(d["url"]),
                        _text(d, "identifier"), [u for u in _list(d, "also") if isinstance(u, str)],
-                       d.get("off") is True, n if isinstance(n, int) and not isinstance(n, bool) else k)
+                       d.get("off") is True, n if isinstance(n, int) and not isinstance(n, bool) else k,
+                       _https(_text(d, "icon")))
             listed.append(s)
             have.update(address(u) for u in [s["url"]] + s["also"])
         legacy = next((x for x in listed if x["url"] == OLD_APPNEST), None)
@@ -222,7 +224,7 @@ def save_sources(listed):
     started (owner, 1.1.0)."""
     def saved(s):
         d = {"url": s["url"], "name": s["name"], "n": s["n"]}
-        d.update({k: s[k] for k in ("identifier", "also", "off") if s.get(k)})
+        d.update({k: s[k] for k in ("identifier", "also", "off", "icon") if s.get(k)})
         return d
 
     with _lock:
@@ -257,7 +259,7 @@ def client(url="", public=False):
         return _clients[public]
 
 
-def get(c, url, accept):
+def get(c, url, accept, headers=None):
     """A GET tried again (after 1 s, then 3 s) when it got no answer at all or
     a server error: a connection can get lost (back from the background
     especially), and a source that failed at once answered a moment later
@@ -265,7 +267,7 @@ def get(c, url, accept):
     HttpError naming the cause."""
     for wait in (1, 3, None):
         try:
-            r = c.get(url, headers={"Accept": accept})
+            r = c.get(url, headers=dict(headers or {}, Accept=accept))
             if r.status < 500 or wait is None:
                 return r
             r.read()
@@ -285,6 +287,18 @@ def _text(v, k):
     if isinstance(x, (int, float)) and not isinstance(x, bool):
         return str(x)
     return ""
+
+
+def _https(u):
+    """`u` if it is an https address, else ""."""
+    u = u.strip()
+    return u if u.startswith("https://") and not any(ch.isspace() for ch in u) else ""
+
+
+def source_icon(doc):
+    """The picture a source names for itself: AltStore's `iconURL`, else
+    ESign's `META.repoIcon`; an https address only, else ""."""
+    return _https(_text(doc, "iconURL")) or _https(_text(doc.get("META"), "repoIcon"))
 
 
 def _size(v, k="size"):
@@ -568,7 +582,7 @@ def why(e):
 
 
 def read_source(url, c=None):
-    """Fetches and reads one source: {"name", "identifier", "apps", "news"},
+    """Fetches and reads one source: {"name", "identifier", "icon", "apps", "news"},
     or SourceError. One that does not answer, or is no AltSource, is no
     source (M2, E9). Named as it names itself."""
     try:
@@ -589,7 +603,7 @@ def read_source(url, c=None):
     if url == APPNEST_SOURCE:
         name, identifier = "AppNest Nightly", "io.github.sideloadlabs.appnest.nightly"
         apps = appnest_apps(apps, c)
-    return {"url": url, "name": name, "identifier": identifier, "apps": apps,
+    return {"url": url, "name": name, "identifier": identifier, "icon": source_icon(doc), "apps": apps,
             "news": parse_news(doc, name, url), "at": time.time()}
 
 
@@ -637,7 +651,8 @@ def _from_old_catalog(s, cached):
             a.pop("by_source", None)
             apps.append(a)
     news = [n for n in cached_news() if n.get("source_url") == s["url"]]
-    return {"url": s["url"], "name": s["name"], "identifier": s["identifier"], "apps": apps, "news": news, "at": 0}
+    return {"url": s["url"], "name": s["name"], "identifier": s["identifier"], "icon": s.get("icon", ""),
+            "apps": apps, "news": news, "at": 0}
 
 
 def build(listed=None):
@@ -706,7 +721,7 @@ def _build(listed):
 
 def refresh(on_progress=None):
     """Reads every source that is on again (eight at a time); one that does
-    not answer keeps what it gave last. Its name and identifier go into the
+    not answer keeps what it gave last. Its name, identifier and icon go into the
     list as the list is when it ends (M1); one identifier is one source
     (AltStore adds a source once by it: a second address of it is kept as
     the first's, `also`). A Built."""
@@ -735,7 +750,7 @@ def refresh(on_progress=None):
             r = results.get(s["url"])
             if not isinstance(r, dict):
                 continue
-            s["name"], s["identifier"] = r["name"], r["identifier"]
+            s["name"], s["identifier"], s["icon"] = r["name"], r["identifier"], r.get("icon", "")
             first = firsts.setdefault(s["identifier"], s) if s["identifier"] else s
             if first is not s:
                 log("store: %s is %s (%s): left out" % (s["url"], first["url"], s["identifier"]))
@@ -791,7 +806,7 @@ def add(url, c=None, read=None):
                                                and x["identifier"] == read["identifier"]), None)
         if same is not None:
             raise SourceError("You have this source already: %s." % same["name"])
-        s = source(url, read["name"], read["identifier"], n=_next_n(listed))
+        s = source(url, read["name"], read["identifier"], n=_next_n(listed), icon=read.get("icon", ""))
         put(listed, s)
         keep(read, required=True)
         return s
@@ -826,6 +841,8 @@ def set_off(url, off, read=None):
         for s in listed:
             if s["url"] == url:
                 s["off"] = off
+                if read is not None:
+                    s["icon"] = read.get("icon", "")
                 return s
         raise SourceError("This source is no longer in your list.")
     with _lock:
@@ -871,7 +888,7 @@ def import_batch(reads):
             if address(u) in addresses or r["identifier"] in ids:
                 duplicates.append({"url": u})
                 continue
-            entry = source(u, r["name"], r["identifier"], n=first + len(accepted))
+            entry = source(u, r["name"], r["identifier"], n=first + len(accepted), icon=r.get("icon", ""))
             put(listed, entry)
             addresses[address(u)] = entry
             if r["identifier"]:

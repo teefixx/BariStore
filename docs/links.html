@@ -63,7 +63,7 @@ select {appearance:auto}
 <script>
 "use strict";
 const LANGUAGES = [["en", "English"], ["es", "Español"], ["pt", "Português (Brasil)"], ["fr", "Français"],
-  ["it", "Italiano"], ["nl", "Nederlands"], ["tr", "Türkçe"], ["ru", "Русский"], ["ar", "العربية"], ["zh", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"]];
+  ["it", "Italiano"], ["nl", "Nederlands"], ["tr", "Türkçe"], ["vi", "Tiếng Việt"], ["ru", "Русский"], ["ar", "العربية"], ["zh", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"]];
 function languageOf(list) {
   for (const tag of list) {
     const low = String(tag).toLowerCase().replace(/_/g, "-");
@@ -154,6 +154,26 @@ const strings={
     "Kopyalandı",
     "Alanları ve bağlantı uzunluğunu kontrol edin.",
     "Parola BariStore’da girilir. Bağlantıyı yalnızca sertifika sahibiyle paylaşın."
+  ],
+  "vi": [
+    "Thêm vào BariStore",
+    "Đích đến",
+    "Chọn đích đến",
+    "Thêm nguồn",
+    "Xem ứng dụng",
+    "Thêm nguồn và xem ứng dụng",
+    "Mở liên kết IPA",
+    "Nhập chứng chỉ từ web",
+    "Liên kết trực tiếp",
+    "Sao chép",
+    "Mở",
+    "Hướng dẫn về lược đồ URL",
+    "Base64url là không bắt buộc. Hãy dùng trình tạo liên kết cho các URL có tham số truy vấn.",
+    "ashell:// mở ứng dụng nào có sẵn. Nếu cả hai đều được cài đặt, iOS có thể mở ứng dụng còn lại. ashellmini:// chỉ mở a-Shell mini và ashellplus:// chỉ mở a-Shell.",
+    "URL nguồn · HTTPS",
+    "Đã sao chép",
+    "Hãy kiểm tra các trường và độ dài liên kết.",
+    "Mật khẩu được nhập trong BariStore. Chỉ chia sẻ liên kết này với chủ sở hữu chứng chỉ."
   ],
   "es": [
     "Añadir a BariStore",
@@ -388,7 +408,7 @@ function language(code){
   document.documentElement.lang=code;
   document.documentElement.dir=code==="ar"?"rtl":"ltr";
   el("lang").value=code;
-  const names={en:["Add module","Actions"],tr:["Modül ekle","İşlemler"],es:["Añadir módulo","Acciones"],
+  const names={en:["Add module","Actions"],tr:["Modül ekle","İşlemler"],vi:["Thêm mô-đun","Hành động"],es:["Añadir módulo","Acciones"],
     fr:["Ajouter un module","Actions"],it:["Aggiungi modulo","Azioni"],nl:["Module toevoegen","Acties"],pt:["Adicionar módulo","Ações"],ru:["Добавить модуль","Действия"],
     ar:["إضافة وحدة","الإجراءات"],ja:["モジュールを追加","操作"],zh:["添加模块","操作"],"zh-Hant":["加入模組","動作"]};
   const pair=names[code]||names.en;

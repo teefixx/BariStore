@@ -343,25 +343,30 @@ class Portal:
         r = self.call("updateAppId", team, body)
         return to_app_id(r["appId"]) if isinstance(r.get("appId"), dict) else app
 
-    def group_id(self, team, group):
-        """The portal's id of an app group, created when missing; None when
-        the team refuses groups."""
-        r = self.call("listApplicationGroups", team)
-        for g in _list(r, "applicationGroupList"):
-            if _s(g, "identifier") == group:
-                return _s(g, "applicationGroup")
-        try:
-            r = self.call("addApplicationGroup", team, {"identifier": group,
-                                                        "name": clean_name("BariStore %s" % group)})
-            return _s(r["applicationGroup"], "applicationGroup") if isinstance(r.get("applicationGroup"), dict) \
-                else None
-        except PortalError as e:
-            log("portal: cannot create group %s: %s" % (group, e))
-            return None
+    def group_ids(self, team, groups):
+        """The portal's id of each app group of `groups`, created when
+        missing: {group: id}, without those the team refuses."""
+        have = {_s(g, "identifier"): _s(g, "applicationGroup")
+                for g in _list(self.call("listApplicationGroups", team), "applicationGroupList")}
+        out = {}
+        for group in groups:
+            if group not in have:
+                try:
+                    r = self.call("addApplicationGroup", team, {"identifier": group,
+                                                                "name": clean_name("BariStore %s" % group)})
+                except PortalError as e:
+                    log("portal: cannot create group %s: %s" % (group, e))
+                    continue
+                made = r.get("applicationGroup")
+                have[group] = _s(made, "applicationGroup") if isinstance(made, dict) else ""
+            if have[group]:
+                out[group] = have[group]
+        return out
 
-    def assign_group(self, team, app, group_id):
-        """Enables App Groups on the App ID when it is off and assigns the
-        group. False when the team refuses."""
+    def assign_groups(self, team, app, group_ids):
+        """Enables App Groups on the App ID when it is off and gives it these
+        groups, in place of those it has (a list, as AltSign sends it).
+        False when the team refuses."""
         if app.features.get("APG3427HIY") is not True:
             try:
                 self.update_features(team, app, {"APG3427HIY": True})
@@ -369,10 +374,10 @@ class Portal:
                 log("portal: App Groups not enabled: %s" % e)
                 return False
         try:
-            self.call("assignApplicationGroupToAppId", team, {"appIdId": app.id, "applicationGroups": group_id})
+            self.call("assignApplicationGroupToAppId", team, {"appIdId": app.id, "applicationGroups": list(group_ids)})
             return True
         except PortalError as e:
-            log("portal: the App Group was not assigned: %s" % e)
+            log("portal: the App Groups were not assigned: %s" % e)
             return False
 
     def profile(self, team, app, watch=False):

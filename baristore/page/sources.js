@@ -8,8 +8,13 @@ const srcHost = (url) => url.replace(/^https?:\/\//, "");
 const offlineText = () => t("a-Shell cannot reach the internet. Check Wi-Fi and the VPN.");
 const offlineNow = () => !S?.refreshing && C.offline === true;
 const srcHit = (s, q) => !q || s.name.toLowerCase().includes(q) || s.url.toLowerCase().includes(q);
+/** A source's icon: BariStore's logo for its own; else the picture the source names, over the glyph tile that shows
+ *  while it loads and stays when it fails or there is none. Greyed when turned off, marked when in error. */
 function srcIcon(s) {
-  return s.own ? `<img class="sq" src="logo.png" alt="">` : sq("layers", s.off ? COLOURS.grey : s.error ? COLOURS.orange : COLOURS.indigo);
+  if (s.own) return `<img class="sq" src="logo.png" alt="">`;
+  const tile = sq("layers", s.off ? COLOURS.grey : s.error ? COLOURS.orange : COLOURS.indigo), img = iconUrl(s.icon);
+  if (!img || picFailed(img)) return tile;
+  return `<span class="sq srcpic${s.off ? " off" : ""}">${tile}${pic(img)}${!s.off && s.error ? `<span class="srcwarn">${ic("warn")}</span>` : ""}</span>`;
 }
 /** A source's row: its handle (to drag it) when `grip`, swiped toward its start for its buttons. */
 function srcRow(s, grip) {

@@ -52,11 +52,13 @@ class UnknownAccount(WrongPassword):
 # looking at the account (issues 118, 121; SideInstaller 2.7.1 found it). Any name does; only that exchange needs it.
 APP = {"X-Apple-I-Client-Bundle-Id": "io.github.barismd.baristore", "X-Apple-Client-App-Name": "BariStore"}
 
-# "Possible environment mismatch": Apple refuses most new identities so, for good and before it looks at the account
-# (half of them on 2026-12-22, eleven in twelve on the 25th); another one has a new chance, on any server and as any
-# client. So a sign-in offers up to IDENTITIES of them, 3 to 4 s each, on each of two servers.
+# "Possible environment mismatch": Apple refuses most new identities made without a serial number so, for good and before
+# it looks at the account; one made with anisette.SERIAL it takes. Every sideloader sends the same one, so Apple can stop
+# taking it: after SERIAL_TRIES refused with it the next are made without. A sign-in offers up to IDENTITIES of them, 4 s
+# each, on each of two servers.
 MISMATCH = -29004
-IDENTITIES = 20
+IDENTITIES = 5
+SERIAL_TRIES = 2
 
 
 class IdentityRefused(LoginError):
@@ -786,7 +788,7 @@ def login(email, password, ask, status):
       other server changes (issue 53: "no anisette server answered" hid it)."""
     email = email.strip().lower()
     last, silent = Other(anisette.NO_ANSWER), True
-    refused, no_code, attempts, no_bag, mismatched = [], [], 0, 0, 0
+    refused, no_code, attempts, no_bag, mismatched, numbered = [], [], 0, 0, 0, 0
     route = saved_route()
     anisette.refresh_routes()
     for server in anisette.attempts(route[0] if route else None):
@@ -828,9 +830,7 @@ def login(email, password, ask, status):
                 continue
             host = server.removeprefix("https://")
             attempts += 1
-            status("Signing in to Apple" if attempts == 1 else
-                   ("Signing in to Apple (attempt %d). This can take a few minutes." if mismatched else
-                    "Signing in to Apple (attempt %d)") % attempts)
+            status("Signing in to Apple" if attempts == 1 else "Signing in to Apple (attempt %d)" % attempts)
             log("gsa: trying %s as %s (%s)" % (host, claim, gs.info["client_info"]))
             try:
                 account = login_on(gs, email, password, ask)
@@ -846,8 +846,9 @@ def login(email, password, ask, status):
                 last = e
             except IdentityRefused as e:
                 log("gsa: %s as %s: identity refused (%s)" % (host, claim, e.args[0]))
+                numbered += e.mismatch() and bool(gs.anisette.serial)
                 with gs.anisette_lock:
-                    gs.anisette.forget()
+                    gs.anisette.forget(anisette.SERIAL if numbered < SERIAL_TRIES else "")
                 last = e
                 if e.mismatch():
                     mismatched += 1

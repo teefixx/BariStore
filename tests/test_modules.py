@@ -745,6 +745,11 @@ class Modules(unittest.TestCase):
     def test_cache_fallback(self):
         with patch.object(b,"download",return_value=b'{"schema":1,"period":"2000-01","all":["A"],"month":["B"]}'):
             self.assertEqual(b.supporters()["month"],[])
+        names=[str(i) for i in range(25)]
+        with patch.object(b,"download",return_value=json.dumps(dict(schema=1,period="2000-01",all=names,month=[])).encode()):
+            self.assertEqual(b.supporters()["all"],names[:20])
+        with patch.object(b,"download",return_value=b'{"schema":1,"period":"2000-01","all":["A"],"month":["B"]}'):
+            b.supporters()
         with patch.object(b,"download",side_effect=OSError):
             self.assertEqual(b.supporters()["all"],["A"])
 

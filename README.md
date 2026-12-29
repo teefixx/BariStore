@@ -106,7 +106,7 @@ you like) and Open an app with JIT.
   [Review module permissions and file transfers](docs/modules/README.md#before-you-install) before installing.
   Run `baristore --safe-mode` to pause all modules and keep their settings.
 - **In your language:** the store and the website speak English, Spanish, Portuguese, French, Italian, Dutch,
-  Turkish, Russian, Arabic, Chinese (Simplified and Traditional) and Japanese.
+  Turkish, Vietnamese, Russian, Arabic, Chinese (Simplified and Traditional) and Japanese.
 - **Help from the store:** report a problem or suggest something in Options › Help: it opens on GitHub, with the
   log if you want.
 

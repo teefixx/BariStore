@@ -270,6 +270,17 @@ class Changes(unittest.TestCase):
         self.app.sources_changed()
         self.assertEqual([u["to"] for u in self.app.updates()], ["1.5.0"])
 
+    def test_a_source_icon_stays_in_the_picture_cache(self):
+        store.add(URL, read=dict(source(), icon="https://icons.example/s.png"))
+        self.app.sources_changed()
+        kept = []
+        with patch("baristore.icons.prune", kept.extend), patch("baristore.icons.prefetch"):
+            self.app._pictures()
+            for t in threading.enumerate():
+                if t.name == "icons":
+                    t.join(5)
+        self.assertIn("https://icons.example/s.png", kept)
+
     def test_offer_replaced_at_same_index(self):
         store.add(URL, read=source())
         store.add(URL + "B", read=source("B", URL + "B"))

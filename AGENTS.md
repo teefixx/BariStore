@@ -93,9 +93,10 @@ guides, and on test only `dev/`. `.github/workflows/`: `release.yml`, `altsource
   do; the log has the rest. A command's answer (`refresh`, `openjit`) is one plain line: a Shortcut shows it.
   The page and messages say "device", never "iPhone". What goes to the device is "Sending", never "Uploading".
 - **Languages** (owner, 2026-12-04): English, Spanish, Portuguese, French, Italian (1.7.0), Dutch (1.6.8,
-  Rudi Timmermans), Turkish, Russian, Arabic, Chinese (Simplified, and Traditional `zh-Hant`, Taiwan's iOS words),
-  Japanese, on the page and the website. The page's in `baristore/lang/<code>.json`, keyed by the English text: `t()`, `plural()` (each language's forms; a count
-  in Spanish, Portuguese, French, Italian, Dutch, Russian and Arabic is always a set of forms) and `tr()` for what BariStore
+  Rudi Timmermans), Turkish, Vietnamese (1.7.4, nhphuc09), Russian, Arabic, Chinese (Simplified, and Traditional
+  `zh-Hant`, Taiwan's iOS words), Japanese, on the page and the website. The page's in `baristore/lang/<code>.json`,
+  keyed by the English text: `t()`, `plural()` (each language's forms; a count in Spanish, Portuguese, French,
+  Italian, Dutch, Russian and Arabic is always a set of forms) and `tr()` for what BariStore
   says (the whole text, else a key with {0}…, else sentence by sentence); `texts.py` the same for commands.
   **Every message the page or a command shows is in the chosen language, whole** (E14): an error is made of
   whole sentences that are keys (`store.why`: "It answered HTTP 404."), never a lower-case English cause after
@@ -362,6 +363,48 @@ pairing is tried three times (a device restored from another one needs it).
   the file whose SHA-256 the repository lists (1.6.9).
 - A row's words wrap before they are cut (owner, 2026-12-23): check long names at 320 px.
 
+## 1.7.5 (untested on device)
+
+- **A new anisette identity is made with a serial number** (issue 167; `anisette.SERIAL`, SideInstaller 2.7.3 and iLoader
+  2.4.7 found it): Apple refuses those made without one with -29004, and 1.7.4 went through 40 of them, 4 s each, which
+  looked endless. Measured at Apple with made-up `@icloud.com` addresses (`@example.com` gets -1 before the identity is
+  looked at, so it shows nothing here). It is kept with the identity: one from before goes on without, nobody signs in
+  again. Two refused with it, and the next are made without; ten in all (`gsa.IDENTITIES`).
+- **Top supporters** lists 20 (owner). Its Worker is `barismd-supporters`: it and the Buy Me a Coffee levels are for all of the
+  owner's projects.
+- A right password refused with -22406 (SideInstaller 282) is something else; its cause is not known.
+
+## 1.7.4 (untested on device)
+
+- **Pictures are looked at again** (issue 159; `icons._look_again`): a source changes an icon and keeps its address, and
+  both BariStore and the web view kept the old one. One that is shown and whose address last answered a day ago is asked
+  for again behind the one kept (ETag, else its SHA-256, in `<picture>.seen`), one at a time. The page's addresses have
+  `icons.changes()` in them (the run's stamp, how often that picture changed): without it WebKit shows its own copy,
+  after Clear cache too.
+- **A copy replaced is signed by the Apple ID that signed it** (issue 160; `App.work_for`), as an update from My Apps is;
+  `replacing` forgot its team, so another Apple ID asked for its App ID, and a certificate's app replaced by itself
+  left My Apps. One whose Apple ID is not here is installed beside it, and the page says so. That issue's
+  "Failed to make staged background update live" is, most likely, iOS's limit of 3 apps by free Apple IDs, its words lost: installd (read
+  in 26.1's decompiled code, not on a device) counts the apps it marked (`com.apple.installd.validatedByFreeProfile`) again
+  as it puts an update in place, refuses one that is not marked when 3 are, and answers with that text alone. Any
+  other failure of that step has the same text, but the reporter had 11 such apps and lara-f2, which takes the marks off
+  with an exploit. Not BariStore's to fix.
+- **No itms-services for certificates** (issue 161; owner, 2026-12-29): the device is needed for everything else anyway,
+  and a second way to install is complexity. Not planned for now.
+- **Every app group an app came signed with** (issue 156; `install.groups_for`), as SideStore gives them; only the first was
+  before. LiveContainer + SideStore gets AltStore's beside SideStore's, which stays first: LiveContainer's apps are in it.
+  Plain LiveContainer keeps its own alone: another would move its apps. Apple's assignment replaces what the App ID had, so
+  all go in one request. The issue wants it for GestaltX, which uses an exploit; BariStore does nothing for that itself.
+- **Each source's own icon** (issue 154, pull request 155, AadityaJain-Dev): `iconURL`, else ESign's `META.repoIcon`.
+- **Top supporters** (Options › Support BariStore): "Anonymous" is in the page's language, and a name stays beside its
+  number in Arabic. The list is made on the `lists` branch, whose README says how; Buy Me a Coffee's monthly levels ($3,
+  $5, $10; owner, 2026-12-29) have no rewards. The order is by everything one gave, monthly support too (owner, 2026-12-29), and it is
+  made again every two hours: a run starts the next one after the environment `every-two-hours`' wait timer, as GitHub's
+  schedule comes 4 to 20 hours late.
+- **Vietnamese** (pull request 151, nhphuc09): checked for its keys, placeholders and names, not by a second native speaker.
+- Refused: YTKACE in BariStore's source (issue 157; owner, 2026-12-29): only the tweak is open source, not the YouTube app in
+  its IPA. A refresh without the loopback (issue 158), as 97: no exploits.
+
 ## 1.7.3 (untested on device)
 
 - **Add .dylib** (issue 144; Advanced; `libraries.py`): for an Apple ID and a certificate alike, kept in the app's options
@@ -420,8 +463,7 @@ pairing is tried three times (a device restored from another one needs it).
 ## 1.7.0 (untested on device)
 
 - **Apple's sign-in** (issues 118, 121): since 2026-12-25 GrandSlam answers a password exchange that names no app with
-  -20970, so BariStore names one (`gsa.APP`); most new anisette identities then get -29004, and another new one has a new
-  chance (`gsa.IDENTITIES`). Tried at Apple with made-up addresses only (`@example.com` is always refused, with -1).
+  -20970, so BariStore names one (`gsa.APP`); most new anisette identities then get -29004 (§ 1.7.5).
 - **Several Apple IDs** (`accounts.py`): settings' `account` is the one in use; a task works as the one whose team
   signed the app (`App.account_of`, `work_as`), in memory only, and `spawn` goes back to the one in use however it ends.
   What an Apple ID keeps is named by `state.mine`, never `state.path`.

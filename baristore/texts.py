@@ -71,7 +71,7 @@ def _catalog(code):
 def plural_form(code, n):
     """The CLDR plural form of the integer `n` in `code` (the forms the
     catalogs give)."""
-    if code in ("ja", "zh", "zh-Hant"):
+    if code in ("ja", "vi", "zh", "zh-Hant"):
         return "other"
     if code in ("fr", "pt"):
         return "one" if n in (0, 1) else "other"

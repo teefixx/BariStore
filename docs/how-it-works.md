@@ -228,7 +228,7 @@ A session stays open while BariStore runs and is checked before it is used again
   is for, as Xcode's does: since 2026-12-25 Apple answers one that names none with -20970. Apple then refuses many
   new identities (-29004), so BariStore makes others until one is taken, which can take a few minutes.
 - **More than one Apple ID** (Options › Apple ID › Add another Apple ID; `accounts.py`): each keeps its own session,
-  team, key and identity. The one in use signs what you install; every app is refreshed with the one that signed it.
+  team, key and identity. The one in use signs what you install; every app is refreshed, updated and replaced with the one that signed it.
 - **Developer services**, the free provisioning Xcode uses: BariStore registers the device, gets a development
   certificate (the key is made on the device and never leaves it), registers App IDs and app groups, and gets
   provisioning profiles.
@@ -264,7 +264,7 @@ A session stays open while BariStore runs and is checked before it is used again
 4. **App IDs and profiles:** with **Use main profile** (on at first) one App ID for the app, whose profile also signs
    its extensions, each under its own identifier, as SideStore's "Keep App Extensions (Use Main Profile)" does;
    without it one App ID per app and per extension. Your team's identifier is appended; an App ID is reused when it
-   exists, new when not; app groups and Increased Memory Limit (with Extended Virtual Addressing, which Apple
+   exists, new when not; the app groups it came signed with, all of them, and Increased Memory Limit (with Extended Virtual Addressing, which Apple
    refuses a free team) when needed; then a profile for each. If iOS refuses the extensions on the app's profile,
    BariStore asks: an App ID for each, without extensions, or cancel.
 5. **Added libraries:** Advanced › **Add .dylib** puts your own arm64 libraries in the app's `Frameworks` and makes the

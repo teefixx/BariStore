@@ -18,7 +18,7 @@ LANG = os.path.join(ROOT, "baristore", "lang")
 # Intl.PluralRules' categories (CLDR) of each language.
 FORMS = {"es": {"one", "many", "other"}, "pt": {"one", "many", "other"}, "fr": {"one", "many", "other"},
          "it": {"one", "many", "other"}, "nl": {"one", "other"}, "tr": {"one", "other"}, "ru": {"one", "few", "many", "other"},
-         "ar": {"zero", "one", "two", "few", "many", "other"}, "zh": {"other"}, "zh-Hant": {"other"}, "ja": {"other"}}
+         "ar": {"zero", "one", "two", "few", "many", "other"}, "vi": {"other"}, "zh": {"other"}, "zh-Hant": {"other"}, "ja": {"other"}}
 # Whose nouns change with the count: a count is a set of forms there, never one text.
 INFLECTED = {"es", "pt", "fr", "it", "nl", "ru", "ar"}
 
@@ -311,6 +311,8 @@ class Answers(unittest.TestCase):
         self.assertTrue(texts.sentences("Couldn't pair", "Cancelled.", code="ja").endswith("。"))
         self.assertEqual(texts.language_of(["zh-TW", "en"]), "zh-Hant")
         self.assertEqual(texts.language_of(["de-DE", "tr-TR"]), "tr")
+        self.assertEqual(texts.language_of(["vi-VN", "en"]), "vi")
+        self.assertEqual(texts.tr("2 apps refreshed.", "vi"), "Đã làm mới 2 ứng dụng.")
         self.assertEqual([texts.plural_form("ru", n) for n in (1, 3, 5, 11, 21)], ["one", "few", "many", "many", "one"])
 
     def test_every_answer(self):

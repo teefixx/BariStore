@@ -36,7 +36,7 @@ function shortText(a) {
   return first.length > 140 ? first.slice(0, 137) + "…" : first;
 }
 /** Screenshots come shrunk from BariStore (full-size ones would fill the page's memory). */
-function shotUrl(u, size) { return "icon?s=" + size + "&u=" + encodeURIComponent(u); }
+function shotUrl(u, size) { return "icon?s=" + size + "&" + picStamp(u) + "u=" + encodeURIComponent(u); }
 function appMark(a) {
   return isInstalled(a) ? `<span class="good" role="img" aria-label="${t("Installed")}">${ic("check")}</span>` : chev();
 }
@@ -245,8 +245,12 @@ async function loadIpaInfo(p) {
   p.info = r.ok ? { state: "ok", ...r.info } : { state: "error" };
   render();
 }
+/** The Apple ID here that signed an installed app; none for one a certificate signed, or whose Apple ID is not here. */
+const signedBy = (i) => i.signer ? null : (S.accounts || []).find((a) => a.team === i.team);
 /** The App ID choices for an app (`bundle_id`: its own identifier, `name`), best first:
- *  - copies of it BariStore installed: Replace (the new build goes over one as an update: its App IDs, its data);
+ *  - copies of it BariStore installed: Replace (the new build goes over one as an update: its App IDs, its data),
+ *    signed by the Apple ID that signed it (App.work_for), named when there are several; one whose Apple ID is not
+ *    here cannot be replaced, as iOS takes no other team's in its place: `gone`, installed beside it (issue 160);
  *  - its own App ID (identifier + team) when there is one: free, it is taken again (what a new one would be);
  *    installed under it another way, Replace; another app reused it, an option that replaces that app;
  *  - New App ID: what install.fresh_identifier takes, its own identifier or, with an app on the device under it,
@@ -258,8 +262,14 @@ function idChoices(app) {
   const own = app.bundle_id.endsWith("." + team) ? app.bundle_id : app.bundle_id + "." + team;
   const until = (a) => a?.expires ? " · " + t("until {0}", dateText(a.expires)) : "";
   const copies = (S.installed || []).filter((i) => i.original_id === app.bundle_id);
-  const out = copies.map((i) => ({ id: i.bundle_id, replace: true, title: t("Replace {0}", `${i.name} ${i.version || ""}`.trim()),
-    note: i.bundle_id, hint: t("Installed with BariStore. It is updated in place: its data and App IDs stay.") }));
+  const out = copies.map((i) => {
+    const by = signedBy(i), gone = !i.signer && i.team && !by;
+    const app = `${i.name} ${i.version || ""}`.trim();
+    return { id: i.bundle_id, replace: true, gone, title: gone ? t("Install beside it") : t("Replace {0}", app),
+      note: (gone ? app + " · " : "") + i.bundle_id + (by && S.accounts.length > 1 ? " · " + by.email : ""),
+      hint: gone ? "" : t("Installed with BariStore. It is updated in place: its data and App IDs stay."),
+      warn: gone ? t("The Apple ID that signed it is not signed in: a second copy is installed. Add that Apple ID to update it in place.") : "" };
+  });
   const mine = list.find((a) => a.identifier === own);
   const onDevice = (id) => (S.device_apps || []).some((d) => d.bundle_id === id) || (S.installed || []).some((i) => i.bundle_id === id)
     || list.some((a) => a.identifier === id && a.app && !a.note.startsWith("created under") && a.note !== "extension");
@@ -498,7 +508,7 @@ function hasLiveContainer(app) { return !app?.versions?.some(v=>v.account) && !i
 function installLabel(app, version, opts) {
   if (hasLiveContainer(app)) return t("Install on device");
   const c = idChoice(app, opts);
-  if (!c?.replace) return t("Install");
+  if (!c?.replace || c.gone) return t("Install");
   const copy = (S.installed || []).find((i) => i.bundle_id === c.id);
   return copy && version && copy.version !== version ? t("Update") : t("Install again");
 }
@@ -614,10 +624,12 @@ function chooseSigner(app, then) {
 }
 function signerRows(app) {
   const ids = S.app_ids, onDevice = (S.installed || []).filter((i) => !i.signer).length;
+  const chosen = idChoice(app, cur().opts || {}), copy = chosen?.replace && (S.installed || []).find((i) => i.bundle_id === chosen.id);
+  const by = copy && signedBy(copy);
   const fact = (text, low) => `<span${low ? ' class="low"' : ""}>${esc(text)}</span>`;
   const apple = !S.setup.signed_in ? "" : `<button class="signer" onclick="picked(0)">${sq("person", COLOURS.brand)}<div class="grow">
-      <div class="b ell">${t("Apple ID")}</div><div class="muted small ell">${esc(S.setup.email)}</div>
-      <div class="facts2">${ids ? (ids.free ? fact(t("{0} of {1} App IDs left", ids.left, ids.max), !ids.left) : "")
+      <div class="b ell">${t("Apple ID")}</div><div class="muted small ell">${esc(by ? by.email : S.setup.email)}</div>
+      <div class="facts2">${by && !by.used ? "" : ids ? (ids.free ? fact(t("{0} of {1} App IDs left", ids.left, ids.max), !ids.left) : "")
         + fact(plural(idChoices(app).filter((c) => c.reused).length, "free App ID")) : fact(t("Loading your App IDs…"))}
         ${fact(freeTeam() ? t("{0} of 3 apps", onDevice) : plural(onDevice, "app"), freeTeam() && onDevice >= 3)}</div></div></button>`;
   const first = S.setup.signed_in ? 1 : 0;

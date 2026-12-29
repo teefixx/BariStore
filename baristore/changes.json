@@ -1,4 +1,151 @@
 {
+ "1.7.5": {
+  "en": [
+   "Signing in with an Apple ID works at the first try again: Apple had started to refuse the way BariStore introduced itself.",
+   "Top supporters lists the first 20, not 10."
+  ],
+  "es": [
+   "Iniciar sesión con un ID de Apple vuelve a funcionar al primer intento: Apple había empezado a rechazar la forma en que BariStore se presentaba.",
+   "Principales colaboradores muestra a los 20 primeros, no a 10."
+  ],
+  "pt": [
+   "Iniciar sessão com um ID Apple volta a funcionar na primeira tentativa: a Apple tinha começado a recusar a forma como o BariStore se apresentava.",
+   "Maiores apoiadores mostra os 20 primeiros, não 10."
+  ],
+  "fr": [
+   "La connexion avec un compte Apple fonctionne à nouveau du premier coup : Apple s'était mis à refuser la façon dont BariStore se présentait.",
+   "La liste Principaux soutiens affiche les 20 premiers, et non 10."
+  ],
+  "it": [
+   "L'accesso con un Apple ID funziona di nuovo al primo tentativo: Apple aveva iniziato a rifiutare il modo in cui BariStore si presentava.",
+   "L'elenco Principali sostenitori mostra i primi 20, non 10."
+  ],
+  "nl": [
+   "Inloggen met een Apple ID lukt weer bij de eerste poging: Apple was de manier waarop BariStore zich voorstelde gaan weigeren.",
+   "De lijst met topsupporters toont de eerste 20, niet 10."
+  ],
+  "tr": [
+   "Apple Kimliği ile giriş yeniden ilk denemede çalışır: Apple, BariStore'un kendini tanıtma biçimini reddetmeye başlamıştı.",
+   "En çok destek verenler listesi ilk 10 yerine ilk 20 kişiyi gösterir."
+  ],
+  "vi": [
+   "Đăng nhập bằng Apple ID lại thành công ngay lần đầu: Apple đã bắt đầu từ chối cách BariStore tự giới thiệu.",
+   "Danh sách người ủng hộ hàng đầu hiển thị 20 người đầu tiên, thay vì 10."
+  ],
+  "ru": [
+   "Вход с Apple ID снова работает с первой попытки: Apple начала отклонять то, как представлялся BariStore.",
+   "В списке «Главные спонсоры» показаны первые 20, а не 10."
+  ],
+  "ar": [
+   "عاد تسجيل الدخول باستخدام Apple ID يعمل من المحاولة الأولى: كانت Apple قد بدأت ترفض الطريقة التي يعرّف بها BariStore نفسه.",
+   "تعرض قائمة أبرز الداعمين أول 20 داعمًا بدلًا من 10."
+  ],
+  "zh": [
+   "使用 Apple ID 登录又能一次成功：此前 Apple 开始拒绝 BariStore 表明身份的方式。",
+   "主要支持者列表显示前 20 名，而不是 10 名。"
+  ],
+  "zh-Hant": [
+   "使用 Apple ID 登入又能一次成功：先前 Apple 開始拒絕 BariStore 表明身分的方式。",
+   "主要支持者列表顯示前 20 名，而不是 10 名。"
+  ],
+  "ja": [
+   "Apple ID でのサインインが再び1回で成功します。Apple が BariStore の名乗り方を拒否するようになっていました。",
+   "トップサポーターは10人ではなく20人まで表示されます。"
+  ]
+ },
+ "1.7.4": {
+  "en": [
+   "Each source in Options › Sources shows its own icon.",
+   "A picture that a source changes is renewed: checked once a day, and at once after Clear cache.",
+   "Replacing an installed app signs it with the Apple ID that signed it, not the one in use.",
+   "An app keeps all of its app groups, not only the first.",
+   "BariStore speaks Vietnamese."
+  ],
+  "es": [
+   "Cada fuente en Opciones › Fuentes muestra su propio icono.",
+   "Una imagen que cambia una fuente se renueva: se comprueba una vez al día, y enseguida tras Borrar caché.",
+   "Al reemplazar una app instalada, la firma el ID de Apple que la firmó, no el que está en uso.",
+   "Una app conserva todos sus grupos de apps, no solo el primero.",
+   "BariStore habla vietnamita."
+  ],
+  "pt": [
+   "Cada fonte em Opções › Fontes mostra o próprio ícone.",
+   "Uma imagem que a fonte altera é renovada: verificada uma vez por dia, e logo após Limpar cache.",
+   "Ao substituir um app instalado, ele é assinado com o ID Apple que o assinou, não com o que está em uso.",
+   "Um app mantém todos os seus grupos de apps, não só o primeiro.",
+   "O BariStore fala vietnamita."
+  ],
+  "fr": [
+   "Chaque source dans Options › Sources affiche sa propre icône.",
+   "Une image modifiée par une source est renouvelée : vérifiée une fois par jour, et aussitôt après Vider le cache.",
+   "Remplacer une app installée la signe avec le compte Apple qui l'a signée, et non celui en cours d'utilisation.",
+   "Une app conserve tous ses groupes d'apps, et pas seulement le premier.",
+   "BariStore parle vietnamien."
+  ],
+  "it": [
+   "Ogni sorgente in Opzioni › Sorgenti mostra la propria icona.",
+   "Un'immagine cambiata da una sorgente viene rinnovata: controllata una volta al giorno, e subito dopo Svuota cache.",
+   "Quando sostituisci un'app installata, la firma l'Apple ID che l'aveva firmata, non quello in uso.",
+   "Un'app conserva tutti i suoi gruppi di app, non solo il primo.",
+   "BariStore parla vietnamita."
+  ],
+  "nl": [
+   "Elke bron in Opties › Bronnen toont zijn eigen symbool.",
+   "Een afbeelding die een bron wijzigt, wordt vernieuwd: één keer per dag gecontroleerd, en meteen na Cache wissen.",
+   "Een geïnstalleerde app die je vervangt, wordt ondertekend met de Apple ID waarmee die al was ondertekend, niet met de gebruikte.",
+   "Een app houdt al zijn appgroepen, niet alleen de eerste.",
+   "BariStore spreekt Vietnamees."
+  ],
+  "tr": [
+   "Seçenekler › Kaynaklar'daki her kaynak kendi simgesini gösterir.",
+   "Bir kaynağın değiştirdiği resim yenilenir: günde bir kez, Önbelleği temizle'den sonra ise hemen denetlenir.",
+   "Yüklü bir uygulamanın yerine yüklerken, kullanılan Apple Kimliği değil, uygulamayı imzalamış olan imzalar.",
+   "Bir uygulama yalnızca ilk uygulama grubunu değil, hepsini korur.",
+   "BariStore Vietnamca konuşur."
+  ],
+  "vi": [
+   "Mỗi nguồn trong Tùy chọn › Nguồn hiển thị biểu tượng riêng.",
+   "Hình ảnh mà nguồn thay đổi sẽ được làm mới: kiểm tra mỗi ngày một lần và ngay sau khi Xóa bộ nhớ đệm.",
+   "Khi thay thế một ứng dụng đã cài đặt, BariStore ký bằng Apple ID đã ký ứng dụng đó, không phải Apple ID đang dùng.",
+   "Ứng dụng giữ lại tất cả các nhóm ứng dụng của mình, không chỉ nhóm đầu tiên.",
+   "BariStore có thêm tiếng Việt."
+  ],
+  "ru": [
+   "Каждый источник в разделе «Параметры» › «Источники» показывает свой значок.",
+   "Изображение, которое изменил источник, обновляется: проверка раз в день и сразу после очистки кэша.",
+   "При замене установленного приложения его подписывает тот же Apple ID, что и раньше, а не используемый сейчас.",
+   "Приложение сохраняет все свои группы приложений, а не только первую.",
+   "BariStore говорит по-вьетнамски."
+  ],
+  "ar": [
+   "يظهر كل مصدر في الخيارات › المصادر بأيقونته الخاصة.",
+   "تُجدَّد الصورة التي يغيّرها المصدر: يُتحقق منها مرة في اليوم، وفورًا بعد مسح ذاكرة التخزين المؤقت.",
+   "عند استبدال تطبيق مثبّت، يوقّعه معرف Apple الذي وقّعه من قبل، لا المعرف المستخدم حاليًا.",
+   "يحتفظ التطبيق بكل مجموعات التطبيقات الخاصة به، لا بالأولى فقط.",
+   "يتحدث BariStore الفيتنامية."
+  ],
+  "zh": [
+   "“选项 › 源”中的每个源都显示自己的图标。",
+   "源更换的图片会随之更新：每天检查一次，清除缓存后立即更新。",
+   "替换已安装的 App 时，由原来为它签名的 Apple ID 签名，而不是当前使用的 Apple ID。",
+   "App 会保留其所有 App 组，而不只是第一个。",
+   "BariStore 支持越南语。"
+  ],
+  "zh-Hant": [
+   "「選項 › 來源」中的每個來源都會顯示自己的圖像。",
+   "來源更換的圖片會隨之更新：每天檢查一次，清除快取後立即更新。",
+   "取代已安裝的 App 時，由原本為它簽署的 Apple ID 簽署，而不是目前使用的 Apple ID。",
+   "App 會保留其所有 App 群組，而不只是第一個。",
+   "BariStore 支援越南語。"
+  ],
+  "ja": [
+   "「オプション › ソース」の各ソースに、それぞれのアイコンが表示されます。",
+   "ソースが変更した画像は更新されます。確認は1日1回で、キャッシュを消去するとすぐに更新されます。",
+   "インストール済みのAppを置き換えるとき、使用中のApple IDではなく、そのAppに署名したApple IDで署名します。",
+   "Appは最初の1つだけでなく、すべてのAppグループを保持します。",
+   "BariStoreがベトナム語に対応しました。"
+  ]
+ },
  "1.7.3": {
   "en": [
    "Advanced › Add .dylib adds libraries to an app before it is signed, with an Apple ID or a certificate.",
@@ -41,6 +188,12 @@
    "Birden fazla kaynağın sunduğu bir uygulama, seçtiğiniz sürümün adını, açıklamasını, simgesini ve ekran görüntülerini gösterir.",
    "Artırılmış bellek sınırı açıkken uygulamalar, Apple izin verdiğinde Extended Virtual Addressing yetkisini de alır.",
    "Bir uygulama Wi-Fi olmadan da silinebilir: BariStore Uçak Modu'nu ister."
+  ],
+  "vi": [
+   "Nâng cao › Thêm .dylib giúp thêm thư viện vào ứng dụng trước khi ký, bằng Apple ID hoặc chứng chỉ.",
+   "Ứng dụng có trong nhiều nguồn sẽ hiển thị tên, mô tả, biểu tượng và ảnh chụp màn hình của đúng phiên bản bạn chọn.",
+   "Khi bật Tăng giới hạn bộ nhớ, ứng dụng còn có thêm Extended Virtual Addressing nếu Apple cho phép.",
+   "Có thể xóa ứng dụng cả khi không có Wi-Fi: BariStore sẽ yêu cầu bật Chế độ máy bay."
   ],
   "ru": [
    "«Дополнительно» › «Добавить .dylib» добавляет библиотеки в приложение перед подписью с Apple ID или сертификатом.",
@@ -130,6 +283,14 @@
    "Apple Watch'a yükle, uygulamada kodu varsa Series 4-8 ve SE'de de çalışır; Yenile saatteki uygulamayı da yeniler.",
    "Seçtiğiniz anisette sunucusu geç yanıt verirse bir kez daha sorulur, hatalar kendi dilinizde gösterilir."
   ],
+  "vi": [
+   "Các plugin có chữ ký bị hỏng, như WCDuoStyle.dylib, sẽ được ký lại thay vì làm dừng quá trình cài đặt.",
+   "Làm mới sẽ xem từng ứng dụng trên thiết bị trước và ký lại nếu chỉ hồ sơ mới là không đủ để ứng dụng tiếp tục chạy; bạn có thể dùng Ký lại trên trang của ứng dụng bất cứ lúc nào.",
+   "Khi không có loopback VPN, quá trình cài đặt hoặc cập nhật sẽ tải về và ký trước, đến cuối mới yêu cầu VPN.",
+   "Có thể ký ứng dụng Apple TV bằng chứng chỉ của riêng bạn: hãy thêm hồ sơ tvOS trên trang của chứng chỉ.",
+   "Cài đặt trên Apple Watch nay dùng được cả trên Series 4 đến 8 và SE khi ứng dụng có mã dành cho các mẫu này, và Làm mới sẽ gia hạn ứng dụng trên đồng hồ.",
+   "Máy chủ Anisette đã chọn nếu phản hồi chậm sẽ được hỏi thêm một lần, và nguyên nhân lỗi được báo bằng ngôn ngữ của bạn."
+  ],
   "ru": [
    "Плагины с повреждённой подписью, например WCDuoStyle.dylib, теперь подписываются и не прерывают установку.",
    "«Продлить» сначала проверяет каждое приложение на устройстве и подписывает его заново, если новых профилей недостаточно; «Подписать заново» на странице приложения делает это в любой момент.",
@@ -199,6 +360,10 @@
   "tr": [
    "Apple Kimliği ile giriş ve yenileme düzeltildi: 1.7.0'da ikisi de Apple onayladıktan sonra başarısız olabiliyordu.",
    "Bir uygulamanın Apple Watch uygulamasını saate yükler, ücretsiz Apple Kimliği ile de: uygulamanın seçeneklerinde Apple Watch'a yükle (Series 9, Ultra 2, SE 3 veya daha yenisi)."
+  ],
+  "vi": [
+   "Sửa lỗi đăng nhập và làm mới bằng Apple ID: ở bản 1.7.0, cả hai có thể thất bại sau khi Apple đã chấp nhận.",
+   "Cài đặt ứng dụng Apple Watch đi kèm lên đồng hồ, cả với Apple ID miễn phí: chọn Cài đặt trên Apple Watch trong tùy chọn của ứng dụng (Series 9, Ultra 2, SE 3 trở lên)."
   ],
   "ru": [
    "Исправлены вход и продление с Apple ID: в 1.7.0 они могли завершиться ошибкой уже после одобрения Apple.",
@@ -298,6 +463,17 @@
    "Kendi kestirmelerin ve araç takımların için: baristore expiry her uygulamanın ne zaman sona ereceğini söyler.",
    "Yenilikler her güncellemeden sonra bir kez gösterilir.",
    "BariStore İtalyanca konuşuyor."
+  ],
+  "vi": [
+   "Đăng nhập hoạt động trở lại trong trường hợp Apple từ chối (-20970).",
+   "Hoạt động trên iOS 17.4 trở lên: với iOS cũ hơn 27, cần tệp ghép đôi được tạo một lần trên máy tính.",
+   "Nhập chứng chỉ và tệp ghép đôi từ SideStore.",
+   "Dùng nhiều Apple ID: thêm Apple ID khác trong Tùy chọn › Apple ID. Mỗi ứng dụng được làm mới bằng Apple ID đã ký ứng dụng đó.",
+   "Phím tắt có thể làm mới ứng dụng của mô-đun trên các thiết bị khác, như Apple TV, kể cả khi thiết bị này đang khóa.",
+   "Làm mới sẽ xóa các hồ sơ cấp phép cũ của ứng dụng.",
+   "Dành cho phím tắt và widget của riêng bạn: baristore expiry cho biết khi nào từng ứng dụng hết hạn.",
+   "Mục Có gì mới hiển thị một lần sau mỗi bản cập nhật.",
+   "BariStore có thêm tiếng Ý."
   ],
   "ru": [
    "Снова работает вход, который Apple отклоняла (-20970).",

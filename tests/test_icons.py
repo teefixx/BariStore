@@ -12,6 +12,7 @@ import os
 import struct
 import sys
 import threading
+import time
 import unittest
 import zlib
 
@@ -105,6 +106,7 @@ class Icons(unittest.TestCase):
 
 class Asked(http.server.BaseHTTPRequestHandler):
     hits = collections.Counter()
+    colour, tags, down = (9, 9, 9), True, False      # of /icon…: what it is, whether it has an ETag, whether it fails
 
     def do_GET(self):
         Asked.hits[self.path] += 1
@@ -115,9 +117,14 @@ class Asked(http.server.BaseHTTPRequestHandler):
         elif self.path.startswith("/page"):
             self.send_response(200)
             body = b"<!DOCTYPE html><html></html>"
-        elif self.path.startswith("/icon"):
-            self.send_response(200)
-            body = png(Image.new("RGB", (64, 64), (9, 9, 9)))
+        elif self.path.startswith("/icon") and not Asked.down:
+            tag = '"%d"' % Asked.colour[0]
+            same = Asked.tags and self.headers.get("If-None-Match") == tag
+            self.send_response(304 if same else 200)
+            if Asked.tags:
+                self.send_header("ETag", tag)
+            Asked.hits["same"] += same
+            body = b"" if same else png(Image.new("RGB", (500, 500), Asked.colour))
         else:
             self.send_response(404)
             body = b""
@@ -168,6 +175,78 @@ class Unavailable(unittest.TestCase):
         self.assertTrue(self.get("/icon.png"))
         self.assertTrue(self.get("/icon.png"))
         self.assertEqual(Asked.hits["/icon.png"], 1)
+
+    def later(self, *paths):
+        """A day has passed since the pictures at `paths` were asked for."""
+        icons._looked.clear()
+        for path in paths:
+            for size in icons.SIZES:
+                for p in (icons._path(self.base + path, size), icons._path(self.base + path, size) + icons.SEEN):
+                    if os.path.exists(p):
+                        old = time.time() - icons.AGAIN_KEPT - 60
+                        os.utime(p, (old, old))
+
+    def looked(self):
+        end = time.monotonic() + 10
+        while (icons._look or icons._looking.locked()) and time.monotonic() < end:
+            time.sleep(0.01)
+
+    def test_a_picture_changed_at_its_address(self):
+        """Issue 159: a source's new icon under its old address never came."""
+        self.addCleanup(lambda: (setattr(Asked, "colour", (9, 9, 9)), setattr(Asked, "tags", True),
+                                 setattr(Asked, "down", False)))
+        for tags in (True, False):
+            path = "/icon-changes-%s.png" % tags
+            url, hits = self.base + path, lambda: Asked.hits[path]
+            Asked.tags, Asked.colour = tags, (9, 9, 9)
+            first, big = self.get(path), icons.get(store.client(), url, icons.BIG)
+            self.assertEqual(self.get(path), first)
+            self.looked()
+            self.assertEqual(hits(), 2, "not asked again the same day")
+            # A day later: the one kept is shown at once, its address asked behind it, once.
+            self.later(path)
+            before = Asked.hits["same"]
+            self.assertEqual([self.get(path), self.get(path)], [first, first])
+            self.looked()
+            self.assertEqual((hits(), Asked.hits["same"] - before, self.get(path)), (3, int(tags), first))
+            self.assertNotIn(url, icons.changes()["new"])
+            # Another picture there: shown the next time, at its other size too.
+            Asked.colour = (200, 0, 0)
+            self.later(path)
+            self.get(path)
+            self.looked()
+            self.assertEqual(icons.changes()["new"][url], 1)
+            self.assertNotEqual(self.get(path), first)
+            self.assertNotEqual(icons.get(store.client(), url, icons.BIG), big)
+            # An address that fails keeps the picture there is.
+            new, Asked.down = self.get(path), True
+            self.later(path)
+            self.get(path)
+            self.looked()
+            Asked.down = False
+            self.assertEqual((self.get(path), icons.changes()["new"][url]), (new, 1))
+
+    def test_cleared(self):
+        """Clear cache: every picture is asked for anew, by the web view too."""
+        self.addCleanup(lambda: setattr(Asked, "colour", (9, 9, 9)))
+        old, v = self.get("/icon-cleared.png"), icons.changes()["v"]
+        with self.assertRaises(ValueError):
+            self.get("/gone3.png")
+        Asked.colour = (0, 200, 0)
+        icons.clear()
+        self.assertNotEqual(icons.changes()["v"], v)
+        self.assertNotEqual(self.get("/icon-cleared.png"), old)
+        with self.assertRaises(ValueError):
+            self.get("/gone3.png")
+        self.assertEqual(Asked.hits["/gone3.png"], 2)
+
+    def test_what_is_seen_goes_with_its_picture(self):
+        self.get("/icon-kept.png")
+        self.get("/icon-dropped.png")
+        icons.prune([self.base + "/icon-kept.png"])
+        kept = icons._path(self.base + "/icon-kept.png", icons.ICON)
+        self.assertEqual(sorted(os.listdir(os.path.dirname(kept))), sorted(
+            [os.path.basename(kept), os.path.basename(kept) + icons.SEEN]))
 
     def test_a_busy_host_is_left_alone(self):
         self.addCleanup(icons._busy_hosts.clear)

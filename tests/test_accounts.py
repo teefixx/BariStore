@@ -102,6 +102,37 @@ class Accounts(unittest.TestCase):
         self.assertIsNot(of(a), of(b))
         self.assertEqual((worked, len(made)), ([first, second], 2))
 
+    def test_an_app_replaced_with_the_one_that_signed_it(self):
+        """Issue 160: Install over a copy the other Apple ID signed asked the one in use for the copy's App ID."""
+        first, second = self.both()
+        old = lambda team: install.Installed(bundle_id="com.a." + team, original_id="com.a", name="A", version="1", team=team,
+                                             ids={"Payload/A.app": "com.a." + team})
+        install.save_installed([old("TEAM1"), old("TEAM2"), old("GONE")])
+        got = []
+
+        def sign(job, ipa, opts, reuse, entry):
+            got.append((state.account, entry.bundle_id, entry.team, reuse.pick))
+            return ""
+        entry = {"key": "com.a", "bundle_id": "com.a", "name": "A"}
+        version = {"version": "2", "url": "https://a.example/a.ipa", "source_url": "", "channel": ""}
+        peeked = type("App", (), {"id": "com.a", "name": "A", "version": "2"})()
+        self.app.selected = lambda key, index, expected: (entry, version)
+        self.app.fetch = lambda v: "a.ipa"
+        self.app.job = lambda signer="", download=False: app_mod.Job(None, None, None, "udid", "iPhone")
+        self.app.finish = lambda job: ""
+        self.app.sign_and_install = sign
+        self.app._received = lambda path: None
+        with patch.object(app_mod.bundle, "peek", return_value=peeked):
+            for put in (lambda a, reuse: a.install_version("com.a", 0, install.Options(), reuse),
+                        lambda a, reuse: a.install_local("a.ipa", install.Options(), reuse)):
+                got.clear()
+                for pick in ("com.a.TEAM1", "com.a.TEAM2", "com.a.GONE", None):
+                    task = self.run_task(lambda a: put(a, install.Reuse(pick)))
+                    self.assertFalse(task["error"], task)
+                self.assertEqual(got, [(first, "com.a.TEAM1", "TEAM1", None), (second, "com.a.TEAM2", "TEAM2", None),
+                                       (second, "com.a.GONE", "GONE", None), (second, "", "", None)])
+        self.assertEqual(state.account, second, "the one in use again")
+
     def run_task(self, job):
         self.assertTrue(self.app.spawn("Refreshing all apps", None, job))
         with self.app.busy_lock:        # let go once the task ended

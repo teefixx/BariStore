@@ -169,7 +169,10 @@ function applyTheme() {
 }
 /** A picture's address at BariStore, fitted into 120 px, or 360 px when `big` (icons drawn 64 px and more: 120
  *  enlarged was blurry). */
-function iconUrl(u, big) { return u ? "icon?" + (big ? "s=360&" : "") + "u=" + encodeURIComponent(u) : ""; }
+function iconUrl(u, big) { return u ? "icon?" + (big ? "s=360&" : "") + picStamp(u) + "u=" + encodeURIComponent(u) : ""; }
+/** What makes WebKit ask for a picture again that it keeps under its address: BariStore's run, and how often the
+ *  picture changed in it (icons.changes; issue 159). */
+function picStamp(u) { const p = S?.pictures; return p ? `v=${p.v}.${p.new[u] || 0}&` : ""; }
 /** An app's icon (`size`: i20, i30, i44, i64, i120, i140; 56 px without). Its first letter until its picture comes. */
 function iconHtml(app, size = "") {
   const letter = esc((app.name || "?").trim().charAt(0).toUpperCase());
@@ -185,7 +188,7 @@ function pic(url, dropBox) {
 /** A few pictures at a time, those near the screen first: BariStore makes each one ready on the device, and
  *  dozens at once only made every one of them slow. Icons have a wider lane of their own. */
 const LANES = { icon: { max: 8, busy: 0, queue: [] }, shot: { max: 3, busy: 0, queue: [] } };
-const laneOf = (img) => img.closest(".icon") ? LANES.icon : LANES.shot;
+const laneOf = (img) => img.closest(".icon, .srcpic") ? LANES.icon : LANES.shot;
 const picObserver = new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) { picObserver.unobserve(e.target); laneOf(e.target).queue.push(e.target); }
   pumpPics();
@@ -312,7 +315,7 @@ function morphNode(a, b) {
  *  is a number) has a translation for each of the language's plural forms. What a catalog lacks stays English, as
  *  do the log, the terminal and the Shortcuts' answers. */
 const LANGUAGES = [["en", "English"], ["es", "Español"], ["pt", "Português (Brasil)"], ["fr", "Français"],
-  ["it", "Italiano"], ["nl", "Nederlands"], ["tr", "Türkçe"], ["ru", "Русский"], ["ar", "العربية"], ["zh", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"]];
+  ["it", "Italiano"], ["nl", "Nederlands"], ["tr", "Türkçe"], ["vi", "Tiếng Việt"], ["ru", "Русский"], ["ar", "العربية"], ["zh", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"]];
 let LANG = {}, LANG_CODE = "en", LANG_PATTERNS = [], pluralRules = new Intl.PluralRules("en");
 /** The first of `list` (BCP 47 tags, best first) that BariStore speaks; English when none. Chinese written in
  *  Taiwan, Hong Kong and Macau, or marked Hant, is Traditional (issue 42); other Chinese is Simplified. */

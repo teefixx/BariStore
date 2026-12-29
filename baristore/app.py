@@ -410,6 +410,7 @@ class App:
     # --- what the page shows ----------------------------------------------------------------
 
     def snapshot(self):
+        from . import icons
         installed = install.installed()
         updates = self.updates(installed)
         serials = {c["serial"] for c in self.i["setup"]["enterprise"]}
@@ -443,7 +444,7 @@ class App:
                         seen.add(bid)
             return {"version": VERSION, "app_name": ashell.app_name(), "languages": ashell.languages(),
                     "ios": ashell.ios_version(),
-                    "boot": boot_id(), "modules_rev": self.modules.rev, "setup": {k: v for k, v in i["setup"].items() if k != "udid"},
+                    "boot": boot_id(), "pictures": icons.changes(), "modules_rev": self.modules.rev, "setup": {k: v for k, v in i["setup"].items() if k != "udid"},
                     "task": i["task"], "dismissed": i["dismissed"],
                     "question": i["question"], "pairing_code": i["pairing_code"],
                     "pairing_waiting": i["pairing_waiting"], "settings": settings, "installed": entries, "other_apps": other,
@@ -1214,10 +1215,11 @@ class App:
         """Pictures no app or source shows now go; every app's icon made ready."""
         from . import icons, modules
         with self.lock:
-            catalog = self.i["catalog"]
+            catalog, listed = self.i["catalog"], self.i["sources"]
         # Each app as its sources show it too (`by_source`: an app several sources list).
         shown = [f for a in catalog for f in [a, *(a.get("by_source") or {}).values()]]
         keep = [u for f in shown for u in (f.get("screenshots") or []) + [f.get("icon") or ""]]
+        keep += [s.get("icon", "") for s in listed]
         keep += [u for e in install.installed() for u in (e.shown_icon(), e.icon_url)]
         keep += [a["icon"] for a in lcapps.saved_apps()]
         keep += [u for a in modules.on_offer().values() for u in a["screenshots"] + [a["icon"]]]
@@ -1888,6 +1890,13 @@ class App:
             if job.enterprise is None and not job.other:
                 self.cert_kept = (job.team.id, job.shared[0].cert)
 
+    def work_for(self, original_id, reuse):
+        """An install that replaces a copy BariStore installed is signed by the Apple ID that signed the copy, while
+        it is here: iOS lets no other team's take its place (issue 160)."""
+        copy = replaced(original_id, reuse)
+        if copy is not None:
+            self.work_as(self.account_of(copy))
+
     def install_version(self, key, index, opts, reuse, signer="", expected=None, review=None):
         from . import modules
         entry, v = self.selected(key, index, expected)
@@ -1896,6 +1905,7 @@ class App:
         origin = entry["key"] if entry.get("module") else ""
         plan = modules.approved(self.modules, review, entry["bundle_id"], origin)
         v = modules.release_of(plan, v)
+        self.work_for(entry["bundle_id"], reuse)
         job = self.job("none" if plan and plan["changes"].get("keep_signature") else signer, download=True)
         started = time.monotonic()
         if entry.get("module") and v.get("account"):
@@ -2000,6 +2010,7 @@ class App:
         from . import modules
         info = bundle.peek(path)
         plan = modules.approved(self.modules, review, info.id)
+        self.work_for(info.id, reuse)
         job = self.job("none" if plan and plan["changes"].get("keep_signature") else signer, download=True)
         e = Installed(original_id=info.id, name=info.name, version=info.version, ipa_path=path,
                       icon_url=icons.ipa_icon_url(path), source_url=url)
@@ -2143,6 +2154,8 @@ class App:
         got = bundle.peek(ipa)
         entry.ipa_version, entry.ipa_build, entry.ipa_id = got.version, got.build, got.id
         entry.bundle_id, entry.kind, entry.cert_serial = prepared.main_id, prepared.kind, prepared.cert_serial
+        if moved == entry.bundle_id:
+            moved = None        # under the same identifier after all: no old copy is left
         entry.ids, entry.increased_memory = prepared.ids, prepared.increased_memory
         entry.profile_groups = getattr(prepared, "profile_groups", {})
         entry.jit_requests, entry.jit_read = prepared.requests, True
@@ -3711,8 +3724,9 @@ class App:
         """Options › Clear cache: pictures, the catalog copy and the IPAs no
         installed app is signed from. The stored IPAs stay: they have a
         button of their own (owner, 1.1.1)."""
+        from . import icons
         freed = dir_size(state.path("icons"))
-        state.remove_tree(state.path("icons"))
+        icons.clear()
         for name in ("catalog.json", "news.json"):
             try:
                 freed += os.path.getsize(state.path(name))
@@ -3803,16 +3817,22 @@ def device_list(apps):
 SIGNING_WORDS = ("verif", "entitlement", "identifier", "profile", "signature", "plugin", "extension", "appex")
 
 
+def replaced(original_id, reuse):
+    """The copy of the app `original_id` BariStore installed that the App ID choice names, or None."""
+    return next((i for i in install.installed() if reuse.pick and i.bundle_id == reuse.pick
+                 and i.original_id == original_id), None)
+
+
 def replacing(entry, reuse):
     """An install whose App ID choice is a copy of the same app BariStore
     installed: the new build goes over it as an update does, under its App
-    IDs (extensions' too), keeping its data, and in its place in My Apps."""
-    copy = next((i for i in install.installed() if reuse.pick and i.bundle_id == reuse.pick
-                 and i.original_id == entry.original_id), None)
+    IDs (extensions' too), keeping its data, and in its place in My Apps.
+    With the team that signed it: another's cannot replace it (`_prepare`)."""
+    copy = replaced(entry.original_id, reuse)
     if copy is None:
         return reuse
     log("install: %s goes over %s (%s)" % (entry.name, copy.name, copy.bundle_id))
-    entry.bundle_id, entry.ids = copy.bundle_id, dict(copy.ids)
+    entry.bundle_id, entry.ids, entry.team = copy.bundle_id, dict(copy.ids), copy.team
     return install.Reuse()
 
 

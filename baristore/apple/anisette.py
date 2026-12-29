@@ -325,12 +325,20 @@ def advertised_for(client, server, claim):
     raise Unusable(words(first is not None and not isinstance(first, Unanswered))) from first
 
 
+# The serial number a new identity is made with, as iLoader and SideStore's users send it; no real Mac's (the fourth
+# character of one is a letter). Apple refuses most identities made without one (gsa.MISMATCH). Measured on 2026-12-29
+# on three servers: 18 of 18 taken with it, 0 of 15 without it or with it at the sign-in only.
+SERIAL = "C02000000000"
+
+
 class Headers:
-    def __init__(self, machine_id, otp, routing_info, device_id):
+    def __init__(self, machine_id, otp, routing_info, device_id, serial=""):
         self.machine_id, self.otp, self.routing_info, self.device_id = machine_id, otp, routing_info, device_id
+        self.serial = serial
 
     def pairs(self):
-        return [("X-Mme-Device-Id", self.device_id), ("X-Apple-I-MD", self.otp), ("X-Apple-I-MD-M", self.machine_id)]
+        return [("X-Mme-Device-Id", self.device_id), ("X-Apple-I-MD", self.otp),
+                ("X-Apple-I-MD-M", self.machine_id)] + serial_pairs(self.serial)
 
     def cpd(self):
         """The cpd ("client provided data") dictionary GrandSlam requests carry."""
@@ -338,6 +346,10 @@ class Headers:
              "svct": "iCloud"}
         d.update(dict(self.pairs()))
         return d
+
+
+def serial_pairs(serial):
+    return [("X-Apple-I-SRL-NO", serial)] if serial else []
 
 
 class Anisette:
@@ -348,11 +360,13 @@ class Anisette:
         self.account = state.account        # whose identity it is (accounts.py)
         self.keychain_id = os.urandom(16)
         self.adi_pb = None
+        self.serial = SERIAL      # what it was made with, and signs in with: "" for one from before 1.7.5
         try:
             with open(self.state_path(), "rb") as f:
                 d = plistlib.load(f)
             if len(d["keychain_identifier"]) == 16 and d["adi_pb"]:
                 self.keychain_id, self.adi_pb = bytes(d["keychain_identifier"]), bytes(d["adi_pb"])
+                self.serial = str(d.get("serial") or "")
             if d.get("via") and d["via"] in fallbacks(server):
                 self.via = d["via"]
         except (OSError, ValueError, KeyError, TypeError):
@@ -377,8 +391,9 @@ class Anisette:
     def local_user(self):
         return hashlib.sha256(self.keychain_id).hexdigest()
 
-    def forget(self):
-        self.keychain_id, self.adi_pb = os.urandom(16), None
+    def forget(self, serial=SERIAL):
+        """The next one is made with `serial`."""
+        self.keychain_id, self.adi_pb, self.serial = os.urandom(16), None, serial
         try:
             os.remove(self.state_path())
         except OSError:
@@ -388,6 +403,8 @@ class Anisette:
         d = {"keychain_identifier": self.keychain_id}
         if self.adi_pb:
             d["adi_pb"] = self.adi_pb
+        if self.serial:
+            d["serial"] = self.serial
         if self.via != self.server:
             d["via"] = self.via
         try:
@@ -417,7 +434,8 @@ class Anisette:
             reply = self._ask(client, body)
             if reply.get("result") == "Headers":
                 return Headers(str(reply.get("X-Apple-I-MD-M") or ""), str(reply.get("X-Apple-I-MD") or ""),
-                               str(reply.get("X-Apple-I-MD-RINFO") or "17106176"), self.device_id())
+                               str(reply.get("X-Apple-I-MD-RINFO") or "17106176"), self.device_id(),
+                               self.serial)
             message = str(reply.get("message") or json.dumps(reply))
             log("anisette: %s get_headers: %s" % (self.server, message))
             if "-45061" in message:
@@ -496,7 +514,8 @@ class Anisette:
         except http.HttpError as e:
             log("anisette: %s: provisioning socket: %s" % (self.server, e))
             raise Unusable(words(False)) from e
-        extra = {"X-Apple-I-MD-LU": self.local_user(), "X-Mme-Device-Id": self.device_id()}
+        extra = {"X-Apple-I-MD-LU": self.local_user(), "X-Mme-Device-Id": self.device_id(),
+                 **dict(serial_pairs(self.serial))}
         try:
             while True:
                 try:

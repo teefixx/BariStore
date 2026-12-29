@@ -562,10 +562,10 @@ class AnisetteFallback(unittest.TestCase):
         self.assertNotIsInstance(e.exception, anisette.IdentityLost)
 
     def test_an_identity_apple_calls_a_mismatch_is_made_anew(self):
-        """-29004 stays with an identity: each is forgotten and another made, 20 on each of two servers, all on a
-        chosen one; the one Apple takes is kept."""
+        """-29004 stays with an identity: each is forgotten and another made, 5 on each of two servers, all on a
+        chosen one, without the serial number after two with it; the one Apple takes is kept."""
         from unittest.mock import patch
-        used, bags = [], []
+        used, bags, serials = [], [], []
 
         class Gs:
             def __init__(self, server, adv, claim):
@@ -578,6 +578,7 @@ class AnisetteFallback(unittest.TestCase):
                 gs.anisette.adi_pb = b"provisioned"
                 gs.anisette._save()
             used.append(gs.anisette.keychain_id)
+            serials.append(gs.anisette.serial)
             if len(used) <= refusals:
                 gsa.check({"Status": {"ec": -29004, "em": "possible environment mismatch"}})
             if fails:
@@ -586,12 +587,13 @@ class AnisetteFallback(unittest.TestCase):
         anisette.SERVERS = [self.ok_url, self.other_url, self.down]
         first, second = (self.ok_url, anisette.CURRENT_MAC), (self.other_url, anisette.CURRENT_MAC)
         for chosen, refusals, fails, tries, where in (
-                ("", 3, False, 4, [first]), ("", 25, False, 26, [first, second]), ("", 99, False, 40, [first, second]),
-                (self.ok_url, 99, False, 40, [first]), (self.ok_url, 5, True, 6, [first])):
+                ("", 3, False, 4, [first]), ("", 7, False, 8, [first, second]), ("", 99, False, 10, [first, second]),
+                (self.ok_url, 99, False, 10, [first]), (self.ok_url, 5, True, 6, [first])):
             with self.subTest(chosen=chosen, refusals=refusals, fails=fails):
                 state.save_settings({"anisette": chosen})
                 used.clear()
                 bags.clear()
+                serials.clear()
                 said = []
                 with patch.object(gsa, "GrandSlam", Gs), patch.object(gsa, "login_on", login_on):
                     if tries > refusals and not fails:
@@ -605,7 +607,52 @@ class AnisetteFallback(unittest.TestCase):
                         if not fails:
                             self.assertIn("Your Apple ID is fine", str(e.exception))
                 self.assertEqual((len(used), len(set(used)), bags), (tries, tries, where))
-                self.assertEqual(said[1], "Signing in to Apple (attempt 2). This can take a few minutes.")
+                self.assertEqual(said[1], "Signing in to Apple (attempt 2)")
+                self.assertEqual(serials[:4], [anisette.SERIAL, anisette.SERIAL, "", ""])
+
+    def test_an_identity_keeps_the_serial_number_it_was_made_with(self):
+        """Apple takes a new one only when both provisioning requests have it; one from before 1.7.5 goes on without."""
+        from unittest.mock import patch
+        sent = []
+
+        class Socket:
+            def __init__(self, *a, **k):
+                self.told = [{"result": "GiveIdentifier"}, {"result": "GiveStartProvisioningData"},
+                             {"result": "GiveEndProvisioningData", "cpim": "x"},
+                             {"result": "ProvisioningSuccess", "adi_pb": base64.b64encode(b"made").decode()}]
+
+            def next_text(self, timeout):
+                return json.dumps(self.told.pop(0))
+
+            def send_text(self, text):
+                pass
+
+            def close(self):
+                pass
+
+        class Gs:
+            def url(self, key):
+                return key
+
+            def plist_post(self, url, body, extra=None):
+                sent.append((url, extra.get("X-Apple-I-SRL-NO")))
+                return {}
+        a = anisette.Anisette.for_claim(self.ok_url, {"client_info": MAC, "user_agent": ""}, anisette.CURRENT_MAC)
+        a.forget()
+        with patch.object(bhttp, "websocket", Socket):
+            h = a.headers(gsa.http_client(), Gs())
+        self.assertEqual(sent, [("midStartProvisioning", anisette.SERIAL), ("midFinishProvisioning", anisette.SERIAL)])
+        self.assertEqual(dict(h.pairs())["X-Apple-I-SRL-NO"], anisette.SERIAL)
+        self.assertEqual(h.cpd()["X-Apple-I-SRL-NO"], anisette.SERIAL)
+        self.assertEqual(anisette.Anisette(self.ok_url, a.info).serial, anisette.SERIAL)
+        with open(a.state_path(), "rb") as f:
+            old = plistlib.load(f)
+        del old["serial"]
+        state.write_private(a.state_path(), plistlib.dumps(old))
+        before = anisette.Anisette(self.ok_url, a.info)
+        self.assertEqual((before.adi_pb, before.serial), (b"made", ""))
+        self.assertNotIn("X-Apple-I-SRL-NO", before.headers(gsa.http_client(), None).cpd())
+        before.forget()
 
     def test_a_sign_in_without_apple_s_url_bag_says_so(self):
         gsa.URL_BAG, anisette.SERVER_LIST = closed_port(self) + "/lookup", closed_port(self) + "/servers.json"
@@ -722,6 +769,29 @@ class SavedSession(unittest.TestCase):
                           account).call("listTeams")
         self.assertNotIsInstance(e.exception, portal.SessionEnded)
         self.assertFalse(account.ended)
+
+    def test_app_groups(self):
+        """Every group an app came signed with (issue 156): the ones there are taken, others made, one Apple refuses
+        left out; the App ID gets them in one request, as each replaces what it had."""
+        asked = []
+
+        def call(endpoint, team=None, body=None, watch=False):
+            asked.append((endpoint, body))
+            if endpoint == "listApplicationGroups":
+                return {"applicationGroupList": [{"identifier": "group.a.T", "applicationGroup": "A1"}]}
+            if endpoint == "addApplicationGroup":
+                if "no" in body["identifier"]:
+                    raise portal.PortalError("Refused.")
+                return {"applicationGroup": {"applicationGroup": "NEW", "identifier": body["identifier"]}}
+            return {}
+        p = portal.Portal(None, None)
+        p.call = call
+        ids = p.group_ids("T", ["group.b.T", "group.no.T", "group.a.T"])
+        self.assertEqual(ids, {"group.b.T": "NEW", "group.a.T": "A1"})
+        self.assertEqual([e for e, _ in asked], ["listApplicationGroups"] + ["addApplicationGroup"] * 2)
+        app = portal.AppId("id", "com.a.T", "A", {"APG3427HIY": True}, 0)
+        self.assertTrue(p.assign_groups("T", app, ids.values()))
+        self.assertEqual(asked[-1], ("assignApplicationGroupToAppId", {"appIdId": "id", "applicationGroups": ["NEW", "A1"]}))
 
     def test_no_anisette_server_taking_its_identity(self):
         def refused():

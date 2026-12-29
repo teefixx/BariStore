@@ -568,7 +568,7 @@ class Web(unittest.TestCase):
         self.assertEqual(self.request("POST", "/%s/api/picture?u=x&s=120" % KEY, small)[0].status, 400)
         self.assertEqual(self.request("POST", picture, small)[0].status, 204)
         r, data = self.request("GET", icon)
-        self.assertEqual((data, r.getheader("Cache-Control")), (small, "private, max-age=604800"))
+        self.assertEqual((data, r.getheader("Cache-Control")), (small, "private, max-age=86400"))
         self.assertEqual(self.request("POST", picture, small)[0].status, 400)    # it fits already
 
     def test_save_export(self):

@@ -926,9 +926,9 @@ def catalogue(url):
 
 def supporters():
     try:
-        data = json.loads(download(SUPPORT, 8192))
+        data = json.loads(download(SUPPORT, 16384))
         require(data["schema"] == 1)
-        out = {k: [label(n) for n in data[k][:10]] for k in ("month", "all")}
+        out = {k: [label(n) for n in data[k][:20]] for k in ("month", "all")}
         out["period"] = label(data["period"], 7)
         write(state.path("supporters.json"), out)
     except Exception:

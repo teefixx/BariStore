@@ -13,10 +13,17 @@ is shrunk by the page the first time it shows it, which gives the small
 copy back to keep in its place (`keep_small`): a source's 1024 px icons and
 1290×2796 screenshots, each 4 to 14 MB once decoded, filled the web view's
 memory as a big source was looked through (1.3.5-alpha.1, a user: "very
-laggy and sometimes crashes the store")."""
+laggy and sometimes crashes the store").
 
+A picture shown is looked at again at its address once a day, behind the one
+kept: sources change an icon and keep its address (issue 159: a new icon
+never came, as BariStore and the web view each kept the old one). What the
+page needs to ask for the new one is in `changes`."""
+
+import collections
 import hashlib
 import io
+import json
 import os
 import struct
 import threading
@@ -68,6 +75,18 @@ AGAIN_BUSY = 600            # 429 without a Retry-After
 BUSY = "is busy (HTTP 429)"
 _failed = {}                # path -> (monotonic time to try again, why)
 _busy_hosts = {}            # host -> monotonic time to ask it again
+
+# A picture kept is looked at again (`_look_again`) a day after its address
+# last answered; one that does not answer, not twice in an hour.
+AGAIN_KEPT = 86400
+AGAIN_LOOKED = 3600
+_look = collections.deque()  # (client, url, size) to look at, one at a time
+_looked = {}                # path -> monotonic time it may be looked at again
+_looking = threading.Lock()  # held by the thread that empties _look
+# The web view keeps pictures by their address, longer than BariStore runs: the
+# page's addresses have this run's stamp, and how often the picture changed in it.
+_stamp = [os.urandom(4).hex()]
+_changed = {}               # url -> how often
 
 
 def _path(url, size):
@@ -307,11 +326,15 @@ def save_custom_icon(data):
     return name
 
 
-def _original(client, url):
-    """The picture's bytes as they are: from the web, the app icon inside an
-    IPA BariStore keeps ("ipa:<file name in ipas/>"), or one of LiveContainer's
-    apps' ("lc:…", lcapps.py)."""
-    from . import http, lcapps, store
+def _on_the_web(url):
+    return url.startswith(("https://", "http://"))
+
+
+def _here(url):
+    """The bytes of a picture that is on the device: the app icon inside an
+    IPA BariStore keeps ("ipa:<file name in ipas/>"), one of LiveContainer's
+    apps' ("lc:…", lcapps.py), or one the user chose ("custom:…")."""
+    from . import lcapps
     from .sign import bundle
     if url.startswith("ipa:"):
         name = url[4:]
@@ -331,13 +354,23 @@ def _original(client, url):
         if data is None:
             raise ValueError("no such icon")
         return data
-    if not url.startswith(("https://", "http://")):
-        raise ValueError("not a web address")
+    raise ValueError("not a web address")
+
+
+def _fetch(client, url, seen=None):
+    """(bytes, what tells them from later ones: `seen` the next time); no
+    bytes when the address still has the picture `seen` is of."""
+    from . import http, store
+    seen = seen or {}
+    asked = {name: seen[k] for k, name in (("etag", "If-None-Match"), ("modified", "If-Modified-Since")) if seen.get(k)}
     host = urllib.parse.urlsplit(url).hostname or ""
     if _busy_hosts.get(host, 0) > time.monotonic():
         raise _unavailable("%s %s" % (host, BUSY), _busy_hosts[host] - time.monotonic())
     try:
-        r = store.get(client, url, "image/*")
+        r = store.get(client, url, "image/*", asked)
+        if r.status == 304:
+            r.read()
+            return None, seen
         if not r.ok:
             r.read()
             if r.status == 429:
@@ -345,7 +378,10 @@ def _original(client, url):
                 _busy_hosts[host] = time.monotonic() + again
                 raise _unavailable("HTTP 429", again)
             raise _unavailable("HTTP %d" % r.status, AGAIN_LOST if r.status >= 500 else AGAIN_MISSING)
-        return r.read(MAX_BYTES + 1)        # one too big is refused by its size (`fetch`)
+        data = r.read(MAX_BYTES + 1)        # one too big is refused by its size (`_made`)
+        new = {"etag": r.headers.get("ETag") or "", "modified": r.headers.get("Last-Modified") or "",
+               "sha256": hashlib.sha256(data).hexdigest()}
+        return (None if new["sha256"] == seen.get("sha256") else data), new
     except (http.HttpError, RuntimeError) as e:
         raise _unavailable(str(e), AGAIN_LOST) from e
 
@@ -375,6 +411,7 @@ def get(client, url, size):
         raise ValueError("no such size")
     data = cached(url, size)
     if data:
+        _look_again(client, url, size)
         return data
     path = _path(url, size)
     with _making_lock:
@@ -390,7 +427,7 @@ def get(client, url, size):
             try:
                 return _make(client, url, size, path)
             except ValueError as e:
-                if url.startswith(("https://", "http://")):
+                if _on_the_web(url):
                     _failed[path] = (time.monotonic() + getattr(e, "again", AGAIN_MISSING), str(e))
                 raise
     finally:
@@ -399,7 +436,17 @@ def get(client, url, size):
 
 
 def _make(client, url, size, path):
-    data = _original(client, url)
+    data, seen = _fetch(client, url) if _on_the_web(url) else (_here(url), None)
+    data = _made(data, size)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    _write(path, data)
+    if seen:
+        _write(path + SEEN, json.dumps(seen).encode())
+    return data
+
+
+def _made(data, size):
+    """The picture as it is kept for `size`, or ValueError."""
     if len(data) > MAX_BYTES or kind(data) == "application/octet-stream":
         raise ValueError("not an image")
     with _ICON_TURN if size in ICONS else _SHOT_TURN:
@@ -408,12 +455,94 @@ def _make(client, url, size, path):
         data = small
     elif result == "unreadable" and size not in ICONS:
         raise ValueError("the screenshot is too big or not readable")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return data
+
+
+SEEN = ".seen"      # beside a picture from the web: _fetch's `seen`, written when its address last answered
+
+
+def _write(path, data):
     tmp = path + ".tmp"
     with open(tmp, "wb") as f:
         f.write(data)
     os.replace(tmp, path)
-    return data
+
+
+def _look_again(client, url, size):
+    """Asks for the picture at `url` once more, on a thread of its own, when
+    its address has not answered for a day."""
+    path = _path(url, size)
+    if not _on_the_web(url) or _looked.get(path, 0) > time.monotonic():
+        return
+    try:
+        # One kept before 1.7.4 has no SEEN: how old it is itself.
+        at = os.path.getmtime(path + SEEN if os.path.exists(path + SEEN) else path)
+    except OSError:
+        return
+    if 0 <= time.time() - at < AGAIN_KEPT:
+        return
+    _looked[path] = time.monotonic() + AGAIN_LOOKED
+    _look.append((client, url, size))
+    if not _looking.locked():
+        threading.Thread(target=_look_at_all, daemon=True, name="icons-again").start()
+
+
+def _look_at_all():
+    while _look and _looking.acquire(blocking=False):
+        try:
+            while _look:
+                client, url, size = _look.popleft()
+                try:
+                    _renew(client, url, size)
+                except (ValueError, OSError) as e:
+                    log("icons: %s: not looked at again: %s" % (url, e))
+        finally:
+            _looking.release()
+
+
+def _renew(client, url, size):
+    """The picture kept of `url`, replaced when its address has another now."""
+    path = _path(url, size)
+    try:
+        with open(path + SEEN, "rb") as f:
+            seen = json.load(f)
+    except (OSError, ValueError):
+        seen = {}
+    data, seen = _fetch(client, url, seen)
+    data = None if data is None else _made(data, size)
+    old = cached(url, size)
+    if old is None:
+        return          # cleared meanwhile
+    if data is not None and data != old:
+        _write(path, data)
+        for other in SIZES:
+            if other != size:
+                _forget(_path(url, other))
+        _changed[url] = _changed.get(url, 0) + 1
+        log("icons: %s has a new picture" % url)
+    _write(path + SEEN, json.dumps(seen).encode())
+
+
+def _forget(path):
+    for p in (path, path + SEEN):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def changes():
+    """What the page puts in a picture's address, so the web view asks for it
+    again: {"v": for every one, "new": {url: for that one}}."""
+    return {"v": _stamp[0], "new": dict(_changed)}
+
+
+def clear():
+    """Every picture goes, the web view's too, and each is asked for anew."""
+    state.remove_tree(state.path("icons"))
+    for known in (_failed, _looked, _changed):
+        known.clear()
+    _stamp[0] = os.urandom(4).hex()
 
 
 def keep_small(url, size, data):
@@ -425,11 +554,7 @@ def keep_small(url, size, data):
     old = cached(url, size)
     if old is None or fits(old, size):
         raise ValueError("no bigger picture to replace")
-    path = _path(url, size)
-    tmp = path + ".tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    _write(_path(url, size), data)
 
 
 def prefetch(urls, size):
@@ -476,6 +601,8 @@ def prune(keep):
             st = os.stat(p)
         except OSError:
             continue
+        if name.endswith(SEEN) and name[:-len(SEEN)] in wanted:
+            continue
         if name in wanted:
             kept.append((st.st_mtime, st.st_size, p))
         else:
@@ -492,6 +619,7 @@ def prune(keep):
             os.remove(p)
             total -= size
             freed += size
+            os.remove(p + SEEN)
         except OSError:
             pass
     if freed:

@@ -736,6 +736,6 @@ function supporterRows(){
   const period=cur().period||"month", names=supportList?.[period]||[];
   return `<h2 class="sec">${t("Top supporters")}</h2><div class="seg mperiod">
     ${["month","all"].map(k=>`<button class="${period===k?"on":""}" aria-pressed="${period===k}" onclick="cur().period='${k}';render()">${k==="month"?t("This month"):t("All time")}</button>`).join("")}</div>
-    <div class="card">${names.map((n,i)=>`<div class="li"><span class="mrnk ${i<3?"high":""}">${i+1}</span><bdi class="grow ell">${esc(n)}</bdi></div>`).join("")||
+    <div class="card">${names.map((n,i)=>`<div class="li"><span class="mrnk ${i<3?"high":""}">${i+1}</span><span class="grow ell"><bdi>${n==="Anonymous"?t("Anonymous"):esc(n)}</bdi></span></div>`).join("")||
       `<div class="empty">${supportList?t("No public rankings yet."):t("Checking…")}</div>`}</div>`;
 }

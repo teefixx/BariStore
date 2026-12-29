@@ -216,6 +216,15 @@ h2.sec .all { margin-inline-start: auto; font-size: 16px; font-weight: 500; colo
 [dir="rtl"] .chev, [dir="rtl"] .back svg.i { transform: scaleX(-1); }
 .sq { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: #fff; flex: none; }
 .sq svg.i { width: 18px; height: 18px; stroke-width: 2.1; }
+/* A source's own picture over its glyph tile (sources.js, srcIcon). */
+.srcpic { position: relative; }
+.srcpic > * { grid-area: 1 / 1; }
+.srcpic img { width: 30px; height: 30px; border-radius: inherit; object-fit: cover; background: var(--card); }
+.srcpic:has(img.ok) > .sq { visibility: hidden; }
+.srcpic.off img.ok { filter: grayscale(1); opacity: .5; }
+.srcwarn { position: absolute; inset-inline-end: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%;
+  background: #FF9500; box-shadow: 0 0 0 1.5px var(--card); display: grid; place-items: center; }
+.srcwarn svg.i { width: 10px; height: 10px; stroke-width: 2.6; }
 .tag { font-size: 12px; color: var(--muted); font-weight: 400; margin: 0 6px; }
 .chip { background: var(--chip); border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 /* Its words centred by their capitals, not by the font's line (owner, 1.4.0: "x.x.x installed" sat off centre). */

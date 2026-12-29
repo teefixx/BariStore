@@ -182,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404)
             # One bigger than its size (no Pillow) is not kept by the browser: the page sends a smaller copy
             # back, which is what it gets the next time.
-            cache = "private, max-age=604800" if icons.fits(data, size) else "no-store"
+            cache = "private, max-age=86400" if icons.fits(data, size) else "no-store"
             return self._send(200, data, icons.kind(data), cache)
         if route == "/api/ping":
             from .app import boot_id
