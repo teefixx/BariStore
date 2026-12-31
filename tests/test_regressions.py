@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import helpers
-from baristore import app, doctor, install, lcapps, state, store, validate, web
+from baristore import app, ashell, bridge, doctor, install, lcapps, main, state, store, validate, web
 
 URL = "https://source.example/apps"
 
@@ -60,6 +60,65 @@ class Names(unittest.TestCase):
                         missing.append("%s:%d %s.%s" % (name, n.lineno, n.value.id, n.attr))
         self.assertEqual(missing, [])
         self.assertGreater(seen, 1000)
+
+
+class Opening(unittest.TestCase):
+    """Options › Open with a-Shell (issue 168): BariStore's line in a-Shell's .profile."""
+
+    def setUp(self):
+        self.docs = helpers.scratch("opening")
+        self.addCleanup(shutil.rmtree, self.docs, True)
+        os.makedirs(os.path.join(self.docs, ".baristore"))
+        self.profile = os.path.join(self.docs, ".profile")
+        home = patch.dict(os.environ, BARISTORE_HOME=os.path.join(self.docs, ".baristore"))
+        home.start()
+        self.addCleanup(home.stop)
+
+    def test_only_its_own_line(self):
+        self.assertFalse(ashell.opens_store())
+        ashell.set_opens_store(True)
+        self.assertTrue(ashell.opens_store())
+        ashell.set_opens_store(False)
+        self.assertFalse(os.path.exists(self.profile))
+        for own in (b"export A=1\n# baristore\n", b"alias x='y \xff'\r\n\r\nls\r\n", b"echo hi"):
+            with open(self.profile, "wb") as f:
+                f.write(own)
+            for _ in range(2):
+                ashell.set_opens_store(True)
+            with open(self.profile, "rb") as f:
+                self.assertEqual(f.read(), own + (b"" if own.endswith(b"\n") else b"\n") + b"baristore --opening\n")
+            ashell.set_opens_store(False)
+            with open(self.profile, "rb") as f:
+                self.assertEqual(f.read().rstrip(b"\n"), own.rstrip(b"\n"))
+
+    def test_a_link_to_the_users_file_stays_one(self):
+        real = os.path.join(self.docs, "mine")
+        Path(real).write_text("ls\n")
+        os.symlink(real, self.profile)
+        ashell.set_opens_store(True)
+        self.assertTrue(os.path.islink(self.profile))
+        self.assertEqual(Path(real).read_text(), "ls\nbaristore --opening\n")
+
+    def test_what_the_line_does(self):
+        """a-Shell is given `baristore`; nothing beside a running store or in a Shortcut's or a link's window; the store
+        runs here where a-Shell does not take it."""
+        given, served = [], []
+        took, folder, alive = True, self.docs, None
+        make = Mock(return_value=types.SimpleNamespace(run_command=lambda *a: given.append(a) or took))
+        running = types.SimpleNamespace(ask=lambda *a, **k: alive)
+        with patch.object(bridge.Bridge, "make", make), patch.object(main.Running, "load", lambda: running), \
+                patch.object(main, "serve", lambda *a: served.append(a) or 0), \
+                patch.object(main.os, "getcwd", lambda: folder), patch.object(main.os, "chdir") as moved:
+            self.assertEqual((main.main(["--opening"]), given, served), (0, [("baristore", "")], []))
+            alive = {"ok": True}
+            self.assertEqual((main.main(["--opening"]), len(given), served), (0, 1, []))
+            alive, folder = None, "/private/var/mobile/Containers/Shared/AppGroup/X"
+            self.assertEqual((main.main(["--opening"]), len(given), served), (0, 1, []))
+            moved.assert_not_called()       # the command that waits starts where it would
+            took, folder = False, self.docs
+            self.assertEqual((main.main(["--opening"]), len(given), len(served)), (0, 2, 1))
+            main.main(["--opening"], True)      # updated: into the new build
+            self.assertEqual((len(given), len(served)), (2, 2))
 
 
 class Changes(unittest.TestCase):

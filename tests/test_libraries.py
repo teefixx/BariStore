@@ -217,7 +217,7 @@ class Signed(Case):
             entry = install.Installed(original_id="com.a", name="A", ipa_path=path)
             with patch.object(app_mod.install, "prepare_and_sign", sign), \
                     patch.object(app_mod.enterprise, "prepare_and_sign", sign):
-                ready = app_mod.App()._prepare(job, path, install.Options(libraries=[name]), None, entry, True)
+                ready = app_mod.App()._prepare(job, path, install.Options(libraries=[name]), install.Reuse(), entry, True)
             self.assertEqual(seen, [True])
             self.assertEqual((ready.entry.ipa_path, ready.entry.options.libraries), (path, [name]))
         with zipfile.ZipFile(path) as z:

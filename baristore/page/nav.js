@@ -178,6 +178,10 @@ function popNow() {
 }
 /** A field that has the focus lets go: a page is changing. */
 function letFocusGo() { if (typable(document.activeElement)) document.activeElement.blur(); }
+/** The keyboard's Search key: the results are already there, so the keyboard goes (issue 170). */
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing && e.target.matches?.("input[type=search]")) letFocusGo();
+});
 /** The page's top, from a tap on its title (its own box scrolls: the status bar's tap does not reach it). */
 function toTop() { scrollerOf(cur()).scrollTo({ top: 0, behavior: calm.matches ? "auto" : "smooth" }); }
 document.addEventListener("click", (e) => {

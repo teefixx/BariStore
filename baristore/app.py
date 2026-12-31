@@ -216,6 +216,7 @@ ENDS = (
     ("Revoking a certificate", "Certificate revoked", "Couldn't revoke the certificate"),
     ("Exporting the certificate", "Certificate exported", "Couldn't export the certificate"),
     ("Importing a certificate", "Certificate imported", "Couldn't import the certificate"),
+    ("Sending to %s", "Sent to %s", "Couldn't send to %s"),
     ("Certificate for LiveContainer", "Certificate sent to LiveContainer", "Couldn't send the certificate to LiveContainer"),
     ("Adding sources", "Sources added", "Couldn't add the sources"),
     ("Downloading the IPA", "IPA downloaded", "Couldn't download the IPA"),
@@ -427,6 +428,7 @@ class App:
             entries.append(d)
         settings = state.settings()
         settings["proxy"] = http.proxy_shown(settings)
+        opens = ashell.opens_store()
         known = accounts.listed()
         used = settings["account"] if settings["account"] in [k.id for k in known] or not known else known[0].id
         with self.lock:
@@ -462,7 +464,7 @@ class App:
                     # An IPA Add IPA downloaded from a link, for its page (feature 8).
                     "added": i["added"],
                     # The proxy being tried, or the last one that did not connect.
-                    "proxy_check": i["proxy_check"],
+                    "proxy_check": i["proxy_check"], "opens": opens,
                     # A module's program the page is to run for the task (programs.py), by its token.
                     "program": i["program"], "devices": devices.listed(self.modules.rev)}
 
@@ -1549,7 +1551,7 @@ class App:
                     "parts": list(link.get("parts", [])), "error": link.get("error", ""), "step": "reading",
                     "unasked": link.get("unasked") is True}
             self.i["link"] = link
-        log("links: %s %s%s" % (link["kind"] or "a broken link", "" if link["kind"] in ("action", "module") else " ".join(link["parts"])[:300],
+        log("links: %s %s%s" % (link["kind"] or "a broken link", "" if link["kind"] in ("action", "module", *links.SENDS) else " ".join(link["parts"])[:300],
                                 " (window %s)" % window if window else ""))
         threading.Thread(target=self._ready_link, args=(link["id"],), daemon=True, name="link").start()
         return link["id"]
@@ -1634,6 +1636,12 @@ class App:
             return {"bundle_id": e.bundle_id, "name": e.name}
         if kind == "certificate":
             return self._link_certificate(parts[0], parts[1])
+        if kind in links.SENDS:
+            if links.PAIRING in links.SENDS[kind] and flow.load_record() is None:
+                raise TaskError("This device is not paired yet.")
+            if links.CERT in links.SENDS[kind] and not enterprise.load_all():
+                self.team()
+            return {"to": parts[0].partition("://")[0]}
         url = parts[0]
         have = store.listed_as(store.sources(), url)
         if have is not None:
@@ -1726,6 +1734,36 @@ class App:
         got = self._catalog_app(link["parts"][1], s["url"], app) if link["kind"] == "sourceapp" else None
         got = {k: got[k] for k in ("key", "app", "version", "offer")} if got else {}
         return {"ok": True, "message": s["name"], "url": s["url"], **got}
+
+    def link_send(self, n):
+        """(the task's title, its job) of a link that sends, once the user said yes to it: the certificate BariStore
+        signs with, the pairing file, or both, opened in the app the question named. Neither the page nor the log gets
+        any of it."""
+        with self.lock:
+            link = self.i["link"]
+            if not link or link["id"] != n or link["step"] != "ready" or link["kind"] not in links.SENDS or link["error"]:
+                raise TaskError("This link is no longer open.")
+            self.i["link"] = None
+        kind, address, to = link["kind"], link["parts"][0], link["to"] + "://"
+
+        def job(app):
+            values = {}
+            if links.CERT in links.SENDS[kind]:
+                cert = app.signing_cert()
+                values[links.PASSWORD] = install.p12_password()
+                values[links.CERT] = base64.b64encode(p12.pkcs12(cert.der, cert.key, values[links.PASSWORD], "BariStore")).decode()
+            if links.PAIRING in links.SENDS[kind]:
+                record = flow.load_record()
+                if record is None:
+                    raise TaskError("This device is not paired yet.")
+                values[links.PAIRING] = base64.b64encode(record.remote_only_xml()).decode()
+            app.step("Opening the link…")
+            opened = ashell.open_url(links.filled(address, values), lambda: app.hidden_at)
+            log("links: %s %s" % (to, "opened" if opened else "not opened"))
+            if not opened:
+                raise TaskError("No app opened %s. Is it installed?" % to)
+            return "Sent."
+        return "Sending to %s" % to, job
 
     def link_done(self, n):
         with self.lock:
@@ -2026,7 +2064,7 @@ class App:
         the App ID and the identifiers the refused one had. `later`: signed
         only, its Ready for install_ready (Job.later)."""
         new = not entry.bundle_id
-        if new and job.enterprise is not None and opts.keep_id:
+        if new and job.enterprise is not None and opts.keep_id and not reuse.typed:
             self.not_beside_its_copy(job, ipa, opts)
         if later:
             return self.held(self._prepare(job, ipa, opts, reuse, entry, new))
@@ -2076,7 +2114,7 @@ class App:
         with self.lock:
             asked = dict(self.task_request)
         if asked.get("action"):
-            self.offer_next(dict(asked, label="Install beside it", keep_id=False))
+            self.offer_next(dict(asked, label="Install beside it", keep_id=False, custom_id=""))
         raise TaskError("%s from the App Store is on this device: iOS does not let another copy take its place." % name)
 
     def main_profile_refused(self, job, error, opts, entry):
@@ -2137,7 +2175,8 @@ class App:
             if opts.increased_memory and job.enterprise.entitlements.get(install.INCREASED_MEMORY) is not True:
                 raise TaskError("This profile does not allow Increased Memory Limit.")
             with libraries.in_app(ipa, opts.libraries) as whole:
-                prepared = enterprise.prepare_and_sign(job.enterprise, whole, opts, previous, self.step, self.progress)
+                prepared = enterprise.prepare_and_sign(job.enterprise, whole, opts, previous, self.step, self.progress,
+                                                       reuse.pick if reuse.typed else "")
         else:
             if job.vpn and opts.watch_app and not opts.remove_extensions and bundle.peek(ipa).watch:
                 job.session     # its Apple Watch app is signed for the paired watch, which only the device names
@@ -2882,9 +2921,13 @@ class App:
             raise TaskError("\n".join(([updated] if updated else []) + failed) + lc)
         return updated + lc
 
-    def custom_app_id(self, typed):
+    def custom_app_id(self, typed, signer=""):
         """The install sheet's custom App ID: what was typed, checked, with
-        the team appended."""
+        the Apple ID's team appended; as typed for the certificate that
+        signs (`signer`, as `job` takes it)."""
+        ent = next((c for c in enterprise.load_all() if signer in ("", c.serial)), None)
+        if signer != "apple" and ent is not None and (signer or not self.signed_in()):
+            return enterprise.custom_identifier(ent, typed)
         return install.custom_identifier(typed, self.team().id)
 
     def set_app_options(self, bundle_id, memory, icon):
@@ -3675,9 +3718,18 @@ class App:
         finally:
             self.busy_lock.release()
 
+    def open_with_ashell(self, on):
+        """Options › Open with a-Shell."""
+        try:
+            ashell.set_opens_store(on)
+        except OSError as e:
+            log("ashell: .profile: %s" % e)
+            raise TaskError("a-Shell's .profile file could not be changed.")
+
     def _reset(self):
         """Forgets everything except installed apps on the device itself."""
         from . import icons
+        self.open_with_ashell(False)
         self.hide_names()
         with self.apple_lock:
             self.apple_pairs.clear()

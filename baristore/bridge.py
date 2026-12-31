@@ -693,22 +693,59 @@ class Bridge:
         log("bridge: the page in BariStore's own view")
         return True
 
-    def _present(self, url, window, theme):
-        """On the main thread (`Runtime.main`, so no lock here): a web view in a view controller, presented over
-        the root one of the window. (the view controller, the web view, the window's identifier), each retained."""
+    def _identifier(self, scene):
+        return self.rt.text(self.rt.send(self.rt.send(scene, "session"), "persistentIdentifier"))
+
+    def _scene(self, window):
+        """a-Shell's window `window` (its scene, on the main thread); else the only one, else the one in front."""
         rt = self.rt
-
-        def identifier(scene):
-            return rt.text(rt.send(rt.send(scene, "session"), "persistentIdentifier"))
-
         app = rt.send(rt.cls("UIApplication"), "sharedApplication")
         scenes = rt.items(rt.send(app, "connectedScenes"))
-        scene = next((c for c in scenes if window and identifier(c) == window), None)
+        scene = next((c for c in scenes if window and self._identifier(c) == window), None)
         if scene is None:
             scene = scenes[0] if len(scenes) == 1 else next(
                 (c for c in scenes if rt.send(c, "activationState", restype=_long) == 0), None)
         if scene is None:
             raise Missing("no window")
+        return scene
+
+    def run_command(self, command, window):
+        """Has a-Shell run `command` in its window `window` once what runs there ended, as a Shortcut's Execute
+        Command does (its scene delegate's scene:continueUserActivity:); whether it took it."""
+        rt = self.rt
+        if rt is None:
+            return False
+
+        def ask():
+            scene = self._scene(window)
+            delegate = rt.send(scene, "delegate")
+            if not rt.responds(delegate, "scene:continueUserActivity:"):
+                raise Missing("no scene:continueUserActivity:")
+            url = rt.send(rt.cls("NSURL"), "URLWithString:", rt.string("ashell://" + command), argtypes=[_id])
+            activity = rt.send(rt.send(rt.cls("NSUserActivity"), "alloc"), "initWithActivityType:",
+                               rt.string("AsheKube.app.a-Shell.ExecuteCommand"), argtypes=[_id])
+            if not url or not activity:
+                raise Missing("no activity made")
+            try:
+                rt.send(activity, "setUserInfo:", rt.send(rt.cls("NSDictionary"), "dictionaryWithObject:forKey:", url,
+                                                          rt.string("url"), argtypes=[_id, _id]),
+                        restype=None, argtypes=[_id])
+                rt.send(delegate, "scene:continueUserActivity:", scene, activity, restype=None, argtypes=[_id, _id])
+            finally:
+                rt.send(activity, "release", restype=None)
+        try:
+            rt.main(ask)
+            return True
+        except Exception as e:
+            log("bridge: a-Shell was not given %s (%s)" % (command, e))
+            return False
+
+    def _present(self, url, window, theme):
+        """On the main thread (`Runtime.main`, so no lock here): a web view in a view controller, presented over
+        the root one of the window. (the view controller, the web view, the window's identifier), each retained."""
+        rt = self.rt
+
+        scene = self._scene(window)
         delegate = rt.send(scene, "delegate")
         top = rt.send(delegate, "window") if rt.responds(delegate, "window") else None
         root = rt.send(top, "rootViewController") if top else None
@@ -753,7 +790,7 @@ class Bridge:
             rt.send(vc, "setModalTransitionStyle:", 2, restype=None, argtypes=[_long])        # cross dissolve
             rt.send(vc, "setOverrideUserInterfaceStyle:", STYLES.get(theme, 0), restype=None, argtypes=[_long])
             self._load(wv, url)
-            where = identifier(scene)
+            where = self._identifier(scene)
             rt.send(root, "presentViewController:animated:completion:", vc, True, None, restype=None,
                     argtypes=[_id, _bool, _id])
             return vc, wv, where

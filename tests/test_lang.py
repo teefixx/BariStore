@@ -94,7 +94,7 @@ class Catalogs(unittest.TestCase):
             src = f.read()
         body = src[src.index("ENDS = ("):src.index("def ended")]
         titles = {t.replace("%s", "{0}") for t in re.findall(r'"([^"]+)"', body)}
-        self.assertEqual(len(titles), 63, titles)
+        self.assertEqual(len(titles), 66, titles)
         for code, catalog in self.catalogs.items():
             self.assertEqual(sorted(titles - set(catalog)), [], code)
 
@@ -326,7 +326,7 @@ class Answers(unittest.TestCase):
 
 
 def site_keys(src):
-    """What docs/index.html looks up: each [data-t] element's inner HTML
+    """What a page of the website looks up: each [data-t] element's inner HTML
     (spaces made single), each [data-ta] attribute, the title, its script's
     t("…") and the screens' captions."""
     starts = [0]
@@ -358,15 +358,19 @@ def site_keys(src):
     keys.add(re.search(r"<title>(.*?)</title>", src).group(1))
     script = src[src.index("<script>"):]
     keys |= set(re.findall(r'(?<![\w.])t\("([^"]+)"\)', script))
-    keys |= set(json.loads(re.search(r"const captions = (\[.*?\]);", script).group(1)))
+    for captions in re.findall(r"const captions = (\[.*?\]);", script):
+        keys |= set(json.loads(captions))
     return keys
 
 
 class Website(unittest.TestCase):
     def test_catalogs(self):
-        with open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8") as f:
-            src = f.read()
-        keys = site_keys(src)
+        pages = {}
+        for name in ("index.html", "news.html", "docs.html", "site.js"):
+            with open(os.path.join(ROOT, "docs", name), encoding="utf-8") as f:
+                pages[name] = f.read()
+        src = pages.pop("site.js")
+        keys = set().union(*(site_keys(html) for html in pages.values()))
         self.assertGreater(len(keys), 100)
         listed = json.loads(re.search(r"const LANGUAGES = (\[.*?\]);", src, re.S).group(1))
         self.assertEqual(listed, json.loads(re.search(r"const LANGUAGES = (\[.*?\]);", page(), re.S).group(1)))

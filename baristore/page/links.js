@@ -23,7 +23,7 @@ function checkLink() {
   openLink(l);
 }
 /** The link's addresses, whole, broken where they must be (E8). */
-const linkText = (l) => l.parts.length && l.kind !== "app" ? `<div class="linkurl" dir="ltr">${l.parts.map(esc).join("<br>")}</div>` : "";
+const linkText = (l) => l.parts.length && l.kind !== "app" && !l.kind.startsWith("send") ? `<div class="linkurl" dir="ltr">${l.parts.map(esc).join("<br>")}</div>` : "";
 function linkDone(id) { act("link_done", { id }); }
 /** A page of a tab, from its home: an app's (Featured), a source's (Options › Sources). */
 function linkTo(tabName, pages) {
@@ -44,6 +44,7 @@ function openLink(l) {
     act("jit", { bundle_id: l.bundle_id, name: l.name, lc: l.kind === "lcjit" }).then((r) => { if (!r.ok) toast(r.message, true); });
     return;
   }
+  if (l.kind.startsWith("send")) { askSend(l); return; }
   if (l.choices) { chooseApp(l); return; }
   if (l.kind === "app") { done(); linkTo("featured", [appPage(l.key, l.version, l.offer)]); return; }
   if (l.kind === "ipa") { done(); ipaFromLink(l.url); return; }
@@ -79,6 +80,16 @@ function openLink(l) {
   }
   ask({ link: l.id, title: l.kind === "sourceapp" ? t("Add {0} and open {1}?", l.name, l.app) : t("Add {0}?", l.name),
     message: plural(l.apps, "app"), html: linkText(l), ok: "Add", cancel: done, run: () => add("") });
+}
+/** What another app asked for (its link's kind): who gets it is all iOS tells, the scheme. */
+function askSend(l) {
+  const what = [];
+  if (l.kind !== "sendpairing") what.push(t("Your signing certificate and its password: it can sign apps as you."));
+  if (l.kind !== "sendcertificate") what.push(t("Your pairing file: it can install, open and delete apps on this device."));
+  ask({ link: l.id, title: t("Send to {0}?", "\u2066" + l.to + "://\u2069"), message: t("The app that opens this address gets:"),
+    html: `<div class="gets">${what.map((x) => `<p>${x}</p>`).join("")}<p class="muted small">${t("Continue only if you asked that app for it.")}</p></div>`,
+    ok: "Send", cancel: () => linkDone(l.id),
+    run: () => act("link_send", { id: l.id }).then((r) => { if (!r.ok) { linkDone(l.id); toast(r.message, true); } }) });
 }
 /** Apps that share the link's identifier, or sources that list it: not guessed between (owner); each named with
  *  its source. */

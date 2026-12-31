@@ -279,7 +279,16 @@ def forget(serial=""):
     state.remove_tree(os.path.join(state.path(DIR), serial) if serial else state.path(DIR))
 
 
-def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
+def custom_identifier(ent, typed):
+    """An identifier typed for an app `ent` signs (issue 173): as typed, where its profile allows it."""
+    from . import install
+    i = install.custom_identifier(typed)
+    if not ent.one_app() and not i.startswith(ent.app_id[:-1]):
+        raise EnterpriseError("This certificate only signs App IDs that start with %s" % ent.app_id[:-1])
+    return i
+
+
+def prepare_and_sign(ent, ipa_path, opts, previous, status, progress, custom=""):
     """install.prepare_and_sign for the enterprise certificate: the same
     reading and signing, every bundle with the one profile and its
     entitlements. Every app takes BariStore's usual identifier (the original
@@ -289,7 +298,8 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
     application-identifier would change). A profile for a single App ID gives
     every bundle, extensions included, that App ID's application-identifier,
     as Feather and zsign sign (1.3.2 gave every app its identifier: each
-    install replaced the last app). With Keep the original identifier
+    install replaced the last app). A new app takes the identifier typed
+    for it (`custom`, checked by `custom_identifier`). With Keep the original identifier
     (`opts.keep_id`, issue 57) a new app takes its own identifier, where the
     profile allows it."""
     from . import install
@@ -299,6 +309,8 @@ def prepare_and_sign(ent, ipa_path, opts, previous, status, progress):
     kept = previous and (previous[1].get(main.dir) or previous[0])
     if kept and kept.startswith(prefix):
         main_new = kept
+    elif custom:
+        main_new = custom
     elif opts.keep_id and main.id.startswith(prefix) and not opts.copy:
         main_new = main.id
     else:

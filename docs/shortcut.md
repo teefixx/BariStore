@@ -5,6 +5,7 @@ BariStore shows the same steps in Options › Shortcuts, with each command ready
 
 - [BariStore on the Home Screen](#baristore-on-the-home-screen): one tap opens the store.
 - [Add to the Home Screen with a profile](#add-to-the-home-screen-with-a-profile): the same, or JIT, with no Shortcut.
+- [Open with a-Shell](#open-with-a-shell): the store starts as a-Shell opens, with no Shortcut.
 - [Refresh all](#refresh-all): renews every app, in the background too.
 - [Refresh by itself](#refresh-by-itself): an automation runs Refresh all for you.
 - [Open an app with JIT](#open-an-app-with-jit): one tap starts an app with JIT.
@@ -46,6 +47,13 @@ and the app opens; on mobile data it asks for Airplane Mode on and off as any JI
 Refresh all and Refresh by itself stay Shortcuts. To remove it, delete
 the icon, or the profile in Settings › General › VPN & Device Management. Adding the same icon again replaces it.
 Untested on device.
+
+## Open with a-Shell
+
+Options › **Open with a-Shell** (**Open with a-Shell mini** there; off at first): BariStore starts whenever a-Shell
+opens. a-Shell opened by a Shortcut or by a link still does only what that asks. Turn the switch off to get the terminal
+again; Quit in BariStore shows the terminal too, until a-Shell opens anew. It is one line, `baristore --opening`, in
+`~/Documents/.profile`; your own lines there stay.
 
 ## Refresh all
 

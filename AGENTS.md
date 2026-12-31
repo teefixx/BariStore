@@ -5,7 +5,7 @@
 BariStore is an app store for iPhone and iPad that pairs with the device, signs apps with a free Apple ID (or a
 certificate) and installs them, with no computer. It runs in **a-Shell** or **a-Shell mini** (holzschu/a-shell,
 App Store) since 1.3.0 (owner, 2026-12-01: "Her şey a-shell üzerine olacak"). How it works:
-`docs/how-it-works.md`; pairing: `docs/pairing.md`; Shortcuts: `docs/shortcut.md`.
+`docs/how-it-works.md`; pairing: `docs/pairing.md`; Shortcuts: `docs/shortcut.md`; links: `docs/links.md`.
 
 BariStore's first platforms, before 1.3.0, are gone from it whole: code, texts, documents (owner, 2026-12-26). Only
 their tags stay on GitHub.
@@ -66,7 +66,8 @@ the page's language), `state.py`, `log.py`, `http.py`, `der.py`, `crypto.py`, `s
 (anisette, GrandSlam, developer portal); `sign/` (code signature, bundles, zip, PKCS#12); `device/` (RemotePairing,
 TLS-PSK, TCP, RemoteXPC, session, services, JIT, the disk image before iOS 26.4 (`mounter.py`), the Apple Watch (`watch.py`), imported JIT
 scripts); `pairing/` (the pairable host, its ways, the Pair flow, `netinfo.py`); `lang/` (the page's languages); `changes.json` (What's New); `certs/`, `logo.svg`, `logo.png`, `icon.png`. `tests/`
-(Linux), `tests/peers/` (smoltcp). `docs/`: the website (`index.html`, `links.html` the link maker, `lang/`,
+(Linux), `tests/peers/` (smoltcp). `docs/`: the website (`index.html`, `news.html`, `docs.html` the Documents page, all three
+on `site.css` and `site.js`; `links.html` the link maker, `news/` old addresses that lead to news.html, `lang/`,
 `strait.svg`, `screens/`, `readme/`, `logo.png`, `icon.png`), `install.sh`, `loopback.yaml` (Clash Mi's profile), the
 guides, and on test only `dev/`. `.github/workflows/`: `release.yml`, `altsource.yml` (BariStore's source every hour),
 `test.yml` (test only).
@@ -228,7 +229,8 @@ guides, and on test only `dev/`. `.github/workflows/`: `release.yml`, `altsource
   newer build is out, as the apps show theirs (E21).
 - **Links** (`links.py`, `links.js`): the form is the website's link maker's (`docs/links.html`, Codex's, kept as it
   is): `{ashell|ashellmini|ashellplus}://baristore%20open%20<kind>%20<parts>` or `<kind>.<base64url>`, kinds `source`,
-  `app`, `sourceapp`, `ipa`, `certificate`; https:// only. Nothing is added or installed without a question that names
+  `app`, `sourceapp`, `ipa`, `certificate`, `sendcertificate`, `sendpairing`, `sendboth` (1.7.6), and those of modules and
+  Home Screen icons (`links.KINDS`, `docs/links.md`); addresses https:// only. Nothing is added or installed without a question that names
   it; a link waits for the catalog before it asks (E5); apps that share the link's identifier, or sources that list it,
   are not guessed between: the question names each with its source (owner, LiveContainer + SideStore, Nuvio Enhanced);
   errors show on the page, never in the terminal (E7). On an iPhone a link's command waits behind BariStore's, so the
@@ -362,6 +364,25 @@ pairing is tried three times (a device restored from another one needs it).
 - **A repository's module that is here** says Installed and opens its settings; one added from there has to be
   the file whose SHA-256 the repository lists (1.6.9).
 - A row's words wrap before they are cut (owner, 2026-12-23): check long names at 320 px.
+
+## 1.7.6 (Open with a-Shell confirmed, the rest untested on device)
+
+- **Open with a-Shell** (issue 168; Options, off at first; owner: a switch, never a command to type): `baristore --opening` in
+  a-Shell's `.profile` (`ashell.set_opens_store`, that line alone). a-Shell runs `.profile` before a window's own command, so
+  the store must not run inside it: `main.opening` gives the window `baristore` through the bridge (`Bridge.run_command`,
+  a-Shell's own ExecuteCommand activity) and ends; in a Shortcut's or a link's window (told by the App Group folder it starts
+  in) and beside a running store it does nothing.
+- **Links that send** (`links.SENDS`, `App.link_send`): another app's address with SideStore's placeholders, to an app's own
+  scheme only (`NOT_APPS`). Always asked, the scheme named; what goes is in neither the page nor the log.
+- **A capability an app came signed with is asked for** (issue 175; `install.came_with`, `wanted_capabilities`,
+  `portal.add_capabilities`): Apple's own list says which entitlement each stands for; one it refuses leaves the others.
+  `NOT_ASKED` are those that need something set up, or that free teams never get.
+- **A custom App ID for a certificate** (issue 173; `Reuse.typed`), used as typed. **Refresh sources** in Sources and All apps
+  (issue 171). **Search on the keyboard hides it** (issue 170).
+- **listTeams' HTTP 403** (issue 176): Apple's, for the account; iLoader (713, 1034, 313) and siboot (11) get the same with
+  every anisette server. No cure is known; the page says to try another Apple ID.
+- **The website** (owner, 2026-12-31): What's new holds 1.7 and later only, older things belong in What it does; News lists the
+  releases from main's `changes.json`; Documents links every guide. Keep both short.
 
 ## 1.7.5 (untested on device)
 

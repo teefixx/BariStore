@@ -1,4 +1,110 @@
 {
+ "1.7.6": {
+  "en": [
+   "Options › Open with a-Shell starts BariStore whenever a-Shell opens.",
+   "A button in Sources and All apps reads your sources again.",
+   "A certificate signs an app under an App ID you type, too.",
+   "An app keeps the capabilities it came with, such as Health, where Apple allows them.",
+   "The keyboard goes away when you tap Search on it.",
+   "Another app can ask for your certificate or pairing file with a link: BariStore sends nothing before you agree."
+  ],
+  "es": [
+   "Opciones › Abrir con a-Shell inicia BariStore cada vez que se abre a-Shell.",
+   "Un botón en Fuentes y en Todas las apps vuelve a leer tus fuentes.",
+   "Un certificado también firma una app con un App ID que escribas.",
+   "Una app conserva las capacidades con las que venía, como Salud, si Apple las permite.",
+   "El teclado se oculta al tocar Buscar en él.",
+   "Otra app puede pedir tu certificado o tu archivo de emparejamiento con un enlace: BariStore no envía nada sin tu permiso."
+  ],
+  "pt": [
+   "Opções › Abrir com o a-Shell inicia o BariStore sempre que o a-Shell é aberto.",
+   "Um botão em Fontes e em Todos os apps lê suas fontes novamente.",
+   "Um certificado também assina um app com um App ID que você digita.",
+   "Um app mantém as capacidades com que veio, como Saúde, quando a Apple permite.",
+   "O teclado some ao tocar em Buscar nele.",
+   "Outro app pode pedir seu certificado ou arquivo de pareamento por um link: o BariStore não envia nada sem a sua permissão."
+  ],
+  "fr": [
+   "Options › Ouvrir avec a-Shell lance BariStore à chaque ouverture d'a-Shell.",
+   "Un bouton dans Sources et dans Toutes les apps relit vos sources.",
+   "Un certificat signe aussi une app avec un App ID que vous saisissez.",
+   "Une app garde les capacités avec lesquelles elle est venue, comme Santé, si Apple les autorise.",
+   "Le clavier disparaît quand vous touchez Rechercher.",
+   "Une autre app peut demander votre certificat ou votre fichier de jumelage par un lien : BariStore n'envoie rien sans votre accord."
+  ],
+  "it": [
+   "Opzioni › Apri con a-Shell avvia BariStore ogni volta che si apre a-Shell.",
+   "Un pulsante in Sorgenti e in Tutte le app rilegge le tue sorgenti.",
+   "Anche un certificato firma un'app con un App ID che scrivi tu.",
+   "Un'app mantiene le funzionalità con cui è arrivata, come Salute, se Apple le consente.",
+   "La tastiera scompare quando tocchi Cerca.",
+   "Un'altra app può chiedere il tuo certificato o il file di abbinamento con un link: BariStore non invia nulla senza il tuo consenso."
+  ],
+  "nl": [
+   "Opties › Openen met a-Shell start BariStore telkens als a-Shell opent.",
+   "Een knop in Bronnen en Alle apps leest je bronnen opnieuw.",
+   "Ook een certificaat ondertekent een app met een App ID dat je zelf typt.",
+   "Een app houdt de mogelijkheden waarmee die kwam, zoals Gezondheid, als Apple ze toestaat.",
+   "Het toetsenbord verdwijnt als je op Zoek tikt.",
+   "Een andere app kan met een link om je certificaat of koppelbestand vragen: BariStore stuurt niets zonder jouw toestemming."
+  ],
+  "tr": [
+   "Seçenekler › a-Shell ile aç, a-Shell her açıldığında BariStore'u başlatır.",
+   "Kaynaklar ve Tüm uygulamalar'daki düğme kaynaklarınızı yeniden okur.",
+   "Sertifika da bir uygulamayı yazdığınız App ID ile imzalar.",
+   "Uygulama, Sağlık gibi birlikte geldiği yetenekleri Apple izin verdiğinde korur.",
+   "Klavyede Ara'ya dokununca klavye kapanır.",
+   "Başka bir uygulama bir bağlantıyla sertifikanızı veya eşleme dosyanızı isteyebilir: BariStore siz onaylamadan hiçbir şey göndermez."
+  ],
+  "vi": [
+   "Tùy chọn › Mở cùng a-Shell khởi động BariStore mỗi khi a-Shell mở.",
+   "Một nút trong Nguồn và Tất cả ứng dụng đọc lại các nguồn của bạn.",
+   "Chứng chỉ cũng ký ứng dụng bằng App ID do bạn nhập.",
+   "Ứng dụng giữ các khả năng vốn có, như Sức khỏe, khi Apple cho phép.",
+   "Bàn phím ẩn đi khi bạn chạm Tìm kiếm trên đó.",
+   "Ứng dụng khác có thể yêu cầu chứng chỉ hoặc tệp ghép đôi của bạn bằng liên kết: BariStore không gửi gì khi bạn chưa đồng ý."
+  ],
+  "ru": [
+   "Параметры › Открывать вместе с a-Shell запускает BariStore при каждом открытии a-Shell.",
+   "Кнопка в разделах «Источники» и «Все приложения» заново читает ваши источники.",
+   "Сертификат тоже подписывает приложение с App ID, который вы введёте.",
+   "Приложение сохраняет свои возможности, например «Здоровье», если Apple их разрешает.",
+   "Клавиатура скрывается, когда вы нажимаете на ней «Поиск».",
+   "Другое приложение может по ссылке запросить ваш сертификат или файл сопряжения: без вашего согласия BariStore ничего не отправит."
+  ],
+  "ar": [
+   "الخيارات › الفتح مع a-Shell يشغّل BariStore كلما فُتح a-Shell.",
+   "زر في المصادر وكل التطبيقات يقرأ مصادرك من جديد.",
+   "توقّع الشهادة أيضًا تطبيقًا بمعرّف App ID تكتبه أنت.",
+   "يحتفظ التطبيق بالإمكانات التي جاء بها، مثل صحتي، عندما تسمح بها Apple.",
+   "تختفي لوحة المفاتيح عند الضغط على بحث فيها.",
+   "يمكن لتطبيق آخر أن يطلب شهادتك أو ملف الإقران عبر رابط: لا يرسل BariStore شيئًا قبل موافقتك."
+  ],
+  "zh": [
+   "选项 › 随 a-Shell 打开：每次打开 a-Shell 时启动 BariStore。",
+   "“源”和“所有 App”中的按钮可重新读取你的源。",
+   "证书也可以用你输入的 App ID 签名 App。",
+   "在 Apple 允许时，App 会保留自带的功能，例如“健康”。",
+   "点按键盘上的“搜索”后，键盘会收起。",
+   "其他 App 可以通过链接请求你的证书或配对文件：未经你同意，BariStore 不会发送任何内容。"
+  ],
+  "zh-Hant": [
+   "選項 › 隨 a-Shell 打開：每次打開 a-Shell 時啟動 BariStore。",
+   "「來源」和「所有 App」中的按鈕可重新讀取你的來源。",
+   "憑證也可以用你輸入的 App ID 簽署 App。",
+   "在 Apple 允許時，App 會保留原有的功能，例如「健康」。",
+   "點一下鍵盤上的「搜尋」後，鍵盤會收起。",
+   "其他 App 可以透過連結要求你的憑證或配對檔案：未經你同意，BariStore 不會傳送任何內容。"
+  ],
+  "ja": [
+   "オプション › a-Shellと一緒に開くで、a-Shellを開くたびにBariStoreが起動します。",
+   "ソースとすべてのAppのボタンで、ソースを読み込み直せます。",
+   "証明書でも、入力したApp IDでAppに署名できます。",
+   "Appは、ヘルスケアなど元からある機能を、Appleが許可する場合に保ちます。",
+   "キーボードの検索をタップすると、キーボードが閉じます。",
+   "別のAppがリンクで証明書やペアリングファイルを要求できます。同意するまでBariStoreは何も送りません。"
+  ]
+ },
  "1.7.5": {
   "en": [
    "Signing in with an Apple ID works at the first try again: Apple had started to refuse the way BariStore introduced itself.",

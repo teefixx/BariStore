@@ -56,6 +56,14 @@ MADE = [
      "bW9iaWxlcHJvdmlzaW9u",
      "certificate", ["https://example.org/key.p12", "https://example.org/app.mobileprovision"]),
     ("ashellmini://baristore%20open%20ipa%20https%3A%2F%2Fexample.org%2Fa.ipa", "ipa", ["https://example.org/a.ipa"]),
+    ("ashell://baristore%20open%20sendcertificate.bXlhcHA6Ly9pbXBvcnQ_Y2VydD0kKEJBU0U2NF9DRVJUKSZwYXNzd29y"
+     "ZD0kKFBBU1NXT1JEKQ",
+     "sendcertificate", ["myapp://import?cert=$(BASE64_CERT)&password=$(PASSWORD)"]),
+    ("ashell://baristore%20open%20sendpairing.bXlhcHA6Ly9pbXBvcnQ_cGFpcmluZz0kKEJBU0U2NF9QQUlSSU5HKQ",
+     "sendpairing", ["myapp://import?pairing=$(BASE64_PAIRING)"]),
+    ("ashell://baristore%20open%20sendboth.bXlhcHA6Ly9pbXBvcnQ_Y2VydD0kKEJBU0U2NF9DRVJUKSZwYXNzd29yZD0kKFB"
+     "BU1NXT1JEKSZwYWlyaW5nPSQoQkFTRTY0X1BBSVJJTkcp",
+     "sendboth", ["myapp://import?cert=$(BASE64_CERT)&password=$(PASSWORD)&pairing=$(BASE64_PAIRING)"]),
 ]
 
 
@@ -148,6 +156,26 @@ class Parse(unittest.TestCase):
         for parts in ([], ["certificate"], ["pairing", key], ["other", key, file], ["pairing", "x", file],
                       ["pairing", key, "a b"], ["pairing", key, "QUJD" * links.HANDED_MOST]):
             self.assertEqual(links.read(["sidestore"] + parts)["kind"], "", parts[:2])
+
+    def test_what_goes_to_another_app(self):
+        cert, both = "myapp://import?c=$(BASE64_CERT)&p=$(PASSWORD)", "my.app+x://a/$(BASE64_CERT)/$(PASSWORD)#$(BASE64_PAIRING)"
+        for kind, to in (("sendcertificate", cert), ("sendpairing", "myapp://p?$(BASE64_PAIRING)"), ("sendboth", both)):
+            self.assertEqual(links.read(["%s.%s" % (kind, b64(to))]), {"kind": kind, "parts": [to]})
+            self.assertEqual(links.again(links.read([kind, to]))["parts"], [to])
+            self.assertEqual(links.read(links.from_url("ashell://baristore%%20open%%20%s.%s" % (kind, b64(to))))["parts"], [to])
+        app = "The files can only go to an app's own address, such as myapp://."
+        for scheme in ("https", "HTTP", "file", "data", "javascript", "mailto", "sms", "tel", "facetime-audio", "ashell",
+                       "ashellplus", "x-safari-https", "1a", ""):
+            self.assertEqual(links.read(["sendpairing", scheme + "://x?$(BASE64_PAIRING)"])["error"], app, scheme)
+        for to in ("myapp:x?$(BASE64_PAIRING)", "$(BASE64_PAIRING)://x", "myapp://a b$(BASE64_PAIRING)", "myapp://a\\$(BASE64_PAIRING)",
+                   "myapp://a\n$(BASE64_PAIRING)"):
+            self.assertEqual(links.read(["sendpairing", to])["error"], app, to)
+        for kind, to in (("sendpairing", "myapp://x"), ("sendpairing", cert), ("sendcertificate", both), ("sendboth", cert),
+                         ("sendcertificate", "myapp://$(BASE64_CERT)"), ("sendpairing", "myapp://$(BASE64_PAIRING)$(OTHER)"),
+                         ("sendpairing", "myapp://$(BASE64_PAIRING)$(")):
+            self.assertEqual(links.read([kind, to])["error"], "This link does not say where in the address the files go.", to)
+        self.assertEqual(links.filled("a://$(PASSWORD)?x=$(BASE64_CERT)", {links.CERT: "a+/=", links.PASSWORD: "p"}),
+                         "a://p?x=a%2B%2F%3D")
 
     def test_an_address_as_the_link_maker_takes_it(self):
         self.assertEqual(links.url("https://example.org/a.json#top"), "https://example.org/a.json")
@@ -436,6 +464,47 @@ class Opened(unittest.TestCase):
                     self.assertIs(self.ready(link)["unasked"], answer)
             with patch.object(links, "steps", return_value=[]):
                 self.assertFalse(self.ready({"kind": "action", "parts": ["org.example.on"], "unasked": True})["unasked"])
+
+    def test_a_certificate_and_a_pairing_file_sent(self):
+        """Nothing goes out before the user's yes, which holds once; what goes is the .p12 its password opens and the
+        pairing file, percent-encoded; neither the page's state nor the log has any of it."""
+        from unittest.mock import Mock, patch
+        from baristore import ashell, log
+        from baristore.pairing import flow
+        ident, _, _ = helpers.identity()
+        app, opened, lines = self.app, [], []
+        cert = Mock(der=ident.leaf, key=ident.key)
+        record = Mock(remote_only_xml=lambda: b"<plist>+/?&</plist>")
+        to = "myapp://in/$(BASE64_CERT)?p=$(PASSWORD)&f=$(BASE64_PAIRING)"
+        with patch.object(flow, "load_record", lambda: None):
+            self.assertEqual(self.ready(["sendpairing", "myapp://$(BASE64_PAIRING)"])["error"], "This device is not paired yet.")
+        with patch.object(app_mod.enterprise, "load_all", lambda: []):
+            self.assertEqual(self.ready(["sendcertificate", "myapp://$(BASE64_CERT)$(PASSWORD)"])["error"],
+                             "Sign in to Apple first (Options › Apple ID).")
+        with patch.object(flow, "load_record", lambda: record), patch.object(app, "team"), \
+                patch.object(app, "signing_cert", lambda: cert), patch.object(app_mod, "log", lines.append), \
+                patch.object(ashell, "open_url", lambda url, hidden: opened.append(url) or len(opened) == 1):
+            got = self.ready(["sendboth", to])
+            self.assertEqual((got["to"], got.get("error", ""), opened), ("myapp", "", []))
+            title, job = app.link_send(got["id"])
+            self.assertEqual((title, app_mod.ended(title, True)), ("Sending to myapp://", "Sent to myapp://"))
+            with self.assertRaises(app_mod.TaskError):
+                app.link_send(got["id"])                # once
+            self.assertEqual(job(app), "Sent.")
+            u = urllib.parse.urlsplit(opened[0])
+            q = dict(urllib.parse.parse_qsl(u.query, strict_parsing=True))
+            sent = base64.b64decode(urllib.parse.unquote(u.path[1:]), validate=True)
+            self.assertEqual(p12.open_p12(sent, q["p"])[0], ident.leaf)
+            self.assertEqual(base64.b64decode(q["f"], validate=True), record.remote_only_xml())
+            with self.assertRaises(app_mod.TaskError) as e:
+                app.link_send(self.ready(["sendboth", to])["id"])[1](app)
+            self.assertEqual(str(e.exception), "No app opened myapp://. Is it installed?")
+            other = self.ready(["ipa", "https://example.org/a.ipa"])
+            with self.assertRaises(app_mod.TaskError):
+                app.link_send(other["id"])
+        said = "\n".join(lines) + json.dumps(app.i["task"], default=str) + json.dumps(app.i["link"], default=str)
+        for secret in (q["p"], q["f"][:40], base64.b64encode(sent).decode()[:40], u.path[1:41]):
+            self.assertNotIn(secret, said)
 
     def test_an_ipa(self):
         got = self.ready(["ipa", "https://example.org/a.ipa"])

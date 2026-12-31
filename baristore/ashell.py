@@ -30,6 +30,8 @@ import re
 import subprocess
 import time
 
+from . import state
+
 
 def is_ashell():
     """a-Shell names itself in TERM_PROGRAM (Util/CommandEnvironment.swift),
@@ -95,6 +97,46 @@ def ios_version():
     except (ValueError, IndexError):
         return None
     return str(darwin + 1 if darwin >= 25 else darwin - 6)
+
+
+# a-Shell runs ~/Documents/.profile line by line as each of its windows opens (SceneDelegate.swift, scene:willConnectTo:).
+OPENING = "baristore --opening"
+
+
+def _profile():
+    """(its path, its lines), a link followed."""
+    path = os.path.realpath(os.path.join(os.path.dirname(state.home()), ".profile"))
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+            return path, f.read().splitlines(True)
+    except FileNotFoundError:
+        return path, []
+
+
+def opens_store():
+    """Whether BariStore opens as a-Shell does (issue 168): its line is in .profile."""
+    try:
+        return any(x.strip() == OPENING for x in _profile()[1])
+    except OSError:
+        return False
+
+
+def set_opens_store(on):
+    """Puts BariStore's line at the end of .profile, or takes it out; the user's own lines stay as they are."""
+    path, lines = _profile()
+    kept = [x for x in lines if x.strip() != OPENING]
+    if on:
+        if kept and not kept[-1].endswith(("\n", "\r")):
+            kept[-1] += "\n"
+        kept.append(OPENING + "\n")
+    if kept == lines:
+        return
+    if not kept:
+        os.remove(path)
+        return
+    with open(path + ".new", "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+        f.write("".join(kept))
+    os.replace(path + ".new", path)
 
 
 def _run(args, timeout=10, data=None):

@@ -106,7 +106,7 @@ Standard changes are `rename`, `icon`, `remove_extensions` and `increased_memory
 
 BariStore owns the review sheet, signing and installation. Even a default-on change requires explicit review. The module has no access to profiles, signing material, logs or other module data. A conflict in even one field blocks the combination. A revision change invalidates a pending approval. Accepted options belong to the installed app for later re-signing. The module itself does not rerun on refresh.
 
-Use the [JSON runtime](runtime.md) for custom programs. Without a runtime declaration, the original integer decision function remains available. Export `accept(i32) -> i32`. Input bit 0 means Remove Extensions, bit 1 means Increased Memory Limit. Returning 1 allows the declared patch. Other results, a trap or a timeout stop it. Only type, function, export and code sections are allowed. No memory, imports, DOM or host callbacks. The code must fit 4 MiB. BariStore runs it in a disposable worker and ends it after 10 seconds. [The example](examples/sandbox.json) accepts every input. Its WebAssembly text is `(module (func (export "accept") (param i32) (result i32) i32.const 1))`. WebKit support on an actual device is still unverified.
+Use the [JSON runtime](runtime.md) for custom programs. Without a runtime declaration, the original integer decision function remains available. Export `accept(i32) -> i32`. Input bit 0 means Remove Extensions, bit 1 means Increased Memory Limit. Returning 1 allows the declared patch. Other results, a trap or a timeout stop it. Only type, function, export and code sections are allowed. No memory, imports, DOM or host callbacks. The code must fit 4 MiB. BariStore runs it in a disposable worker and ends it after 10 seconds. [The example](examples/sandbox.json) accepts every input. Its WebAssembly text is `(module (func (export "accept") (param i32) (result i32) i32.const 1))`.
 
 ## Exchange data with a cooperating app
 
@@ -129,7 +129,7 @@ baristore module org.example.labels configure
 baristore --safe-mode
 ```
 
-Shortcuts lists declared commands. They open host UI and use the same permission checks. A Shortcut skips Review actions where the user turned on Run without asking for the module; a link never does. For links use the [link maker](../links.html). A direct example is `ashell://baristore%20module%20add%20https%3A%2F%2Fexample.org%2Flabels.bsm`.
+Shortcuts lists declared commands. They open host UI and use the same permission checks. A Shortcut skips Review actions where the user turned on Run without asking for the module; a link never does. See the [link reference](../links.md) for every link. A direct example is `ashell://baristore%20module%20add%20https%3A%2F%2Fexample.org%2Flabels.bsm`.
 
 An action link uses `baristore open action.<base64url>` with an unpadded UTF-8 JSON array. The encoded part has a limit of 4096 characters. Each step contains one key. Include up to 12 steps, with an optional final app or ipa. A module is optional.
 

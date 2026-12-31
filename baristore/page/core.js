@@ -155,7 +155,7 @@ const chev = () => ic("right", "chev");
 /** A coloured square with an icon, as Settings has by each row. */
 const sq = (name, colour) => `<span class="sq" style="background:${colour}">${ic(name)}</span>`;
 const COLOURS = { blue: "#0A84FF", green: "#30B158", orange: "#FF9500", red: "#FF3B30", purple: "#AF52DE", indigo: "#5856D6",
-  pink: "#FF2D55", teal: "#30A8C2", yellow: "#F2B300", grey: "#8E8E93", brand: "#15337F", mint: "#00C7BE", brown: "#A2845E", slate: "#4F6D8A" };
+  pink: "#FF2D55", teal: "#30A8C2", yellow: "#F2B300", grey: "#8E8E93", brand: "#15337F", mint: "#00C7BE", brown: "#A2845E", slate: "#4F6D8A", cyan: "#32ADE6" };
 
 // ---------------------------------------------------------------- helpers
 function applyTheme() {
@@ -500,6 +500,7 @@ function navRow(onclick, icon, label, value = "") {
 const pendingSettings = {};
 function toggled(id, value) {
   if (id === "proxy") return askProxy("proxy_on", { on: value });
+  if (id === "opens") { S.opens = value; return actShown("open_with_ashell", { on: value }); }
   if (id.startsWith("mod:")) return moduleToggle(id.split(":"), value);
   if (id.startsWith("opt:")) { cur().opts[id.slice(4)] = value; render(); return; }
   if (id.startsWith("draft:")) { cur().draft[id.slice(6)] = value; return; }

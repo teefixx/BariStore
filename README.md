@@ -8,7 +8,7 @@ Install, refresh and update sideloaded apps with a free Apple ID.</p>
 <p align="center"><a href="https://barismd.github.io/BariStore/">Website</a> ·
 <a href="#install">Install</a> ·
 <a href="docs/shortcut.md">Shortcuts</a> ·
-<a href="docs/how-it-works.md">How it works</a></p>
+<a href="https://barismd.github.io/BariStore/docs.html">Documents</a></p>
 
 <p align="center"><a href="https://buymeacoffee.com/barismd"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" height="34" alt="Buy me a coffee"></a>
 <a href="https://github.com/sponsors/barismd"><img src="https://img.shields.io/badge/Sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" height="34" alt="Sponsor on GitHub"></a><br>
@@ -46,13 +46,18 @@ On an iPhone or iPad with iOS 17.4 or newer (below iOS 27, pairing needs a file 
    LocalDevVPN, or another loopback VPN you already have, works too.
    </details>
 
-3. Paste this line into a-Shell:
+3. Install BariStore: on the [website](https://barismd.github.io/BariStore/#start-install), tap **Run installer**. a-Shell
+   opens and installs it.
+   <details><summary>Install by hand</summary>
+
+   Paste this line into a-Shell:
 
    ```sh
    curl -fsSL https://barismd.github.io/BariStore/install.sh | sh
    ```
+   </details>
 
-4. Type `baristore`. The store opens and guides you through the rest.
+4. Type `baristore` in a-Shell. The store opens and guides you through the rest.
 
 ## Use
 
@@ -69,7 +74,7 @@ On an iPhone or iPad with iOS 17.4 or newer (below iOS 27, pairing needs a file 
 
 Keep a-Shell open while BariStore works: iOS stops it in the background.
 [Shortcuts](docs/shortcut.md) make it one tap: BariStore on the Home Screen, Refresh all (every day by itself, if
-you like) and Open an app with JIT.
+you like) and Open an app with JIT. Options › **Open with a-Shell** starts the store whenever a-Shell opens.
 
 ## What it does
 
@@ -80,7 +85,6 @@ you like) and Open an app with JIT.
   an app's version; its one-line answer says how long the apps last.
 - **Off Wi-Fi too:** on mobile data BariStore talks to Apple and downloads there, then asks for Airplane Mode for
   the step on the device; JIT works in Airplane Mode as it is. Every task can be cancelled.
-- **Swipe like iOS:** back from anywhere on a page; at a tab's home the screen's left edge asks whether to quit.
 - **JIT with one tap** for emulators and other JIT apps, inside LiveContainer too: My Apps › In LiveContainer
   lists LiveContainer's apps with their updates, and opens one with JIT at once.
 - **JIT scripts:** each app gets the script it needs, as StikDebug's; import your own .js in Options › JIT scripts.
@@ -88,17 +92,20 @@ you like) and Open an app with JIT.
   every hour) and yours, their news, any IPA from Files or a link, Update all, beta tracks per app. Import up to
   500 sources at once (a TXT or JSON list), export them, drag them into your order, turn one off without
   removing it.
-- **Links:** an `ashell://` link opens a source, an app, an IPA or a certificate in BariStore; make one on the
-  [link page](https://barismd.github.io/BariStore/links.html).
+- **Links:** an `ashell://` link opens a source, an app, an IPA or a certificate in BariStore, and another app can ask for
+  your certificate or pairing file with one. Make one with the
+  [link maker](https://barismd.github.io/BariStore/links.html), or read the [link reference](docs/links.md).
 - **Your App IDs, your icons:** reuse or type App IDs, one App ID for an app and its extensions (or drop them),
   Increased Memory Limit, any picture as an app's icon, your own .dylib files in an app.
+- **Apple Watch:** an app's watch app is installed on your watch and refreshed with it.
 - **LiveContainer:** send an app or an IPA straight into it; LiveContainer2 and LiveContainer3 run more apps at
   once.
 - **iPhone and iPad with one Apple ID:** export the certificate on one (a .bscert, which AirDrop hands to Files, not
   to Settings), import it on the other.
 - **More than one Apple ID:** each app is refreshed with the one that signed it.
 - **Certificates:** sign with a .p12 and its profile, beside your Apple ID or instead of it: Install asks which.
-  Apps keep their own identifier there, so their notifications come; profiles of your own for their extensions.
+  Apps keep their own identifier there, so their notifications come, or take an App ID you type; profiles of your own for
+  their extensions.
 - **Works with the other tools:** SideStore, AltStore, LiveContainer and StikDebug get the pairing file or the
   certificate; BariStore imports both from SideStore.
 - **[Modules](docs/modules/README.md):** add sources, installation options, translations and Shortcuts in
@@ -110,7 +117,7 @@ you like) and Open an app with JIT.
 - **Help from the store:** report a problem or suggest something in Options › Help: it opens on GitHub, with the
   log if you want.
 
-More: [BariStore Shortcuts](docs/shortcut.md) · [How it works](docs/how-it-works.md) ·
-[Pairing in a-Shell](docs/pairing.md)
+More: [Shortcuts](docs/shortcut.md) · [Links](docs/links.md) · [Modules](docs/modules/README.md) ·
+[Pairing](docs/pairing.md) · [How it works](docs/how-it-works.md)
 
 MIT licence ([LICENSE](LICENSE)). Not affiliated with Apple.

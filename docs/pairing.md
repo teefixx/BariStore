@@ -26,7 +26,7 @@ connect to the host's TCP port and run pair-setup; the host shows a six-digit
 code, the user types it on the device, and both sides end up holding each
 other's Ed25519 keys. That pairing record is what SideStore, StikDebug and
 BariStore itself later use (pair-verify, then the tunnel to the device's
-services through LocalDevVPN).
+services through the loopback VPN).
 
 Here the host is this program, on the same device:
 

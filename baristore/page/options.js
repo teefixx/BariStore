@@ -65,7 +65,8 @@ VIEWS.home_options = () => {
     <div class="card ics">
       ${navRow("push({kind:'appearance'})", sq("moon", COLOURS.indigo), t("Appearance"), t(THEMES[set.theme || "system"]))}
       ${navRow("push({kind:'language'})", sq("globe", COLOURS.mint), t("Language"), esc(lang))}
-      ${navRow("push({kind:'shortcuts'})", sq("cmd", COLOURS.brown), t("Shortcuts"))}</div>
+      ${navRow("push({kind:'shortcuts'})", sq("cmd", COLOURS.brown), t("Shortcuts"))}
+      ${toggleRow("opens", t("Open with {0}", esc(APP)), t("BariStore starts as {0} opens.", esc(APP)), S.opens, false, sq("terminal", COLOURS.cyan))}</div>
     <div class="card ics">
       ${navRow("push({kind:'help'})", sq("help", COLOURS.teal), t("Help"))}
       ${navRow("push({kind:'storage'})", sq("box", COLOURS.grey), t("Storage"), cacheBytes != null ? mb(cacheBytes + ipaBytes + offlineBytes) : "")}

@@ -336,7 +336,7 @@ class Availability(unittest.TestCase):
         answer.status = 403
         answer.read.return_value = b"<html>403 Forbidden</html>"
         with patch.object(service, "_headers", return_value={}):
-            with self.assertRaisesRegex(portal.PortalError, "team list") as error:
+            with self.assertRaisesRegex(portal.PortalError, "Try another Apple ID") as error:
                 service.teams()
         self.assertNotIn("html", str(error.exception))
         service.gs.http.post.assert_called_once()

@@ -42,7 +42,8 @@ select {appearance:auto}
 <label for="kind" data-i="1"></label>
 <select id="kind"><option value="" data-i="2"></option><option value="source" data-i="3"></option>
 <option value="app" data-i="4"></option><option value="sourceapp" data-i="5"></option>
-<option value="module">Module · Add</option><option value="action">Action · JSON</option><option value="ipa" data-i="6"></option><option value="certificate" data-i="7"></option></select>
+<option value="module">Module · Add</option><option value="action">Action · JSON</option><option value="ipa" data-i="6"></option><option value="certificate" data-i="7"></option>
+<option value="sendcertificate" data-i="18"></option><option value="sendpairing" data-i="19"></option><option value="sendboth" data-i="20"></option></select>
 <label for="scheme">a-Shell</label>
 <select id="scheme" dir="ltr"><option value="ashell">ashell://</option><option value="ashellmini">ashellmini:// · a-Shell mini</option><option value="ashellplus">ashellplus:// · a-Shell</option></select>
 <small data-i="13"></small>
@@ -57,8 +58,9 @@ select {appearance:auto}
 </section>
 <details><summary data-i="11"></summary>
 <p data-i="12"></p>
-<code dir="ltr">ashell://baristore%20open%20source%20https%3A%2F%2Fexample.org%2Fapps.json<br>ashell://baristore%20open%20app%20org.example.app<br>ashell://baristore%20open%20sourceapp%20https%3A%2F%2Fexample.org%2Fapps.json%20org.example.app<br>ashell://baristore%20open%20ipa%20https%3A%2F%2Fexample.org%2Fapp.ipa<br>ashell://baristore%20open%20certificate%20https%3A%2F%2Fexample.org%2Fkey.p12%20https%3A%2F%2Fexample.org%2Fprofile.mobileprovision</code></details>
-<footer>BariStore 1.6.0 · a-Shell / a-Shell mini</footer>
+<code dir="ltr">ashell://baristore%20open%20source%20https%3A%2F%2Fexample.org%2Fapps.json<br>ashell://baristore%20open%20app%20org.example.app<br>ashell://baristore%20open%20sourceapp%20https%3A%2F%2Fexample.org%2Fapps.json%20org.example.app<br>ashell://baristore%20open%20ipa%20https%3A%2F%2Fexample.org%2Fapp.ipa<br>ashell://baristore%20open%20certificate%20https%3A%2F%2Fexample.org%2Fkey.p12%20https%3A%2F%2Fexample.org%2Fprofile.mobileprovision</code>
+<p><a href="https://github.com/barismd/BariStore/blob/main/docs/links.md" data-i="22"></a></p></details>
+<footer><a href="docs.html">BariStore</a></footer>
 </main>
 <script>
 "use strict";
@@ -93,7 +95,12 @@ const strings={
     "Source URL · HTTPS",
     "Copied",
     "Check the fields and link length.",
-    "The password is entered in BariStore. Only share this link with the certificate owner."
+    "The password is entered in BariStore. Only share this link with the certificate owner.",
+    "Ask for the certificate",
+    "Ask for the pairing file",
+    "Ask for both",
+    "Your app's address · BariStore fills in the placeholders after the user agrees.",
+    "Link reference"
   ],
   "it": [
     "Aggiungi a BariStore",
@@ -113,7 +120,12 @@ const strings={
     "Indirizzo della sorgente · HTTPS",
     "Copiato",
     "Controlla i campi e la lunghezza del link.",
-    "La password si inserisce in BariStore. Condividi questo link solo con il proprietario del certificato."
+    "La password si inserisce in BariStore. Condividi questo link solo con il proprietario del certificato.",
+    "Chiedi il certificato",
+    "Chiedi il file di abbinamento",
+    "Chiedi entrambi",
+    "Indirizzo della tua app · BariStore compila i segnaposto dopo il consenso dell'utente.",
+    "Riferimento dei link"
   ],
   "nl": [
     "Voeg toe aan BariStore",
@@ -133,7 +145,12 @@ const strings={
     "Bronadres · HTTPS",
     "Gekopieerd",
     "Controleer de velden en de lengte van de link.",
-    "Het wachtwoord voer je in BariStore in. Deel deze link alleen met de eigenaar van het certificaat."
+    "Het wachtwoord voer je in BariStore in. Deel deze link alleen met de eigenaar van het certificaat.",
+    "Vraag om het certificaat",
+    "Vraag om het koppelbestand",
+    "Vraag om beide",
+    "Adres van je app · BariStore vult de plaatshouders in nadat de gebruiker akkoord gaat.",
+    "Linkoverzicht"
   ],
   "tr": [
     "BariStore’a ekle",
@@ -153,7 +170,12 @@ const strings={
     "Kaynak adresi · HTTPS",
     "Kopyalandı",
     "Alanları ve bağlantı uzunluğunu kontrol edin.",
-    "Parola BariStore’da girilir. Bağlantıyı yalnızca sertifika sahibiyle paylaşın."
+    "Parola BariStore’da girilir. Bağlantıyı yalnızca sertifika sahibiyle paylaşın.",
+    "Sertifikayı iste",
+    "Eşleme dosyasını iste",
+    "İkisini birden iste",
+    "Uygulamanızın adresi · Kullanıcı onaylayınca BariStore yer tutucuları doldurur.",
+    "Bağlantı rehberi"
   ],
   "vi": [
     "Thêm vào BariStore",
@@ -173,7 +195,12 @@ const strings={
     "URL nguồn · HTTPS",
     "Đã sao chép",
     "Hãy kiểm tra các trường và độ dài liên kết.",
-    "Mật khẩu được nhập trong BariStore. Chỉ chia sẻ liên kết này với chủ sở hữu chứng chỉ."
+    "Mật khẩu được nhập trong BariStore. Chỉ chia sẻ liên kết này với chủ sở hữu chứng chỉ.",
+    "Yêu cầu chứng chỉ",
+    "Yêu cầu tệp ghép đôi",
+    "Yêu cầu cả hai",
+    "Địa chỉ ứng dụng của bạn · BariStore điền các phần giữ chỗ sau khi người dùng đồng ý.",
+    "Tham khảo liên kết"
   ],
   "es": [
     "Añadir a BariStore",
@@ -193,7 +220,12 @@ const strings={
     "URL de la fuente · HTTPS",
     "Copiado",
     "Comprueba los campos y la longitud del enlace.",
-    "Introduce la contraseña en BariStore. Comparte el enlace solo con el titular del certificado."
+    "Introduce la contraseña en BariStore. Comparte el enlace solo con el titular del certificado.",
+    "Pedir el certificado",
+    "Pedir el archivo de emparejamiento",
+    "Pedir ambos",
+    "Dirección de tu app · BariStore rellena los marcadores cuando el usuario acepta.",
+    "Referencia de enlaces"
   ],
   "pt": [
     "Adicionar ao BariStore",
@@ -213,7 +245,12 @@ const strings={
     "URL da fonte · HTTPS",
     "Copiado",
     "Confira os campos e o tamanho do link.",
-    "Digite a senha no BariStore. Compartilhe o link apenas com o titular do certificado."
+    "Digite a senha no BariStore. Compartilhe o link apenas com o titular do certificado.",
+    "Pedir o certificado",
+    "Pedir o arquivo de pareamento",
+    "Pedir os dois",
+    "Endereço do seu app · O BariStore preenche os marcadores depois que o usuário aceita.",
+    "Referência de links"
   ],
   "fr": [
     "Ajouter à BariStore",
@@ -233,7 +270,12 @@ const strings={
     "URL de la source · HTTPS",
     "Copié",
     "Vérifiez les champs et la longueur du lien.",
-    "Saisissez le mot de passe dans BariStore. Seul le titulaire du certificat doit recevoir le lien."
+    "Saisissez le mot de passe dans BariStore. Seul le titulaire du certificat doit recevoir le lien.",
+    "Demander le certificat",
+    "Demander le fichier de jumelage",
+    "Demander les deux",
+    "Adresse de votre app · BariStore remplit les emplacements après l’accord de l’utilisateur.",
+    "Référence des liens"
   ],
   "ru": [
     "Добавить в BariStore",
@@ -253,7 +295,12 @@ const strings={
     "Адрес источника · HTTPS",
     "Скопировано",
     "Проверьте поля и длину ссылки.",
-    "Введите пароль в BariStore. Отправьте ссылку только владельцу сертификата."
+    "Введите пароль в BariStore. Отправьте ссылку только владельцу сертификата.",
+    "Запросить сертификат",
+    "Запросить файл сопряжения",
+    "Запросить и то и другое",
+    "Адрес вашего приложения · BariStore подставит данные после согласия пользователя.",
+    "Справочник по ссылкам"
   ],
   "ar": [
     "إضافة إلى BariStore",
@@ -273,7 +320,12 @@ const strings={
     "رابط المصدر · HTTPS",
     "تم النسخ",
     "تحقق من الحقول وطول الرابط.",
-    "أدخل كلمة المرور في BariStore. شارك الرابط مع صاحب الشهادة فقط."
+    "أدخل كلمة المرور في BariStore. شارك الرابط مع صاحب الشهادة فقط.",
+    "طلب الشهادة",
+    "طلب ملف الإقران",
+    "طلب كليهما",
+    "عنوان تطبيقك · يملأ BariStore المواضع بعد موافقة المستخدم.",
+    "مرجع الروابط"
   ],
   "zh": [
     "添加到 BariStore",
@@ -293,7 +345,12 @@ const strings={
     "源地址 · HTTPS",
     "已复制",
     "请检查字段和链接长度。",
-    "请在 BariStore 中输入密码。仅与证书所有者分享此链接。"
+    "请在 BariStore 中输入密码。仅与证书所有者分享此链接。",
+    "请求证书",
+    "请求配对文件",
+    "同时请求两者",
+    "你的 App 地址 · 用户同意后，BariStore 会填入占位符。",
+    "链接参考"
   ],
   "zh-Hant": [
     "加入 BariStore",
@@ -313,7 +370,12 @@ const strings={
     "來源網址 · HTTPS",
     "已複製",
     "請檢查欄位和連結長度。",
-    "請在 BariStore 輸入密碼。僅與憑證擁有者分享連結。"
+    "請在 BariStore 輸入密碼。僅與憑證擁有者分享連結。",
+    "要求憑證",
+    "要求配對檔案",
+    "同時要求兩者",
+    "你的 App 網址 · 使用者同意後，BariStore 會填入預留位置。",
+    "連結參考"
   ],
   "ja": [
     "BariStore に追加",
@@ -333,7 +395,12 @@ const strings={
     "ソース URL · HTTPS",
     "コピー済み",
     "入力内容とリンクの長さを確認してください。",
-    "パスワードは BariStore で入力します。このリンクは証明書の所有者とのみ共有してください。"
+    "パスワードは BariStore で入力します。このリンクは証明書の所有者とのみ共有してください。",
+    "証明書を要求",
+    "ペアリングファイルを要求",
+    "両方を要求",
+    "アプリのアドレス · ユーザーが同意すると、BariStoreがプレースホルダを置き換えます。",
+    "リンクリファレンス"
   ]
 };
 let L;
@@ -343,6 +410,16 @@ const url=value=>{
   u.hash="";return u.href;
 };
 const bundle=value=>{ if(!/^[a-z0-9.-]+$/i.test(value))throw Error();return value; };
+// Another app's address, with the placeholders BariStore fills in (links.py checks the same).
+const SENDS={sendcertificate:["$(BASE64_CERT)","$(PASSWORD)"],sendpairing:["$(BASE64_PAIRING)"],sendboth:["$(BASE64_CERT)","$(PASSWORD)","$(BASE64_PAIRING)"]};
+const SAMPLE={sendcertificate:"cert=$(BASE64_CERT)&password=$(PASSWORD)",sendpairing:"pairing=$(BASE64_PAIRING)",sendboth:"cert=$(BASE64_CERT)&password=$(PASSWORD)&pairing=$(BASE64_PAIRING)"};
+function template(kind,value){
+  const m=/^([a-z][a-z0-9+.-]*):\/\/([^\s\\]*)$/i.exec(value);
+  if(!m||/^(https?|wss?|s?ftp|file|data|javascript|about|blob|mailto|sms|imessage|tel|telprompt|facetime.*|ashell.*|x-web-search|x-safari-.*)$/i.test(m[1]))throw Error();
+  const found=[...new Set(m[2].match(/\$\([^)]*\)?/g)||[])];
+  if(found.length!==SENDS[kind].length||!SENDS[kind].every(x=>found.includes(x)))throw Error();
+  return value;
+}
 function encode(text){
   if(text.length>4096)throw Error();
   const data=btoa(String.fromCharCode(...new TextEncoder().encode(text))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
@@ -359,10 +436,10 @@ function literal(value){
 }
 function generate(){
   const kind=el("kind").value, a=el(kind==="action"?"steps":"value").value.trim(), b=el("second").value.trim();
-  el("copy").textContent=L[9];el("note").textContent=kind==="certificate"?L[17]:"";
+  el("copy").textContent=L[9];el("note").textContent=kind==="certificate"?L[17]:SENDS[kind]?L[21]:"";
   try{
     if(!kind)throw Error();
-    const parts=[kind==="action"?JSON.stringify(JSON.parse(a)):kind==="app"?bundle(a):url(a)];
+    const parts=[kind==="action"?JSON.stringify(JSON.parse(a)):kind==="app"?bundle(a):SENDS[kind]?template(kind,a):url(a)];
     if(kind==="action"){
       const list=JSON.parse(a);
       if(!Array.isArray(list)||list.length<1||list.length>12)throw Error();
@@ -377,7 +454,7 @@ function generate(){
     if(kind==="sourceapp")parts.push(bundle(b));
     if(kind==="certificate"){if(url(b)===parts[0])throw Error();parts.push(url(b));}
     const legacy=parts.map(encode);
-    const target=kind==="action"||el("encoded").checked ? [kind,...legacy].join(".") : [kind,...parts.map(literal)].join("%20");
+    const target=kind==="action"||SENDS[kind]||el("encoded").checked ? [kind,...legacy].join(".") : [kind,...parts.map(literal)].join("%20");
     const link=el("scheme").value+"://baristore%20"+(kind==="module"&&!el("encoded").checked?"":"open%20")+target;
     el("output").value=link;el("open").href=link;el("copy").disabled=el("open").hidden=false;
   }catch{
@@ -386,21 +463,21 @@ function generate(){
   }
 }
 function destination(clear){
-  const k=el("kind").value,cert=k==="certificate",id=k==="app";
+  const k=el("kind").value,cert=k==="certificate",id=k==="app",send=!!SENDS[k];
   el("fields").hidden=!k;
   el("steps").hidden=k!=="action";
   el("value").hidden=k==="action";
   el("label").htmlFor=k==="action"?"steps":"value";
-  el("encoded").disabled=k==="action";
-  if(k==="action")el("encoded").checked=true;
+  el("encoded").disabled=k==="action"||send;
+  if(k==="action"||send)el("encoded").checked=true;
   if(clear&&k==="action")el("steps").value=JSON.stringify([{module:"https://example.org/module.bsm"},{source:"https://example.org/apps.json"},{app:"com.example.app"}],null,2);
-  el("label").textContent=k==="module"?".bsm · HTTPS":k==="action"?el("kind").selectedOptions[0].textContent:id?"Bundle ID":cert?".p12 · HTTPS":k==="ipa"?"IPA · HTTPS":L[14];
+  el("label").textContent=k==="module"?".bsm · HTTPS":k==="action"?el("kind").selectedOptions[0].textContent:id?"Bundle ID":send?"URL":cert?".p12 · HTTPS":k==="ipa"?"IPA · HTTPS":L[14];
   el("secondLabel").textContent=cert?".mobileprovision · HTTPS":"Bundle ID";
   el("secondLabel").hidden=el("second").hidden=!cert&&k!=="sourceapp";
-  el("value").type=k==="action"||id?"text":"url";el("second").type=cert?"url":"text";
-  el("value").placeholder=k==="module"?"https://example.org/module.bsm":k==="action"?'[{"source":"https://example.org/apps.json"},{"app":"com.example.app"}]':id?"com.example.app":cert?"https://example.org/sign.p12":k==="ipa"?"https://example.org/app.ipa":"https://example.org/apps.json";
+  el("value").type=k==="action"||id||send?"text":"url";el("second").type=cert?"url":"text";
+  el("value").placeholder=k==="module"?"https://example.org/module.bsm":k==="action"?'[{"source":"https://example.org/apps.json"},{"app":"com.example.app"}]':id?"com.example.app":send?"myapp://import?"+SAMPLE[k]:cert?"https://example.org/sign.p12":k==="ipa"?"https://example.org/app.ipa":"https://example.org/apps.json";
   el("second").placeholder=cert?"https://example.org/app.mobileprovision":"com.example.app";
-  if(clear)el("value").value=el("second").value="";
+  if(clear){el("value").value=send?"myapp://import?"+SAMPLE[k]:"";el("second").value="";}
   generate();
 }
 function language(code){

@@ -305,6 +305,8 @@ class FakeRuntime:
             "NSURL": Obj(URLWithString_=lambda text: Obj(text=text.value)),
             "NSURLRequest": Obj(requestWithURL_=lambda url: Obj(url=url)),
 
+            "NSDictionary": Obj(dictionaryWithObject_forKey_=lambda value, key: {key.value: value}),
+            "NSUserActivity": Obj(alloc=lambda: Obj(initWithActivityType_=lambda kind: Made(self, kind=kind.value))),
             "UIApplication": Obj(sharedApplication=lambda: self.app),
             "NSPredicate": Obj(predicateWithFormat_=lambda f: Predicate(f.value)),
             "NSNotificationCenter": Obj(defaultCenter=lambda: self.center),
@@ -778,6 +780,17 @@ class OwnViewTest(unittest.TestCase):
         rt.app.scenes = [Scene("w1", None, Window(Root(rt)), active=2), Scene("w2", None, rt.window)]
         self.assertTrue(self.b.present(URL, "gone", "system"))  # the one in front
         self.assertEqual(self.b.own.window, "w2")
+
+    def test_a_command_given_to_a_window(self):
+        """`baristore` as a Shortcut's Execute Command gives it: the window's delegate gets the activity a-Shell makes."""
+        got = []
+        self.rt.app.scenes[1].the_delegate.scene_continueUserActivity_ = lambda scene, activity: got.append(
+            (scene.ident, activity.kind, activity.sent["setUserInfo_"]["url"].text))
+        self.assertTrue(self.b.run_command("baristore", "w2"))
+        self.assertEqual(got, [("w2", "AsheKube.app.a-Shell.ExecuteCommand", "ashell://baristore")])
+        self.assertEqual([m.retained for m in self.rt.made], [0])
+        self.assertFalse(self.b.run_command("baristore", "w1"))       # an a-Shell without it
+        self.assertFalse(Bridge(None).run_command("baristore", "w1"))
 
     def test_where_it_cannot_be_nothing_is_left(self):
         self.rt.root.presented = Obj()                          # a-Shell shows something over its window

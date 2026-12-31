@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Documents · BariStore</title>
+<meta name="description" content="Guides to BariStore, its links and its modules.">
+<meta property="og:title" content="Documents · BariStore">
+<meta property="og:image" content="https://barismd.github.io/BariStore/logo.png">
+<meta name="theme-color" content="#f9f6e9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16346a" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="bar compact" id="bar">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="BariStore"><img src="logo.png" alt=""><span>BariStore</span></a>
+    <nav>
+      <a href="./#install" data-t>Install</a>
+      <a href="news.html" data-t>News</a>
+      <button id="menuButton" type="button" aria-label="Menu" data-ta="aria-label" aria-expanded="false" aria-controls="moreLinks"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <div id="moreLinks">
+        <a href="./#shortcuts" data-t>Shortcuts</a>
+        <a href="./#questions" data-t>Questions</a>
+        <a href="https://github.com/barismd/BariStore">GitHub</a>
+        <a href="docs.html" aria-current="page" data-t>Documents</a>
+      </div>
+      <label class="lang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"/></svg><span id="langname">English</span><select id="lang" aria-label="Language" data-ta="aria-label"></select></label></nav>
+  </div>
+</header>
+
+<main>
+<div class="top-title"><div class="wrap">
+  <h1 data-t>Documents</h1>
+  <p data-t>The guides are in English.</p>
+</div></div>
+<div class="wrap">
+  <section class="rail" id="links">
+    <div class="head">
+      <h2 data-t>Links</h2>
+    </div>
+    <div class="groups">
+      <div class="card">
+        <a class="go" href="links.html"><span class="sq" style="background:#0A84FF"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><div><h3 data-t>Link maker</h3><p data-t>Makes a link that opens a source, an app, an IPA or a certificate in BariStore.</p></div></a>
+        <a class="go" href="https://github.com/barismd/BariStore/blob/main/docs/links.md"><span class="sq" style="background:#30A8C2"><svg viewBox="0 0 24 24"><path d="M5 4.5h10a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3zM8.5 9h6M8.5 12.5h6"/></svg></span><div><h3 data-t>Link reference</h3><p data-t>Every link BariStore opens, and how an app asks for a certificate or a pairing file.</p></div></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="rail" id="modules">
+    <div class="head">
+      <h2 data-t>Modules</h2>
+    </div>
+    <div class="groups">
+      <div class="card">
+        <a class="go" href="https://github.com/barismd/BariStore/blob/main/docs/modules/README.md"><span class="sq" style="background:#5856D6"><svg viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 1 1 6 0h4v5a3 3 0 1 1 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6z"/></svg></span><div><h3 data-t>Module guide</h3><p data-t>What a module can do, and how to make your first one.</p></div></a>
+        <a class="go" href="https://github.com/barismd/BariStore/blob/main/docs/modules/reference.md"><span class="sq" style="background:#AF52DE"><svg viewBox="0 0 24 24"><path d="M5 4.5h10a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3zM8.5 9h6M8.5 12.5h6"/></svg></span><div><h3 data-t>Module reference</h3><p data-t>Every field of a module, with its limits.</p></div></a>
+        <a class="go" href="https://github.com/barismd/BariStore/blob/main/docs/modules/runtime.md"><span class="sq" style="background:#FF9500"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg></span><div><h3 data-t>Module programs</h3><p data-t>WebAssembly programs that change an app or reach another device.</p></div></a>
+        <a class="go" href="https://github.com/barismd/BariStore-Modules"><span class="sq" style="background:#30B158"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><div><h3 data-t>Community Modules</h3><p data-t>Modules others made, and how to add yours.</p></div></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="rail" id="store">
+    <div class="head">
+      <h2>BariStore</h2>
+    </div>
+    <div class="groups">
+      <div class="card">
+        <a class="go" href="https://github.com/barismd/BariStore/blob/main/docs/shortcut.md"><span class="sq" style="background:#A2845E"><svg viewBox="0 0 24 24"><path d="M9 9h6v6H9zM9 9V6.5A2.5 2.5 0 1 0 6.5 9zM15 9h2.5A2.5 2.5 0 1 0 15 6.5zM15 15v2.5a2.5 2.5 0 1 0 2.5-2.5zM9 15H6.5A2.5 2.5 0 1 0 9 17.5z"/></svg></span><div><h3 data-t>Shortcuts</h3><p data-t>Refresh all, JIT and the Home Screen, step by step.</p></div></a>
+        <a class="go" href="https://github.com/barismd/BariStore/blob/main/docs/pairing.md"><span class="sq" style="background:#30B158"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M11 18.5h2"/></svg></span><div><h3 data-t>Pairing</h3><p data-t>How a device pairs with itself, and the pairing file below iOS 27.</p></div></a>
+        <a class="go" href="https://github.com/barismd/BariStore/blob/main/docs/how-it-works.md"><span class="sq" style="background:#15337F"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11.5V16M12 8h.01"/></svg></span><div><h3 data-t>How it works</h3><p data-t>Signing, installing, refreshing, JIT and what is kept where.</p></div></a>
+      </div>
+    </div>
+  </section>
+</div>
+</main>
+
+<footer>
+  <div class="wrap"><span data-t>BariStore · MIT licence · <a href="https://github.com/barismd/BariStore">GitHub</a></span>
+  <span data-t>Not affiliated with Apple. Apps come from their publishers.</span></div>
+</footer>
+
+<script src="site.js"></script>
+<script>startLanguage();</script>
+</body>
+</html>

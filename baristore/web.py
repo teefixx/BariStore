@@ -673,8 +673,9 @@ def _reuse(app, r):
     """The install sheet's App ID choice: one picked from the list, or a
     custom one typed (checked, the team appended)."""
     custom = _s(r, "custom_id")
-    pick = app.custom_app_id(custom) if custom.strip() else (_s(r, "reuse_id") or None)
-    return install.Reuse(pick, r.get("reuse_extensions") is True)
+    typed = bool(custom.strip())
+    pick = app.custom_app_id(custom, _s(r, "signer")) if typed else (_s(r, "reuse_id") or None)
+    return install.Reuse(pick, r.get("reuse_extensions") is True, typed)
 
 
 def _options(r):
@@ -688,7 +689,7 @@ def _options(r):
 QUIET = frozenset((
     "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates",
-    "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "open_link", "open_shortcuts", "clashmi_profile",
+    "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "link_send", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "import_pairing", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
     "sign_again", "refresh", "refresh_all", "refresh_module", "delete", "jit", "add_home", "update_app", "update_all", "update", "place_pairing",
     "revoke_certificate", "export_certificate", "import_certificate", "lc_certificate"))
@@ -846,6 +847,8 @@ def action(app, r, web):
             return ok(web.take_link(dict(links.again(r.get("link")), unasked=r.get("unasked") is True), _s(r, "window")))
         if name == "link_add":
             return app.link_add(_int(r, "id"), _s(r, "app"))
+        if name == "link_send":
+            return started(*app.link_send(_int(r, "id")), retry=False)
         if name == "link_done":
             app.link_done(_int(r, "id"))
             return ok()
@@ -1045,6 +1048,9 @@ def action(app, r, web):
             return started("Importing a certificate", lambda a: a.import_certificate(data, password), retry=False)
         if name == "lc_certificate":
             return started("Certificate for LiveContainer", lambda a: a.lc_certificate())
+        if name == "open_with_ashell":
+            app.open_with_ashell(r.get("on") is True)
+            return ok()
         if name == "settings":
             patch = r.get("settings") if isinstance(r.get("settings"), dict) else {}
             state.save_settings({k: v for k, v in patch.items() if not k.startswith("proxy")})      # tried first (_use_proxy)

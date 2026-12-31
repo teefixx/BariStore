@@ -81,6 +81,9 @@ answering meanwhile. Every task has **Cancel**: the task stops at its next step,
 (an app that was being installed when Cancel came is installed to the end, as a half-sent install would be
 worse).
 
+- **Open with a-Shell** (Options, off at first): `baristore --opening` in `~/Documents/.profile`, which a-Shell runs in each
+  new window. It starts the store in the first one, and does nothing in a window a Shortcut or a link opened or beside a
+  running store.
 - **Quit:** Options › Quit BariStore, or `quit` typed in its window, or a swipe to the right on the exit screen (below); `log` prints the log. An empty line does nothing: a Shortcut can send one
   after its command.
 - **Typed again** (in another window, or from the Shortcut), `baristore` only shows the running store's page.
@@ -265,7 +268,8 @@ A session stays open while BariStore runs and is checked before it is used again
    its extensions, each under its own identifier, as SideStore's "Keep App Extensions (Use Main Profile)" does;
    without it one App ID per app and per extension. Your team's identifier is appended; an App ID is reused when it
    exists, new when not; the app groups it came signed with, all of them, and Increased Memory Limit (with Extended Virtual Addressing, which Apple
-   refuses a free team) when needed; then a profile for each. If iOS refuses the extensions on the app's profile,
+   refuses a free team) when needed, and the other capabilities the app came signed with, where Apple allows them; then a
+   profile for each. If iOS refuses the extensions on the app's profile,
    BariStore asks: an App ID for each, without extensions, or cancel.
 5. **Added libraries:** Advanced › **Add .dylib** puts your own arm64 libraries in the app's `Frameworks` and makes the
    app load them, with an Apple ID or a certificate alike (`libraries.py`). iOS closes an app at once when a library, or
@@ -353,8 +357,8 @@ none on, `https_proxy` or `all_proxy` set in a-Shell is used, as `curl` does for
 
 ## Links
 
-A link opens something in BariStore from Safari, Notes or a message. The website's [link page](links.html) makes
-them; the form is
+A link opens something in BariStore from Safari, Notes, a message or another app. The website's
+[link maker](https://barismd.github.io/BariStore/links.html) makes them; [links.md](links.md) lists every link. The form is
 
 ```
 {ashell|ashellmini|ashellplus}://baristore%20open%20<kind>%20<part>[%20<part>]
@@ -362,8 +366,10 @@ them; the form is
 ```
 
 with the kinds `source` (an AltSource's address), `app` (an app's identifier, in any of your sources),
-`sourceapp` (both), `ipa` (an IPA's address) and `certificate` (a .p12's address and its profile's). Addresses are
-https:// only. a-Shell runs the link as the command `baristore open …` (`links.py`): with no store running, the
+`sourceapp` (both), `ipa` (an IPA's address), `certificate` (a .p12's address and its profile's), `action` (several of
+them) and `jit` and `lcjit` (an installed app, opened with JIT). Addresses are https:// only. `sendcertificate`,
+`sendpairing` and `sendboth` hold another app's address: once you agree, BariStore opens it with the certificate, the
+pairing file or both filled in; neither goes to the page or the log. a-Shell runs the link as the command `baristore open …` (`links.py`): with no store running, the
 store opens on it; with one running, the command hands the link over and ends. Nothing is added or installed
 from a link without a question that names it. When several apps share the link's identifier (LiveContainer and
 LiveContainer + SideStore, Nuvio and Nuvio Enhanced) or several sources list it, the question names each app with

@@ -49,14 +49,17 @@ function srcErrors() {
   return [...by].map(([error, names]) => `${names.map(esc).join(", ")}: ${esc(tr(error))}`).join("<br>");
 }
 VIEWS.sources = (p) => pageHtml(t("Sources"), `
-    ${C.sources.length + activeModules("featured").length > 1 ? `<label class="searchbox">${ic("search")}<input type="search" autocomplete="off" autocorrect="off" spellcheck="false"
+    ${C.sources.length + activeModules("featured").length > 1 ? `<label class="searchbox">${ic("search")}<input type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
       placeholder="${t("Search sources")}" value="${esc(p.q || "")}" oninput="cur().q = this.value; morph($('#srclist'), srcList(cur()))"></label>` : ""}
     <div class="duo"><button class="btn sec" onclick="push({kind:'srcimport'})">${ic("import")}<span>${t("Import")}</span></button>
       <button class="btn sec" onclick="exportSources()" ${C.sources.length ? "" : "disabled"}>${ic("share")}<span>${t("Export")}</span></button></div>
     ${lab(t("Add a source"))}<div class="card addsrc"><input class="field" id="srcurl" type="url" dir="ltr" autocapitalize="none" spellcheck="false"
       placeholder="https://example.com/apps.json" ${p.adding ? "disabled" : ""} onkeydown="if(event.key==='Enter')addSource(this.value)">
       <button class="get fill${p.adding && p.adding === p.typed ? " loading" : ""}" ${p.adding ? "disabled" : ""} onclick="addSource($('#srcurl').value)">${p.adding && p.adding === p.typed ? "" : t("Add")}</button></div>
-    <div id="srclist">${srcList(p)}</div>`);
+    <div id="srclist">${srcList(p)}</div>`, refreshSources());
+/** Every source read again (issue 171), in the bar of Sources and All apps; it turns while they are. */
+const refreshSources = () => !C.sources.some((s) => !s.off) ? "" : `<button class="circ${S.refreshing ? " loading" : ""}" ${S.refreshing ? "disabled" : ""}
+  onclick="actShown('catalog_refresh')" aria-label="${t("Refresh sources")}">${S.refreshing ? "" : ic("refresh")}</button>`;
 /** Sources › a source: its apps alone, each as this source gives it (its name, its version), a batch at a time. */
 function sourceApps(url) {
   return C.apps.flatMap((a) => {
@@ -94,7 +97,7 @@ VIEWS.source = (p) => {
       <span class="small muted">${i + 1}/${active.length}</span>
       <button aria-label="${t("Move down")}" onclick="moveSource(1)" ${i + 1 < active.length ? "" : "disabled"}>↓</button>` : ""}</div>
     ${s.off ? `<div class="empty">${t("This source is disabled: it is not read and its apps are not shown.")}</div>` : `
-    ${count > 8 ? `<label class="searchbox" style="margin-top:12px">${ic("search")}<input type="search" autocomplete="off" autocorrect="off" spellcheck="false"
+    ${count > 8 ? `<label class="searchbox" style="margin-top:12px">${ic("search")}<input type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
       placeholder="${t("Search apps")}" value="${esc(p.q || "")}" oninput="const q = cur(); q.q = this.value; q.shown = BATCH; morph($('#srcapps'), sourceRows(q))"></label>` : ""}
     ${lab(plural(count, "app"))}<div id="srcapps">${sourceRows(p)}</div>`}
     <div class="card" style="margin-top:22px"><button class="li tap danger" data-url="${esc(s.url)}" data-name="${esc(s.name)}"

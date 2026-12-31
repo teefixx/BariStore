@@ -241,7 +241,7 @@ class Devices(unittest.TestCase):
         self.fakes.there["here"] = Is(ip="", installed={}, properties={})
         self.app.device, self.app.load_device_apps = lambda *a, **k: here, lambda *a: None
         path = ipa()
-        put = lambda: self.run_task(lambda a: a.install_local(path, install.Options(), "", self.ent.serial))
+        put = lambda: self.run_task(lambda a: a.install_local(path, install.Options(), install.Reuse(), self.ent.serial))
         self.assertIsNone(self.install(pad, path)[1])
         self.assertEqual(install.installed(), [])
         self.assertIsNone(put()[1])

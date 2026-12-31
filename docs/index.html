@@ -12,66 +12,8 @@
 <meta name="theme-color" content="#16346a" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="logo.png">
 <link rel="apple-touch-icon" href="logo.png">
+<link rel="stylesheet" href="site.css">
 <style>
-/* The waterfront is part of the masthead. The content below follows the system theme. */
-:root {
-  --bg:#faf9f4; --text:#10234a; --muted:#495974; --line:#cbd3dc; --chip:#edf0f5; --card:#fff;
-  --acc:#1648ad; --btn:#143e99; --soft:#e1ebfa; --good:#187a46; --term:#11254c;
-  --sky:#f9f6e9; --sun:#ffac53; color-scheme:light;
-}
-@media (prefers-color-scheme:dark) {
-  :root { --bg:#0c172d; --text:#fff9e9; --muted:#b6c6df; --line:#334566; --chip:#202e49; --card:#15243e;
-    --acc:#a8caff; --btn:#244fab; --soft:#263b62; --sun:#fff1c9; --sky:#16346a; color-scheme:dark; }
-}
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 72px; background: var(--bg); }
-body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
-  font: 17px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif; }
-a { color: var(--acc); text-decoration: none; }
-a:hover { text-decoration: underline; }
-h1, h2, h3 { margin: 0; line-height: 1.12; }
-h2 { font-size: clamp(30px, 4vw, 38px); font-weight: 750; letter-spacing: -.025em; }
-h3 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
-p { margin: 0; }
-code { font: 600 .9em ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-.wrap { max-width: 1160px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-left)); }
-.muted { color: var(--muted); }
-section { padding: 72px 0 0; }
-.head { max-width: 680px; padding: 0 4px; }
-.head p { color: var(--muted); font-size: 18px; margin-top: 10px; }
-.card { background: var(--card); border-radius: 12px; overflow: hidden; }
-/* A small label over a grouped list, as iOS writes it. */
-.lab { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .01em; padding: 26px 18px 7px; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 0 24px;
-  border-radius: 9px; font-weight: 650; font-size: 17px; background: var(--btn); color: #fff;
-  border: 0; cursor: pointer; font-family: inherit; transition: transform .2s cubic-bezier(.34,1.56,.64,1), filter .15s; }
-.btn:hover { text-decoration: none; filter: brightness(1.08); }
-.btn:active { transform: scale(.95); }
-.btn.quiet { background: var(--soft); color: var(--acc); }
-.btn.small { min-height: 36px; padding: 0 16px; font-size: 15px; }
-.btn svg { width: 20px; height: 20px; }
-/* An icon in a coloured square, as Options draws its rows. */
-.sq { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: #fff; flex: none; }
-.sq svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-
-/* Bar: plain, a hairline once the page scrolls (no blur: the store has none either) */
-.bar { position: sticky; top: 0; z-index: 10; padding-top: env(safe-area-inset-top); background: var(--sky);
-  border-bottom: .5px solid transparent; transition: border-color .2s; }
-.bar.scrolled { border-bottom-color: var(--line); }
-.bar .wrap { display: flex; align-items: center; gap: 22px; height: 68px; }
-.brand { display: flex; align-items: center; gap: 9px; font-weight: 750; font-size: 19px; letter-spacing: -.02em; color: var(--text); }
-.brand:hover { text-decoration: none; }
-.brand img { width: 30px; height: 30px; border-radius: 8px; }
-/* Chinese and Japanese names stay whole: they would break anywhere. */
-.bar nav { display: flex; align-items: center; gap: 22px; margin-inline-start: auto; font-size: 15px; font-weight: 550; word-break: keep-all; }
-.bar nav a { color: var(--muted); }
-.bar nav a:hover { color: var(--text); text-decoration: none; }
-/* The language: a globe and its name, the system's own list over it. */
-.lang { position: relative; overflow:hidden; display: inline-flex; align-items: center; gap: 6px; color: var(--acc); padding: 6px 12px;
-  border-radius: 9px; background: var(--soft); cursor: pointer; font-weight: 600; }
-.lang svg { width: 17px; height: 17px; flex: none; }
-.lang select { min-width:0; max-width:100%; position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
-
 /* A single illustrated spread, with the actual store on the right. */
 .mast { overflow:hidden; position:relative; isolation:isolate; background:linear-gradient(var(--sky) 0%, #fff1cf 78%); }
 .mast::before { content:""; position:absolute; inset: auto 0 0; height: min(364px, 30vw); z-index:-1;
@@ -89,11 +31,10 @@ section { padding: 72px 0 0; }
 .donate { margin-top:18px; font-size:14px; gap:22px; }
 .donate a { display:flex; gap:6px; align-items:center; color:var(--muted); }
 .donate svg { width:19px; height:19px; }
-.donate a,.devdocs { border-radius:12px; font-size:15px; font-weight:650; padding:11px 14px; }
+.donate a { border-radius:12px; font-size:15px; font-weight:650; padding:11px 14px; }
 .donate a.coffee { color:#392604; background:#ffda63; }
 .donate a.sponsor { color:#741445; background:#ffe0ef; }
-.devdocs { color:var(--acc); background:var(--soft); }
-.donate a:hover,.devdocs:hover { text-decoration:underline; }
+.donate a:hover { text-decoration:underline; }
 .manual .divider { display:flex; align-items:center; gap:10px; font-size:14px; margin:14px 0 8px; }
 .divider::before,.divider::after { content:""; height:1px; flex:1; background:var(--line); }
 .phone-col { min-width:0; position:relative; }
@@ -142,14 +83,6 @@ section { padding: 72px 0 0; }
   margin-inline-start: 6px; vertical-align: 2px; letter-spacing: .02em; }
 
 .community-link { display:inline-block; font-weight:600; margin-top:12px; }
-
-/* What it does: two grouped lists whose rows open to say more */
-.groups { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; margin-top: 28px; }
-.feat summary { display: flex; align-items: center; gap: 14px; padding-block: 12px; }
-.feat summary h3 { font-size: 16px; }
-.feat summary:hover { background: var(--chip); }
-details.feat + details.feat::before { inset-inline-start: 62px; }
-details.feat p { padding-inline-start: 62px; margin-top: -4px; }
 
 /* Install */
 /* What it needs, a line each under the section's title, in line with it. */
@@ -221,36 +154,11 @@ html:not(.not-ios) .elsewhere { display: none; }
   background: #30B158 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cpath d='m9.5 15.5 3.6 3.5L21 11' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .checks li b { color: var(--text); display: block; font-size: 16px; font-weight: 600; }
 .faq { margin-top: 24px; }
-/* A question or a feature opens smoothly where the browser can size it (else at once). */
-:root { interpolate-size: allow-keywords; }
-details { position: relative; }
-details::details-content { block-size: 0; overflow: clip; transition: block-size .32s cubic-bezier(.32,.72,0,1), content-visibility .32s allow-discrete; }
-details[open]::details-content { block-size: auto; }
-details + details::before { content: ""; position: absolute; top: 0; inset-inline-start: 18px; inset-inline-end: 0; height: .5px; background: var(--line); }
-summary { list-style: none; cursor: pointer; padding: 14px 18px; padding-inline-end: 44px; font-weight: 600; position: relative; }
-summary::-webkit-details-marker { display: none; }
-summary::after { content: ""; position: absolute; inset-inline-end: 20px; top: 50%; width: 8px; height: 8px; margin-top: -6px;
-  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .2s; }
-details[open] summary::after { transform: rotate(-135deg); margin-top: -2px; }
-details p { color: var(--muted); font-size: 15px; padding: 0 18px 16px; }
-
-footer { margin-top: 88px; padding: 24px 0 calc(32px + env(safe-area-inset-bottom)); border-top: .5px solid var(--line);
-  color: var(--muted); font-size: 14px; }
-footer .wrap { display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: space-between; }
-
-/* The guides share a left rail. Keep them readable without JavaScript. */
-.facts, .groups .card, .faq, .checks { background:transparent; border-radius:0; }
+.facts, .faq, .checks { background:transparent; border-radius:0; }
 .facts { border-bottom:1px solid var(--line); }
-.head h2,.two h2 { font-size:clamp(32px,4vw,52px); letter-spacing:-.05em; }
-#install, #features, #shortcuts, #new { display:grid; align-items:start; grid-template-columns:30% minmax(0,1fr);
-  column-gap:5%; margin-block-start:62px; padding-block-start:46px; border-top:1px solid var(--line); }
+.two h2 { font-size:clamp(32px,4vw,52px); letter-spacing:-.05em; }
 #install { margin-top:0; border:0; padding-top:66px; }
-section > .head { grid-column:1; grid-row:1 / span 2; }
-section > :not(.head) { grid-column:2; min-width:0; }
-.groups, .news, .sctabs { margin-top:0; }
-.groups { grid-template-columns:1fr; gap:0; }
-.groups .card + .card { border-top:1px solid var(--line); }
-.feat summary { padding-block:16px; }
+.news, .sctabs { margin-top:0; }
 .news { gap:12px; }
 .new .top { flex-direction:column; padding:18px 16px 0; }
 .new .peek { padding-inline:18px; }
@@ -259,18 +167,15 @@ section > :not(.head) { grid-column:2; min-width:0; }
 .new:nth-child(2) { background:color-mix(in srgb,#f49050 21%,var(--bg)); }
 .new:nth-child(3) { background:color-mix(in srgb,#55bb88 18%,var(--bg)); }
 .new:nth-child(4) { background:color-mix(in srgb,#0a84ff 14%,var(--bg)); }
-.lang:focus-within, :focus-visible { outline:3px solid #e87525; outline-offset:3px; }
+.new:nth-child(5) { background:color-mix(in srgb,#ff9500 16%,var(--bg)); }
+.new:nth-child(6) { background:color-mix(in srgb,#af52de 13%,var(--bg)); }
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
   .seg button::before { transition:none; }
   .screen img { transition: none; }
-  details::details-content { transition: none; }
 }
 
 @media (max-width: 860px) {
-  #install, #features, #shortcuts, #new { display:block; padding-top:34px; margin-top:34px; }
   #install { margin-top:0; }
-  .head { margin-bottom:24px; }
   .mast::before { height:280px; background-size:970px 100%; background-position:32% bottom; }
   .hero { grid-template-columns:minmax(0,1fr); gap:42px; padding-block:34px 92px; text-align:center; }
   .intro { padding-bottom:0; }
@@ -281,11 +186,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
   .facts { grid-template-columns:1fr 1fr; }
   .facts > div:nth-child(3)::before { display: none; }
   .facts > div:nth-child(n+3)::after { content: ""; position: absolute; top: 0; left: 18px; right: 18px; height: .5px; background: var(--line); }
-  .groups { grid-template-columns: 1fr; }
   .two { grid-template-columns: 1fr; gap: 64px; }
-  section { padding-top: 64px; }
-  .lang span { display: none; }
-  .lang { padding: 7px; }
 }
 /* On a phone the new things scroll sideways, a card at a time. */
 @media (max-width: 640px) {
@@ -295,9 +196,6 @@ section > :not(.head) { grid-column:2; min-width:0; }
   .new { flex: none; width: min(320px, calc(100vw - 64px)); scroll-snap-align: start; }
 }
 @media (max-width: 520px) {
-  body { font-size: 16px; }
-  .bar .wrap, .bar nav { gap: 14px; }
-  .bar nav { font-size: 14px; line-height: 1.2; text-align: center; }
   .cta { gap:8px; }
   .cta .btn, .cta .source { padding-inline:12px; font-size:15px; }
   .donate { gap:15px; }
@@ -316,24 +214,6 @@ section > :not(.head) { grid-column:2; min-width:0; }
   .hero h1 { font-size: 38px; }
   :lang(ru) .hero h1 { font-size: 34px; }
 }
-.bar nav, .bar .brand { flex:none; white-space:nowrap; }
-.bar nav { position:relative; }
-.bar nav a[href="#install"] { background:var(--btn); color:white; border-radius:10px; padding:9px 14px; font-weight:650; }
-#moreLinks { display:flex; align-items:center; gap:inherit; }
-#menuButton { display:none; border:0; background:transparent; color:var(--text); padding:9px; cursor:pointer; }
-.bar.compact nav, .bar.compact .wrap { gap:12px; }
-.compact #menuButton { display:flex; order:1; }
-.compact #moreLinks { display:none; position:absolute; inset-block-start:calc(100% + 9px); inset-inline-end:0;
-  background:var(--card); border:1px solid var(--line); border-radius:14px; padding:5px; min-width:180px;
-  box-shadow:0 12px 35px #081c4226; text-align:start; }
-.compact #menuButton[aria-expanded="true"] + #moreLinks { display:block; }
-.compact #moreLinks a { display:block; padding:14px; border-radius:10px; }
-.compact #moreLinks a:hover, .compact #moreLinks a:focus-visible { background:var(--soft); }
-.bar.iconOnly .brand span, .bar.small .lang span { display:none; }
-.bar.small nav, .bar.small .wrap { gap:8px; }
-.bar.small .brand { font-size:17px; gap:6px; }
-.bar.small nav a[href="#install"] { padding-inline:10px; }
-@media(max-width:370px) { .bar nav a[href="#install"] { padding-inline:9px; } }
 </style>
 </head>
 <body>
@@ -349,7 +229,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
         <a href="#shortcuts" data-t>Shortcuts</a>
         <a href="#questions" data-t>Questions</a>
         <a href="https://github.com/barismd/BariStore">GitHub</a>
-        <a href="links.html" data-t>Developers ↗</a>
+        <a href="docs.html" data-t>Documents</a>
       </div>
       <label class="lang"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"/></svg><span id="langname">English</span><select id="lang" aria-label="Language" data-ta="aria-label"></select></label></nav>
   </div>
@@ -400,7 +280,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
     <div><span class="sq" style="background:#F2B300"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><b data-t>JIT in one tap</b><p data-t>For emulators and more.</p></div>
   </div>
 
-  <section id="install">
+  <section id="install" class="rail">
     <div class="head">
       <h2 data-t>Install</h2>
       <p data-t>A few minutes, once.</p>
@@ -439,10 +319,10 @@ section > :not(.head) { grid-column:2; min-width:0; }
     <p class="after" data-t>Keep a-Shell mini open while BariStore works: iOS stops it in the background.</p>
   </section>
 
-  <section id="new">
+  <section id="new" class="rail">
     <div class="head">
-      <h2><span data-t>What's new</span> <bdi class="badge" dir="ltr">1.7.0</bdi></h2>
-      <a class="community-link" href="https://github.com/barismd/BariStore-Modules"><span data-t>Community Modules</span> <bdi aria-hidden="true">↗</bdi></a>
+      <h2><span data-t>What's new</span> <bdi class="badge" dir="ltr">1.7</bdi></h2>
+      <a class="community-link" href="news.html" data-t>Every release</a>
     </div>
     <div class="news">
       <div class="card new">
@@ -461,38 +341,18 @@ section > :not(.head) { grid-column:2; min-width:0; }
         <div class="top"><span class="sq" style="background:#636366"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M9 20.5h6"/></svg></span><div><h3 data-t>Apple TV, refreshed by a Shortcut</h3><p data-t>A Shortcut renews a module's apps on an Apple TV or another device, also while this one is locked.</p></div></div>
         <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/tv.jpg"><img draggable="false" src="screens/tv.jpg" alt="Options › Shortcuts: a module's Refresh all" loading="lazy" data-ta="alt"></picture></div></div>
       </div>
-      <div class="card new" id="modules">
-        <div class="top"><span class="sq" style="background:#5856D6"><svg viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 1 1 6 0h4v5a3 3 0 1 1 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6z"/></svg></span><div><h3 data-t>Modules</h3><p data-t>Use Options → Modules to add app sources, customize installations, group apps and add Shortcuts or translations.</p><a class="community-link" href="news.html#modules" data-t>Learn more…</a></div></div>
-        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/modules.jpg"><img draggable="false" src="screens/modules.jpg" alt="Modules" loading="lazy" data-ta="alt"></picture></div></div>
+      <div class="card new">
+        <div class="top"><span class="sq" style="background:#FF9500"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3.5"/><path d="M9 6l.6-3.5h4.8L15 6M9 18l.6 3.5h4.8L15 18"/></svg></span><div><h3 data-t>On your Apple Watch</h3><p data-t>An app's watch app is installed and renewed on the watch, with a free Apple ID too.</p></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/watch.jpg"><img draggable="false" src="screens/watch.jpg" alt="Install on Apple Watch, in the options of an app" loading="lazy" data-ta="alt"></picture></div></div>
       </div>
       <div class="card new">
-        <div class="top"><span class="sq" style="background:#007AFF"><svg viewBox="0 0 24 24"><path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg></span><div><h3 data-t>Rename an app</h3><p data-t>Choose a new name in Advanced before installing. The new name appears on your Home Screen.</p></div></div>
-        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/rename.jpg"><img draggable="false" src="screens/rename.jpg" alt="Rename an app" loading="lazy" data-ta="alt"></picture></div></div>
-      </div>
-      <div class="card new">
-        <div class="top"><span class="sq" style="background:#34C759"><svg viewBox="0 0 24 24"><path d="M5 19v-3M10 19v-6M15 19v-9M20 19V6"/></svg></span><div><h3 data-t>Works on mobile data</h3><p data-t>No Wi-Fi? Apple and downloads go on mobile data, and the device's step asks for Airplane Mode.</p></div></div>
-        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/cellular.jpg"><img draggable="false" src="screens/cellular.jpg" alt="No Wi-Fi: BariStore asks to continue on mobile data" loading="lazy" data-ta="alt"></picture></div></div>
-      </div>
-      <div class="card new">
-        <div class="top"><span class="sq" style="background:#FF9500"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12.5 7.5 9 13h3l-.5 3.5L15 11h-3z"/></svg></span><div><h3 data-t>On the Home Screen</h3><p data-t>BariStore and apps with JIT get their own icon, made by a profile. The JIT ones carry a bolt.</p></div></div>
-        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/homescreen.jpg"><img draggable="false" src="screens/homescreen.jpg" alt="Options › Shortcuts: Add to Home Screen" loading="lazy" data-ta="alt"></picture></div></div>
-      </div>
-      <div class="card new">
-        <div class="top"><span class="sq" style="background:#FF3B30"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></span><div><h3 data-t>Swipe back from anywhere</h3><p data-t>Every swipe goes back one page. At a tab's home, a screen asks before quitting.</p></div></div>
-        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/exit.jpg"><img draggable="false" src="screens/exit.jpg" alt="Are you sure you want to quit BariStore?" loading="lazy" data-ta="alt"></picture></div></div>
-      </div>
-      <div class="card new">
-        <div class="top"><span class="sq" style="background:#0A84FF"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><div><h3 data-t>Open from a link</h3><p data-t>Sources, apps, IPAs and certificates open in BariStore from a link.</p></div></div>
-        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/link.jpg"><img draggable="false" src="screens/link.jpg" alt="A link asks: Add source?" loading="lazy" data-ta="alt"></picture></div></div>
-      </div>
-      <div class="card new">
-        <div class="top"><span class="sq" style="background:#8E8E93"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/></svg></span><div><h3 data-t>Cancel any task</h3><p data-t>Every task has a Cancel button.</p></div></div>
-        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/cancel.jpg"><img draggable="false" src="screens/cancel.jpg" alt="A running task, with Cancel" loading="lazy" data-ta="alt"></picture></div></div>
+        <div class="top"><span class="sq" style="background:#FF2D55"><svg viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span><div><h3 data-t>Add .dylib files</h3><p data-t>Advanced adds your own libraries to an app before it is signed.</p></div></div>
+        <div class="peek"><div><picture><source media="(prefers-color-scheme: dark)" srcset="screens/dark/dylib.jpg"><img draggable="false" src="screens/dylib.jpg" alt="Advanced: Add .dylib" loading="lazy" data-ta="alt"></picture></div></div>
       </div>
     </div>
   </section>
 
-  <section id="features">
+  <section id="features" class="rail">
     <div class="head">
       <h2 data-t>What it does</h2>
       <p data-t>A full app store that pairs with, signs for and installs on the device it runs on.</p>
@@ -507,14 +367,20 @@ section > :not(.head) { grid-column:2; min-width:0; }
           <p data-t>Each app gets the script it needs. Import your own .js, as in StikDebug.</p></details>
         <details class="feat"><summary><span class="sq" style="background:#15337F"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg></span><h3 data-t>Apple ID or certificate</h3></summary>
           <p data-t>Install asks which to sign with: your Apple ID or a certificate.</p></details>
-        <details class="feat"><summary><span class="sq" style="background:#FF2D55"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9.5" cy="9.5" r="1.5"/><path d="m20 15-4-4-8 8"/></svg></span><h3 data-t>Your icons, your App IDs</h3></summary>
-          <p data-t>Any picture as an app's icon, your own App IDs, one App ID for an app and its extensions, Increased Memory Limit.</p></details>
+        <details class="feat"><summary><span class="sq" style="background:#FF2D55"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9.5" cy="9.5" r="1.5"/><path d="m20 15-4-4-8 8"/></svg></span><h3 data-t>Your names, icons and App IDs</h3></summary>
+          <p data-t>Any name and picture for an app, your own App IDs, one App ID for an app and its extensions, Increased Memory Limit.</p></details>
         <details class="feat"><summary><span class="sq" style="background:#8E8E93"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="11" height="15" rx="2.5"/><rect x="15.5" y="3" width="6" height="11" rx="1.8"/><path d="M7 18h2"/></svg></span><h3 data-t>iPhone and iPad, one Apple ID</h3></summary>
           <p data-t>Export the certificate on one, import it on the other.</p></details>
       </div>
       <div class="card">
         <details class="feat"><summary><span class="sq" style="background:#30A8C2"><svg viewBox="0 0 24 24"><path d="M9 7H6a4 4 0 0 0 0 8h3M15 7h3a4 4 0 0 1 0 8h-3M8 11h8"/></svg></span><h3 data-t>Works with your other tools</h3></summary>
           <p data-t>SideStore, AltStore, LiveContainer and StikDebug get the pairing file or the certificate; BariStore also imports them from SideStore.</p></details>
+        <details class="feat"><summary><span class="sq" style="background:#5856D6"><svg viewBox="0 0 24 24"><path d="M4 5h5a3 3 0 1 1 6 0h4v5a3 3 0 1 1 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6z"/></svg></span><h3 data-t>Modules</h3></summary>
+          <p data-t>Modules add sources, install options, translations and Shortcuts, for other devices such as an Apple TV too. Find some in <a href="https://github.com/barismd/BariStore-Modules">Community Modules</a> or <a href="docs.html#modules">make one</a>.</p></details>
+        <details class="feat"><summary><span class="sq" style="background:#0A84FF"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><h3 data-t>Open from a link</h3></summary>
+          <p data-t>Sources, apps, IPAs and certificates open in BariStore from a link, and an app can ask for your certificate or pairing file. <a href="docs.html#links">Make a link</a></p></details>
+        <details class="feat"><summary><span class="sq" style="background:#32ADE6"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="m7.5 9.5 3 2.5-3 2.5M12.5 15h4"/></svg></span><h3 data-t>Opens with a-Shell</h3></summary>
+          <p data-t>Turn it on in Options, and BariStore starts as a-Shell opens.</p></details>
         <details class="feat"><summary><span class="sq" style="background:#15337F"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"/></svg></span><h3 data-t>In your language</h3></summary>
           <p data-t>The store and this page speak English, Spanish, Portuguese, French, Italian, Dutch, Turkish, Vietnamese, Russian, Arabic, Chinese (Simplified and Traditional) and Japanese.</p></details>
         <details class="feat"><summary><span class="sq" style="background:#FF3B30"><svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-12.3 7.6L3 21l1.4-5.4A8.5 8.5 0 1 1 21 12z"/><path d="M12 8v4M12 15.5h.01"/></svg></span><h3 data-t>Help from the store</h3></summary>
@@ -523,7 +389,7 @@ section > :not(.head) { grid-column:2; min-width:0; }
     </div>
   </section>
 
-  <section id="shortcuts">
+  <section id="shortcuts" class="rail">
     <div class="head">
       <h2 data-t>One tap from the Home Screen</h2>
       <p data-t>Home Screen icons come from a profile BariStore makes; Refresh all is a Shortcut.</p>
@@ -623,95 +489,15 @@ section > :not(.head) { grid-column:2; min-width:0; }
 </main>
 
 <footer>
-  <div class="wrap" style="padding-bottom:24px;gap:12px;justify-content:flex-start"><a class="devdocs" href="links.html" data-t>Developer documentation ↗</a></div>
   <div class="wrap"><span data-t>BariStore · MIT licence · <a href="https://github.com/barismd/BariStore">GitHub</a></span>
   <span data-t>Not affiliated with Apple. Apps come from their publishers.</span></div>
 </footer>
 
+<script src="site.js"></script>
 <script>
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (!/iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
   document.documentElement.classList.add("not-ios");
-
-// Languages: the store's, each in its own name. A catalog, lang/<code>.json, maps a text's English (an element's
-// HTML, spaces made single) to its translation; what it lacks stays English. The choice is kept; else the browser's.
-const LANGUAGES = [["en", "English"], ["es", "Español"], ["pt", "Português (Brasil)"], ["fr", "Français"],
-  ["it", "Italiano"], ["nl", "Nederlands"], ["tr", "Türkçe"], ["vi", "Tiếng Việt"], ["ru", "Русский"], ["ar", "العربية"], ["zh", "简体中文"], ["zh-Hant", "繁體中文"], ["ja", "日本語"]];
-let L = {};
-const t = (text) => L[text] || text;
-const plain = (html) => html.replace(/\s+/g, " ").trim();
-const texts = [...document.querySelectorAll("[data-t]")].map((el) => [el, el.innerHTML]);
-const attrs = [...document.querySelectorAll("[data-ta]")].map((el) => [el, el.dataset.ta, el.getAttribute(el.dataset.ta)]);
-const TITLE = document.title;
-// Chinese written in Taiwan, Hong Kong and Macau, or marked Hant, is Traditional (issue 42).
-function languageOf(list) {
-  for (const tag of list) {
-    const low = String(tag).toLowerCase().replace(/_/g, "-");
-    if (/^zh-(hant|tw|hk|mo)(-|$)/.test(low)) return "zh-Hant";
-    const code = low.split("-")[0];
-    if (LANGUAGES.some(([c]) => c === code)) return code;
-  }
-  return "en";
-}
-async function useLanguage(code) {
-  let catalog = {};
-  if (code !== "en") {
-    try { catalog = await (await fetch("lang/" + code + ".json")).json(); } catch (e) { code = "en"; }
-  }
-  L = catalog;
-  texts.forEach(([el, en]) => { el.innerHTML = L[plain(en)] || en; });
-  attrs.forEach(([el, name, en]) => el.setAttribute(name, t(en)));
-  document.title = t(TITLE);
-  const root = document.documentElement;
-  root.lang = code === "zh" ? "zh-Hans" : code === "pt" ? "pt-BR" : code;
-  root.dir = code === "ar" ? "rtl" : "ltr";
-  langSelect.value = code;
-  document.getElementById("langname").textContent = LANGUAGES.find(([c]) => c === code)[1];
-  copyButtons.forEach((b) => { b.textContent = t("Copy"); });
-  showShot(shot);
-  fitMenu();
-}
-const langSelect = document.getElementById("lang");
-langSelect.innerHTML = LANGUAGES.map(([c, name]) => `<option value="${c}">${name}</option>`).join("");
-langSelect.addEventListener("change", () => {
-  try { localStorage.setItem("lang", langSelect.value); } catch (e) {}
-  useLanguage(langSelect.value);
-});
-
-// The bar's line shows once the page scrolls.
-const bar = document.getElementById("bar");
-const menuButton = document.getElementById("menuButton");
-const moreLinks = document.getElementById("moreLinks");
-function closeMenu() { menuButton.setAttribute("aria-expanded", "false"); }
-function fitMenu() {
-  closeMenu();
-  bar.classList.remove("compact", "small", "iconOnly");
-  const wrap = bar.querySelector(".wrap");
-  const tight = () => {
-    const style = getComputedStyle(wrap);
-    return bar.querySelector(".brand").offsetWidth + bar.querySelector("nav").offsetWidth +
-      parseFloat(style.columnGap) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) > wrap.clientWidth;
-  };
-  if (tight()) bar.classList.add("compact");
-  if (tight()) bar.classList.add("small");
-  if (tight()) bar.classList.add("iconOnly");
-}
-menuButton.addEventListener("click", () => menuButton.setAttribute("aria-expanded",
-  String(menuButton.getAttribute("aria-expanded") !== "true")));
-function dismissMenu(event) { if (!menuButton.contains(event.target)) closeMenu(); }
-document.addEventListener("click", dismissMenu);
-document.addEventListener("focusin", event => {
-  if (!moreLinks.contains(event.target)) dismissMenu(event);
-});
-document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && menuButton.getAttribute("aria-expanded") === "true") {
-    closeMenu();
-    menuButton.focus();
-  }
-});
-addEventListener("resize", fitMenu);
-fitMenu();
-addEventListener("scroll", () => bar.classList.toggle("scrolled", scrollY > 4), { passive: true });
 
 // Change the phone screen by tap, swipe or keyboard.
 const shots = [...document.querySelectorAll(".screen img")], segs = [...document.querySelectorAll(".seg button")];
@@ -792,10 +578,11 @@ copyButtons.forEach((b) => b.addEventListener("click", async () => {
   setTimeout(() => { b.textContent = t("Copy"); b.classList.remove("done"); }, 1800);
 }));
 
-let wanted = "";
-try { wanted = localStorage.getItem("lang") || ""; } catch (e) {}
-const first = LANGUAGES.some(([c]) => c === wanted) ? wanted : languageOf(navigator.languages || [navigator.language]);
-if (first === "en") { langSelect.value = "en"; showShot(shot); } else useLanguage(first);
+onLanguage.push(() => {
+  copyButtons.forEach((b) => { b.textContent = t("Copy"); });
+  showShot(shot);
+});
+startLanguage();
 </script>
 </body>
 </html>

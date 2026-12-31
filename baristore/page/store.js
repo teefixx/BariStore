@@ -141,7 +141,7 @@ const filteredApps = (p) => p.filter ? catalogApps().filter((a) => isInstalled(a
 VIEWS.category = (p) => {
   const list = filteredApps(p).filter((a) => p.cat === "all" || categoryOf(a) === p.cat).sort(byShownName);
   return pageHtml(categoryName(p.cat), `${statusFilter(p)}<div class="foot" style="padding-top:0">${plural(list.length, "app")}</div>
-    <div class="card" style="margin-top:12px">${list.length ? batched(list, p, (a) => lockup(a)) : `<div class="empty">${t("No apps.")}</div>`}</div>`);
+    <div class="card" style="margin-top:12px">${list.length ? batched(list, p, (a) => lockup(a)) : `<div class="empty">${t("No apps.")}</div>`}</div>`, p.cat === "all" ? refreshSources() : "");
 };
 /** Search: every app, those installed too. */
 OPEN.search = (p) => { p.q = p.q || ""; if (booted) setTimeout(() => { if (cur() === p) $("#q")?.focus(); }, 380); };
@@ -258,7 +258,7 @@ const signedBy = (i) => i.signer ? null : (S.accounts || []).find((a) => a.team 
  *    offered as its own instead, so New App ID and a Reuse never name the same one;
  *  - App IDs of apps not on this device, in one Reuse row and its page. */
 function idChoices(app) {
-  const team = S.setup.team, ids = S.app_ids, list = ids?.list || [];
+  const team = S.setup.signed_in ? S.setup.team : "", ids = S.app_ids, list = ids?.list || [];
   const own = app.bundle_id.endsWith("." + team) ? app.bundle_id : app.bundle_id + "." + team;
   const until = (a) => a?.expires ? " · " + t("until {0}", dateText(a.expires)) : "";
   const copies = (S.installed || []).filter((i) => i.original_id === app.bundle_id);
@@ -270,6 +270,9 @@ function idChoices(app) {
       hint: gone ? "" : t("Installed with BariStore. It is updated in place: its data and App IDs stay."),
       warn: gone ? t("The Apple ID that signed it is not signed in: a second copy is installed. Add that Apple ID to update it in place.") : "" };
   });
+  const typed = { id: "custom", custom: true, title: t("Custom App ID"), note: t("One you type or a random one") };
+  // Certificates alone: none of an Apple ID's App IDs; a copy to replace, else what enterprise.prepare_and_sign gives it.
+  if (!team) return [...out, ...(copies.length ? [] : [{ id: "", title: t("Automatic"), note: "" }]), typed];
   const mine = list.find((a) => a.identifier === own);
   const onDevice = (id) => (S.device_apps || []).some((d) => d.bundle_id === id) || (S.installed || []).some((i) => i.bundle_id === id)
     || list.some((a) => a.identifier === id && a.app && !a.note.startsWith("created under") && a.note !== "extension");
@@ -299,7 +302,7 @@ function idChoices(app) {
       out.push({ id: a.identifier, reused: true, name: a.name, tag: a.note, note: a.identifier, until: a.expires });
     }
   }
-  out.push({ id: "custom", custom: true, title: t("Custom App ID"), note: t("One you type or a random one") });
+  out.push(typed);
   return out;
 }
 /** The choice picked: the one tapped, else the first. */
@@ -325,16 +328,18 @@ function pickReuse(id) {
   copyDefaults(pageApp(parent), parent);
   goBack();
 }
-/** A custom App ID as BariStore makes it (install.rs custom_identifier): the team appended; null when it is not one. */
+/** A custom App ID as BariStore makes it (install.custom_identifier): the Apple ID's team appended, as typed for a
+ *  certificate; null when it is not one. */
 function customId(typed) {
   const id = (typed || "").trim(), team = S.setup.team;
   if (!/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(id)) return null;
-  return id.endsWith("." + team) ? id : id + "." + team;
+  return !S.setup.signed_in || id.endsWith("." + team) ? id : id + "." + team;
 }
 function customIdNote(typed) {
   const full = customId(typed);
-  return full ? t("Installs as {0}: an App ID belongs to one developer everywhere, so your team is added. Apple sees this, not the app's name.", full)
-    : t("Letters, digits, '-' and dots, such as com.example.app.");
+  if (!full) return t("Letters, digits, '-' and dots, such as com.example.app.");
+  return [S.setup.signed_in ? t("Installs as {0}: an App ID belongs to one developer everywhere, so your team is added. Apple sees this, not the app's name.", full) : "",
+    S.setup.enterprise.length ? t("A certificate uses it exactly as typed.") : ""].filter(Boolean).join(" ");
 }
 function typedId(value) { cur().opts.custom_id = value; $("#customnote").textContent = customIdNote(value); }
 /** Random: an identifier such as com.kqzvtm.wfrbxa, which names nothing (issue #22). */
@@ -390,9 +395,9 @@ function advancedHtml(app, p) {
         <div class="muted small ell" dir="auto">${esc(picked.note)}${picked.until ? " · " + esc(t("until {0}", dateText(picked.until))) : ""}</div>`
         : `<div class="muted small">${esc(plural(reusable.length, "free App ID"))}</div>`}</div>${chev()}</button>`;
   const ext = extensionsToo(picked, p);
-  const appIds = !S.setup.signed_in ? "" : `${lab("App ID")}${S.setup.enterprise.length
-       ? `<div class="muted small" style="margin:-2px 4px 8px">${t("When the Apple ID signs.")}</div>` : ""}${choices.filter((c) => !c.reused).map((c) => (c.custom ? reuseRow : "") + choice(c)).join("")}
-       ${!ids || !ids.list ? `<div class="muted small" style="margin-top:8px">${appIdsError ? esc(tr(appIdsError)) + (appIdsSignIn ? ` ${SIGN_IN_AGAIN()}` : "") : t("Loading your App IDs…")}</div>`
+  const appIds = !S.setup.signed_in && !S.setup.enterprise.length ? "" : `${lab("App ID")}${S.setup.signed_in && S.setup.enterprise.length
+       ? `<div class="muted small" style="margin:-2px 4px 8px">${t("With a certificate, only Replace and Custom App ID apply.")}</div>` : ""}${choices.filter((c) => !c.reused).map((c) => (c.custom ? reuseRow : "") + choice(c)).join("")}
+       ${!S.setup.signed_in ? "" : !ids || !ids.list ? `<div class="muted small" style="margin-top:8px">${appIdsError ? esc(tr(appIdsError)) + (appIdsSignIn ? ` ${SIGN_IN_AGAIN()}` : "") : t("Loading your App IDs…")}</div>`
          : reusable.length ? "" : `<div class="muted small" style="margin-top:8px">${t("No App ID of a deleted app is free to reuse.")}</div>`}
        ${ext && !ext.hidden ? `<div class="card" style="margin-top:8px">${toggleRow("opt:reuse_extensions", t("Extensions too"),
          `${t("Extensions take free App IDs under the chosen one instead of new ones.")} ${esc(ext.note)}`, o.reuse_extensions && ext.ok, !ext.ok)}</div>` : ""}`;
@@ -433,7 +438,8 @@ function watchNote() {
 function advancedSummary(app, p) {
   const parts = [signers().length > 1 ? t("Sign with") + "…" :
     S.setup.signed_in ? t("Apple ID") : S.setup.enterprise[0]?.team_name || ""];
-  if (S.setup.signed_in) parts.push(idChoice(app, p.opts).title);
+  const id = idChoice(app, p.opts);
+  if (S.setup.signed_in || id.custom) parts.push(id.title);
   if (p.opts.remove_extensions) parts.push(t("Remove extensions"));
   else if (p.opts.watch_app && p.info?.watch) parts.push(t("Install on Apple Watch"));
   if (p.opts.increased_memory) parts.push(t("Increased Memory Limit"));

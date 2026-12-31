@@ -15,6 +15,7 @@ from . import anisette, gsa
 
 MACHINE_NAME = "BariStore"
 CERTS_FULL = 7460           # submitDevelopmentCSR's code when the team has no room for a certificate
+MEMORY = ("INCREASED_MEMORY_LIMIT", "EXTENDED_VIRTUAL_ADDRESSING")      # the capabilities of Increased Memory Limit
 FREE_APP_IDS = 10           # App IDs a free team may hold at once (they expire 7 days after creation)
 # What only reads is asked again when the network or Apple's server fails
 # (issue 29: a refresh from a Shortcut failed where the App IDs came slowly).
@@ -224,7 +225,10 @@ class Portal:
                     time.sleep(waits.pop(0))
                     continue
                 if endpoint == "listTeams" and r.status == 403:
-                    raise PortalError("Apple denied access to the team list (HTTP 403).")
+                    # The account's, not the request's: other tools get it for the same Apple IDs from every anisette
+                    # server (iloader 713, siboot 11; issue 176).
+                    log("portal: listTeams: HTTP 403: %s" % " ".join(text[:300].decode("utf-8", "replace").split()))
+                    raise PortalError("Apple refuses this Apple ID its developer services (HTTP 403). Try another Apple ID.")
                 message = "developer services answered HTTP %d: %s" % (r.status, text[:160].decode("utf-8", "replace"))
                 if r.status == 401:
                     self.account.ended = True
@@ -387,23 +391,47 @@ class Portal:
             raise PortalError("Apple sent no provisioning profile.")
         return bytes(p["encodedProfile"])
 
-    def add_increased_memory(self, team, app):
-        """Increased Memory Limit on an App ID (works on free teams, as
-        GetMoreRam and isideload show), with Extended Virtual Addressing where
-        Apple gives it (it refuses a free team: HTTP 403). Both in one
-        request: one that names Increased Memory Limit alone can take the
-        other off an App ID that has it (issue 140). Needs a new profile and a
-        reinstall to apply."""
-        r, text = self._add_capabilities(team, app, "INCREASED_MEMORY_LIMIT", "EXTENDED_VIRTUAL_ADDRESSING")
-        if not r.ok:
-            log("portal: no Extended Virtual Addressing for %s (HTTP %d)" % (app.identifier, r.status))
-            r, text = self._add_capabilities(team, app, "INCREASED_MEMORY_LIMIT")
-        if not r.ok:
-            raise PortalError("Apple refused Increased Memory Limit (HTTP %d): %s" % (
-                r.status, text[:200].decode("utf-8", "replace")))
+    def capabilities(self, team):
+        """What an App ID of this team can be given: {an entitlement: the
+        capability that puts it in the profile} (asked as Impactor asks)."""
+        h = self._headers()
+        h["Content-Type"] = "application/vnd.api+json"
+        h["Accept"] = "application/json, text/plain, */*"
+        h["X-Requested-With"] = "XMLHttpRequest"
+        h["X-HTTP-Method-Override"] = "GET"
+        try:
+            r = self.gs.http.post("https://developerservices2.apple.com/services/v1/capabilities", headers=h, body=json.dumps(
+                {"teamId": team, "urlEncodedQueryParams": "filter[platform]=IOS"}))
+            text = r.read()
+        except http.HttpError as e:
+            raise PortalError(str(e)) from e
+        try:
+            listed = _list(json.loads(text), "data")
+        except ValueError:
+            listed = []
+        out = {_s(e, "profileKey"): _s(c, "id") for c in listed for e in _list(c.get("attributes"), "entitlements")}
+        if not out:
+            raise PortalError("Apple listed no capabilities (HTTP %d)." % r.status)
+        return out
 
-    def _add_capabilities(self, team, app, *names):
-        """The PATCH that turns these on: (the response, its text)."""
+    def add_capabilities(self, team, app, names):
+        """Turns capabilities on for an App ID: those Apple took. All in one
+        request, as one that names a few can take others off (issue 140:
+        Increased Memory Limit alone took Extended Virtual Addressing off).
+        Where Apple refuses it, they are added one by one: a free team has
+        Increased Memory Limit and HealthKit, not Extended Virtual Addressing
+        (HTTP 403). Needs a new profile and a reinstall to apply."""
+        names = list(names)
+        if self._add_capabilities(team, app, names):
+            return names
+        taken = []
+        for name in names if len(names) > 1 else ():
+            if taken + [name] != names and self._add_capabilities(team, app, taken + [name]):
+                taken.append(name)
+        return taken
+
+    def _add_capabilities(self, team, app, names):
+        """The PATCH that turns these on; whether Apple took it."""
         body = {"data": {
             "type": "bundleIds", "id": app.id,
             "attributes": {"hasExclusiveManagedCapabilities": False, "teamId": team, "bundleType": "bundle",
@@ -420,6 +448,10 @@ class Portal:
         try:
             r = self.gs.http.patch("https://developerservices2.apple.com/services/v1/bundleIds/" + app.id, headers=h,
                                    body=json.dumps(body, separators=(",", ":")))
-            return r, r.read()
+            text = r.read()
         except http.HttpError as e:
             raise PortalError(str(e)) from e
+        if not r.ok:
+            log("portal: %s refused for %s (HTTP %d): %s" % (
+                ", ".join(names), app.identifier, r.status, " ".join(text[:200].decode("utf-8", "replace").split())))
+        return r.ok

@@ -11,7 +11,10 @@ own apostrophes written %27. The kinds: `source` (an AltSource's address),
 `app` (an app's identifier), `sourceapp` (both), `ipa` (an IPA's address),
 `certificate` (a .p12's address and its profile's), and the Home Screen
 icons' (home.py) `jit` and `lcjit` (an installed app's identifier, or
-LiveContainer's, to open with JIT); `sidestore`, SideStore's answer to
+LiveContainer's, to open with JIT); `sendcertificate`, `sendpairing` and
+`sendboth` (another app's address, which BariStore opens with the .p12 and
+its password, the pairing file, or both in place of SideStore's placeholders:
+`template`, `filled`); `sidestore`, SideStore's answer to
 BariStore's own question (`sidestore_url`), is taken only while one waits. Addresses are https://
 only, with no user, no port 0, no space or backslash, no fragment; each part
 is 4096 characters at most, so is its Base64url. Nothing is added or
@@ -36,7 +39,13 @@ from . import home
 from .log import line as log
 
 KINDS = {"module": ("id", "id"), "action": ("json",), "source": ("url",), "app": ("id",), "sourceapp": ("url", "id"), "ipa": ("url",),
-         "certificate": ("url", "url"), "jit": ("id",), "lcjit": ("id",)}
+         "certificate": ("url", "url"), "jit": ("id",), "lcjit": ("id",),
+         "sendcertificate": ("to",), "sendpairing": ("to",), "sendboth": ("to",)}
+CERT, PASSWORD, PAIRING = "$(BASE64_CERT)", "$(PASSWORD)", "$(BASE64_PAIRING)"
+SENDS = {"sendcertificate": {CERT, PASSWORD}, "sendpairing": {PAIRING}, "sendboth": {CERT, PASSWORD, PAIRING}}
+# Not an app that asked: the web, a message, a page of the browser's own, or a command a-Shell would run.
+NOT_APPS = re.compile(r"https?|wss?|s?ftp|file|data|javascript|about|blob|mailto|sms|imessage|tel|telprompt|facetime.*|ashell.*|"
+                      r"x-web-search|x-safari-.*")
 KINDS["lcstart"] = ("id",)  # AppNest guest without JIT
 MOST = 4096
 HANDED_MOST = 1 << 16       # SideStore's certificate or pairing file, in Base64
@@ -66,6 +75,25 @@ def identifier(value):
     if not ID.fullmatch(value):
         raise LinkError("This is not an app's identifier: %s." % value[:80])
     return value
+
+
+def template(kind, value):
+    """The address of an app that gets what `kind` sends: a scheme of an app's own, with each of the kind's placeholders
+    and no other."""
+    scheme, sep, rest = value.partition("://")
+    if not sep or not re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*", scheme) or NOT_APPS.fullmatch(scheme.lower()) \
+            or re.search(r"[\s\\\x00-\x1f\x7f]", value):
+        raise LinkError("The files can only go to an app's own address, such as myapp://.")
+    if set(re.findall(r"\$\([^)]*\)?", rest)) != SENDS[kind]:
+        raise LinkError("This link does not say where in the address the files go.")
+    return value
+
+
+def filled(address, values):
+    """A `template` with what it asks for, each percent-encoded."""
+    for name, value in values.items():
+        address = address.replace(name, urllib.parse.quote(value, safe=""))
+    return address
 
 
 def _unbase64(part):
@@ -154,6 +182,8 @@ def parse(args):
     if kind in ("module", "action"):
         steps(kind, parts)
         return {"kind": kind, "parts": parts}
+    if kind in SENDS:
+        return {"kind": kind, "parts": [template(kind, parts[0])]}
     parts = [url(p) if w == "url" else identifier(p) for p, w in zip(parts, want)]
     if kind == "certificate" and parts[0] == parts[1]:
         raise LinkError("The certificate and its profile are the same file.")

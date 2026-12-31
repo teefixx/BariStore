@@ -178,16 +178,16 @@ class Installed:
         return self.options.but(increased_memory=self.options.increased_memory or self.increased_memory)
 
 
-def custom_identifier(typed, team):
+def custom_identifier(typed, team=""):
     """An identifier typed for a custom App ID: letters, digits, '-' and '.',
     with the team appended as BariStore's own are (an App ID belongs to one
-    team everywhere)."""
+    team everywhere); as typed for a certificate (no `team`)."""
     i = typed.strip()
     ok = "." in i and not i.startswith(".") and not i.endswith(".") and ".." not in i and \
         all(c.isascii() and (c.isalnum() or c in ".-") for c in i)
     if not ok:
         raise InstallError("A custom App ID looks like com.example.app: letters, digits, '-' and dots.")
-    full = new_identifier(i, team)
+    full = new_identifier(i, team) if team else i
     if len(full) > 155:
         raise InstallError("That App ID is too long.")
     return full
@@ -354,10 +354,11 @@ class Reuse:
     """App IDs chosen on the install sheet: `pick` the App ID the app takes
     (an app the device has under it is replaced), None a new one
     (`fresh_identifier`); `extensions`: extensions also take unused App IDs
-    under the app's."""
+    under the app's; `typed`: `pick` is a custom one, which a certificate
+    signs under too (issue 173; the Apple ID's App IDs are none of its)."""
 
-    def __init__(self, pick=None, extensions=False):
-        self.pick, self.extensions = pick, extensions
+    def __init__(self, pick=None, extensions=False, typed=False):
+        self.pick, self.extensions, self.typed = pick, extensions, typed
 
 
 class Context:
@@ -662,6 +663,49 @@ def fits(ipa_path, facts, tv=False):
             "tvOS" if tv else "iOS", info["MinimumOSVersion"], facts["OSVersion"]))
 
 
+# What an app that came with no entitlements (built unsigned) still says it uses, in its Info.plist.
+USES = {"NSHealthShareUsageDescription": "com.apple.developer.healthkit",
+        "NSHealthUpdateUsageDescription": "com.apple.developer.healthkit",
+        "NSHomeKitUsageDescription": "com.apple.developer.homekit"}
+# Not turned on for an app: App Groups have a way of their own (`groups_for`), memory is an option, and the others need
+# something set up for them, or a free team never has them (Impactor's list).
+NOT_ASKED = {"APP_GROUPS", *portal_mod.MEMORY, "AUTOFILL_CREDENTIAL_PROVIDER", "APPLE_ID_AUTH", "NETWORK_SLICING",
+             "MERCHANT_ACCESSIBILITY_CONTROL", "ICLOUD", "ICLOUD_EXTENDED_SHARE_ACCESS", "IN_APP_PURCHASE", "JOURNALING_SUGGESTIONS",
+             "MDM_MANAGED_ASSOCIATED_DOMAINS"}
+
+
+def came_with(ipa, apps, own, main):
+    """The entitlements each bundle of `own` came signed with: {its folder: {key: value}}. The app's has those of the
+    extensions that go on its profile too."""
+    out = {b.dir: {} for b in own}
+    with bundle.archive(ipa.path) as reader:
+        for b in apps:
+            if b.dir not in out and in_watch(b.dir):
+                continue
+            signed = ipa.signed_entitlements(b.dir + "/" + b.executable, reader)
+            if not signed:
+                signed = {key: True for said, key in USES.items() if b.info.get(said)}
+            for key, value in signed.items():
+                if value:
+                    out[b.dir if b.dir in out else main.dir].setdefault(key, value)
+    return out
+
+
+def wanted_capabilities(portal, team, came):
+    """The capabilities the App ID of each bundle needs for what it came signed with (issue 175: HealthKit was in no
+    profile, so the app had no Apple Health): {its folder: [capability]}. Nothing is asked for apps that need none."""
+    special = {k for keys in came.values() for k in keys if k.startswith("com.apple.") and k not in (
+        bundle.APP_GROUPS, INCREASED_MEMORY, EXTENDED_ADDRESSING, "com.apple.developer.team-identifier")}
+    if not special:
+        return {}
+    try:
+        by_key = portal.capabilities(team)
+    except portal_mod.PortalError as e:
+        log("install: the capabilities could not be read: %s" % e)
+        return {}
+    return {d: sorted({by_key[k] for k in keys if k in special and k in by_key} - NOT_ASKED) for d, keys in came.items()}
+
+
 def with_more_memory(ipa, main, own, for_watch):
     """The bundles Increased Memory Limit is for: the app, and an extension with an App ID of its own that came signed
     with a memory entitlement (LiveContainer's LiveProcess, which runs apps in windows of their own; issue 140)."""
@@ -773,16 +817,21 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
         log("install: app group %s%s" % (group, "" if group in group_ids else " refused"))
     register_watches(portal, team, watches)
     more_memory = with_more_memory(ipa, main, own, for_watch) if opts.increased_memory else ()
+    came = came_with(ipa, apps, own, main)
+    capabilities = wanted_capabilities(portal, team, came)
     status("Profile%s for %s" % ("" if len(own) == 1 else "s", main.name))
 
     def profile_for(b):
         app_id = app_ids[b.dir]
         grouped = portal.assign_groups(team, app_id, group_ids.values()) if group_ids else False
-        if b.dir in more_memory:
+        wanted = (list(portal_mod.MEMORY) if b.dir in more_memory else []) + \
+            capabilities.get(b.dir, [])
+        if wanted:
             try:
-                portal.add_increased_memory(team, app_id)
+                taken = portal.add_capabilities(team, app_id, wanted)
+                log("install: %s: Apple gave %s" % (app_id.identifier, ", ".join(taken) or "no capability"))
             except portal_mod.PortalError as e:
-                log("install: increased memory refused: %s" % e)
+                log("install: the capabilities could not be asked for: %s" % e)
         return grouped, portal.profile(team, app_id, watch=for_watch(b))
 
     with ThreadPoolExecutor(min(len(own), 8)) as pool:
@@ -814,7 +863,9 @@ def prepare_and_sign(ctx, holder, ipa_path, opts, status, progress):
         grouped, profile, entitlements, app_id = profiles.get(b.dir) or profiles[main.dir]
         if grouped:
             info_edits[b.dir] = {"ALTAppGroups": list(group_ids)}
-        entitlements = dict(entitlements)
+        # A profile allows any value where it says "*" (Associated Domains): the app's own is what it is signed with.
+        own_values = came.get(b.dir) or came[main.dir]
+        entitlements = {k: own_values.get(k, v) if v == "*" else v for k, v in entitlements.items()}
         if b.dir not in profiles:
             entitlements.pop(INCREASED_MEMORY, None)
         entitlements["application-identifier"] = "%s.%s" % (team, app_id)
@@ -976,7 +1027,7 @@ def fetch_profiles(portal, team, entries, sh, status):
                     if any(g not in ids for g in groups) or not portal.assign_groups(team, app, ids.values()):
                         return None, "could not restore the app groups"
                 if increase:
-                    portal.add_increased_memory(team, app)
+                    portal.add_capabilities(team, app, portal_mod.MEMORY)
                 profile = portal.profile(team, app)
                 p = bundle.profile_plist(profile)
                 ent = p.get("Entitlements") or {}

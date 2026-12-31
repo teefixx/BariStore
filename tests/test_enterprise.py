@@ -258,14 +258,14 @@ class Certificates(unittest.TestCase):
     def tearDown(self):
         enterprise.forget()
 
-    def sign(self, ent, opts, previous=None):
+    def sign(self, ent, opts, previous=None, custom=""):
         info = lambda id_, exe: plistlib.dumps({"CFBundleIdentifier": id_, "CFBundleExecutable": exe})
         src = os.path.join(helpers.scratch("keep"), "a.ipa")
         helpers.make_ipa(src, [("Payload/A.app/Info.plist", info("com.a", "A"), 0o644),
                                ("Payload/A.app/A", helpers.macho(0x8000), 0o755),
                                ("Payload/A.app/PlugIns/W.appex/Info.plist", info("com.a.widget", "W"), 0o644),
                                ("Payload/A.app/PlugIns/W.appex/W", helpers.macho(0x8000), 0o755)])
-        return enterprise.prepare_and_sign(ent, src, opts, previous, lambda s: None, lambda s, p: None)
+        return enterprise.prepare_and_sign(ent, src, opts, previous, lambda s: None, lambda s, p: None, custom)
 
     def test_the_original_identifier_kept(self):
         ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)
@@ -286,6 +286,27 @@ class Certificates(unittest.TestCase):
             "application-identifier": "ENTTEAM123.com.example.*"}), UDID)
         self.assertEqual(self.sign(ent, keep).main_id, "com.example.com.a.ENTTEAM123")
 
+    def test_a_custom_identifier(self):
+        """As typed, over Keep original ID (issue 173); an installed app keeps the one it has; a profile for a prefix
+        takes no other."""
+        ent = enterprise.save(self.p12, "secret", profile(self.cert), UDID)
+        store = app_mod.App()
+        self.assertEqual(store.custom_app_id(" com.me.two ", ent.serial), "com.me.two")
+        self.assertEqual(store.custom_app_id("com.me.two"), "com.me.two")       # nobody signed in: the certificate signs
+        got = self.sign(ent, install.Options(keep_id=True), custom="com.me.two")
+        self.assertEqual((got.main_id, got.ids["Payload/A.app/PlugIns/W.appex"]), ("com.me.two", "com.me.two.widget"))
+        with zipfile.ZipFile(got.path) as z:
+            self.assertIn(b"ENTTEAM123.com.me.two", helpers.blob_at(z.read("Payload/A.app/A"), 5))
+        self.assertEqual(self.sign(ent, install.Options(), ("com.a", {"Payload/A.app": "com.a"}), "com.me.two").main_id, "com.a")
+        with self.assertRaises(install.InstallError):
+            store.custom_app_id("two words", ent.serial)
+        enterprise.forget()
+        ent = enterprise.save(self.p12, "secret", profile(self.cert, Entitlements={
+            "application-identifier": "ENTTEAM123.com.example.*"}), UDID)
+        self.assertEqual(store.custom_app_id("com.example.two", ent.serial), "com.example.two")
+        with self.assertRaisesRegex(enterprise.EnterpriseError, "start with com.example."):
+            store.custom_app_id("com.me.two", ent.serial)
+
     def test_its_app_store_copy_on_the_device(self):
         real = services.install, services.installed_apps
         self.addCleanup(lambda: (setattr(services, "install", real[0]), setattr(services, "installed_apps", real[1]),
@@ -305,7 +326,7 @@ class Certificates(unittest.TestCase):
         self.assertEqual(str(e.exception), "A from the App Store is on this device: iOS does not let another copy take "
                                            "its place.")
         self.assertEqual(installed, [])                 # nothing signed or sent
-        self.assertEqual(store.snapshot()["task"]["next"], {"action": "install", "key": "com.a", "keep_id": False,
+        self.assertEqual(store.snapshot()["task"]["next"], {"action": "install", "key": "com.a", "keep_id": False, "custom_id": "",
                                                             "label": "Install beside it"})
         # Beside it: BariStore's identifier.
         store.sign_and_install(j, app_ipa("com.a", "A"), install.Options(), install.Reuse(), entry)

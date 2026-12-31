@@ -208,12 +208,32 @@ def show_again(there):
     show_page(there.url())
 
 
+def in_group_folder():
+    """Whether a Shortcut or a link opened this window: its command starts in a-Shell's shared App Group folder."""
+    try:
+        return "/Shared/AppGroup/" in os.getcwd()
+    except OSError:
+        return False
+
+
+def opening():
+    """A window of a-Shell opens, and its .profile has BariStore's line (issue 168); whether the store is to run in this
+    very command. Not in a window opened for a Shortcut or a link, whose own command waits behind .profile, nor beside a
+    store that runs. Else a-Shell is given `baristore` as if typed, for once .profile ended: what is typed, a Shortcut and
+    a link then reach it as ever. Here only where a-Shell does not take it."""
+    running = Running.load()
+    if in_group_folder() or running and running.ask("api/ping", timeout=1.5):
+        return False
+    from . import bridge
+    return not bridge.Bridge.make().run_command("baristore", bridge.context())
+
+
 def leave_group_folder():
     """A command a Shortcut runs starts in a-Shell's shared App Group folder:
     the window then stays there after BariStore. Documents instead, where the
     terminal starts. Whether a Shortcut ran it."""
     try:
-        if "/Shared/AppGroup/" in os.getcwd():
+        if in_group_folder():
             os.chdir(os.path.dirname(state.home()))
             return True
     except OSError:
@@ -252,8 +272,12 @@ progress = Progress(False)
 def main(argv, restarted=False, kept=None):
     global progress
     os.makedirs(state.home(), exist_ok=True)
-    shortcut = leave_group_folder()
     command = argv[0] if argv else None
+    if command == ashell.OPENING.split()[1]:
+        if not restarted and not opening():
+            return 0
+        command = None
+    shortcut = leave_group_folder()
     if command == "--safe-mode":
         from . import modules
         modules.safe_mode()

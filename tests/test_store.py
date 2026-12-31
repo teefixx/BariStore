@@ -775,6 +775,7 @@ class FakePortal:
 
     def __init__(self, cert):
         self.cert, self.added, self.profiles, self.memory, self.groups = cert, [], [], set(), {}
+        self.given = {}
 
     def group_ids(self, team, groups):
         return {g: "grp-" + g for g in groups if "refused" not in g}
@@ -787,8 +788,16 @@ class FakePortal:
         self.added.append(identifier)
         return portal.AppId("id-" + identifier, identifier, name, {}, int(time.time()) + 7 * 86400)
 
-    def add_increased_memory(self, team, app):
-        self.memory.add(app.identifier)
+    def capabilities(self, team):
+        return {"com.apple.developer.healthkit": "HEALTHKIT", "com.apple.developer.healthkit.access": "HEALTHKIT",
+                "com.apple.developer.associated-domains": "ASSOCIATED_DOMAINS", bundle.APP_GROUPS: "APP_GROUPS",
+                install.INCREASED_MEMORY: "INCREASED_MEMORY_LIMIT"}
+
+    def add_capabilities(self, team, app, names):
+        self.given[app.identifier] = list(names)
+        if "INCREASED_MEMORY_LIMIT" in names:
+            self.memory.add(app.identifier)
+        return names
 
     def profile(self, team, app, watch=False):
         self.profiles.append(app.identifier)
@@ -796,6 +805,10 @@ class FakePortal:
                 "get-task-allow": True, "com.apple.developer.team-identifier": team}
         if app.identifier in self.memory:
             ents[install.INCREASED_MEMORY] = True
+        if "HEALTHKIT" in self.given.get(app.identifier, ()):
+            ents["com.apple.developer.healthkit"] = True
+        if "ASSOCIATED_DOMAINS" in self.given.get(app.identifier, ()):
+            ents["com.apple.developer.associated-domains"] = "*"
         if app.identifier in self.groups:
             ents[bundle.APP_GROUPS] = self.groups[app.identifier]
         d = {"AppIDName": app.name, "Entitlements": ents, "DeveloperCertificates": [self.cert],
@@ -1002,6 +1015,39 @@ class MainProfile(unittest.TestCase):
             self.portal = FakePortal(self.cert.der)
             self.sign(opts)
             self.assertEqual(self.portal.memory, wanted)
+
+    def test_what_it_came_signed_with_is_asked_for(self):
+        """The capabilities an app and its extensions came signed with are turned on for the App ID whose profile signs
+        them (issue 175: Apple Health); one built unsigned says it in its Info.plist; nothing is asked for the others."""
+        ident, health, domains = helpers.identity()[0], "com.apple.developer.healthkit", "com.apple.developer.associated-domains"
+        came = lambda ents: codesign.sign_macho(helpers.macho(0x8000), codesign.Target("x", ents), ident)
+        info = lambda id_, exe, **more: plistlib.dumps(dict({"CFBundleIdentifier": id_, "CFBundleExecutable": exe}, **more))
+        main = "com.a." + self.TEAM
+        app = came({domains: ["applinks:a.com"], "get-task-allow": True})
+        for binary, more, widget, opts, given in (
+                (app, {}, came({health: True}), install.Options(), {main: ["ASSOCIATED_DOMAINS"], main + ".widget": ["HEALTHKIT"]}),
+                (app, {}, came({health: True}), install.Options(main_profile=True), {main: ["ASSOCIATED_DOMAINS", "HEALTHKIT"]}),
+                (app, {}, came({health: False}), install.Options(increased_memory=True),
+                 {main: ["INCREASED_MEMORY_LIMIT", "EXTENDED_VIRTUAL_ADDRESSING", "ASSOCIATED_DOMAINS"]}),
+                (helpers.macho(0x8000), {"NSHealthShareUsageDescription": "x"}, helpers.macho(0x8000), install.Options(),
+                 {main: ["HEALTHKIT"]}),
+                (came({"get-task-allow": True}), {"NSHealthShareUsageDescription": "x"}, helpers.macho(0x8000), install.Options(), {})):
+            self.portal = FakePortal(self.cert.der)
+            d = helpers.scratch("capabilities")
+            self.addCleanup(helpers.rmtree, d)
+            self.ipa = os.path.join(d, "a.ipa")
+            helpers.make_ipa(self.ipa, [(self.MAIN + "/Info.plist", info("com.a", "A", **more), 0o644), (self.MAIN + "/A", binary, 0o755),
+                                        (self.WIDGET + "/Info.plist", info("com.a.widget", "W"), 0o644), (self.WIDGET + "/W", widget, 0o755)])
+            prepared = self.sign(opts)
+            self.assertEqual(self.portal.given, given)
+            with zipfile.ZipFile(prepared.path) as z:
+                ents = plistlib.loads(helpers.blob_at(z.read(self.MAIN + "/A"), 5)[8:])
+            self.assertEqual(ents.get(health, False), "HEALTHKIT" in given.get(main, []))
+            self.assertEqual(ents.get(domains), ["applinks:a.com"] if binary is app else None)
+        # Apple's list of capabilities does not come: the app is installed without.
+        self.portal = FakePortal(self.cert.der)
+        self.portal.capabilities = lambda team: (_ for _ in ()).throw(portal.PortalError("no"))
+        self.assertEqual((self.sign(install.Options()).main_id, self.portal.given), (main, {}))
 
     def test_an_app_id_for_each_without_it(self):
         prepared = self.sign(install.Options())
@@ -1400,13 +1446,33 @@ class Portal(unittest.TestCase):
         p._headers = dict
         app = portal.AppId("1", "com.a.T", "A", {}, 0)
         both = ["INCREASED_MEMORY_LIMIT", "EXTENDED_VIRTUAL_ADDRESSING"]
-        for given, asked in (([200], [both]), ([403, 200], [both, both[:1]])):
+        three = both + ["HEALTHKIT"]
+        for names, given, asked, taken in (
+                (both, [200], [both], both), (both, [403, 200], [both, both[:1]], both[:1]),
+                (three, [403, 200, 403, 200], [three, both[:1], both, [both[0], "HEALTHKIT"]], [both[0], "HEALTHKIT"]),
+                (both, [403, 409, 409], [both, both[:1], both[1:]], []), (both[:1], [403], [both[:1]], [])):
             answers[:], sent[:] = given, []
-            p.add_increased_memory("T", app)
-            self.assertEqual(sent, asked)
-        answers[:] = [403, 409]
-        with self.assertRaisesRegex(portal.PortalError, "HTTP 409"):
-            p.add_increased_memory("T", app)
+            self.assertEqual(p.add_capabilities("T", app, names), taken)
+            self.assertEqual((sent, answers), (asked, []))
+
+    def test_the_capabilities_listed(self):
+        """Which capability puts an entitlement in the profile, as the developer services list them."""
+        asked, reply = [], [json.dumps({"data": [
+            {"id": "HEALTHKIT", "attributes": {"entitlements": [{"profileKey": "com.apple.developer.healthkit"}]}},
+            {"id": "GAME_CENTER", "attributes": {"entitlements": None}}]}).encode()]
+
+        class Http:
+            def post(self, url, headers, body):
+                asked.append((url.rsplit("/", 1)[1], headers["X-HTTP-Method-Override"], json.loads(body)["teamId"]))
+                return type("R", (), {"status": 200, "read": lambda self: reply[0]})()
+
+        p = portal.Portal(type("Gs", (), {"http": Http()})(), None)
+        p._headers = dict
+        self.assertEqual(p.capabilities("T"), {"com.apple.developer.healthkit": "HEALTHKIT"})
+        self.assertEqual(asked, [("capabilities", "GET", "T")])
+        for reply[0] in (b"<html>", b'{"errors": []}', b"[]"):
+            with self.assertRaises(portal.PortalError):
+                p.capabilities("T")
 
     def test_an_apple_tv_is_asked_for_as_one(self):
         """What registers a device and makes a profile names tvOS; the list of devices holds every kind."""

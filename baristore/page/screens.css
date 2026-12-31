@@ -320,6 +320,7 @@ body.typing #tabs { visibility: hidden; }
 .alert .acts .main { font-weight: 650; }
 .alert .acts .bad { color: var(--bad); }
 /* Sign with: the Apple ID and each enterprise certificate, a row each. */
+.gets p { margin: 8px 0 0; }
 .signers { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; text-align: start; }
 .signers .lab { padding: 0; font-size: 12.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .02em; margin: 6px 4px 0; }
 .signer { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; border-radius: 16px; background: var(--bg); text-align: start; }
