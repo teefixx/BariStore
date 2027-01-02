@@ -198,6 +198,9 @@ class Store(unittest.TestCase):
         listener = socket.create_server(("127.0.0.1", 0))
         port = listener.getsockname()[1]
 
+        pages = {b"/page": b"\n<!DOCTYPE html><html><title>Sign in</title></html>",
+                 b"/quota": b"<html><head><title>Google Drive - Quota exceeded</title></head></html>"}
+
         def serve():
             while True:
                 try:
@@ -210,6 +213,8 @@ class Store(unittest.TestCase):
                         conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(ipa) + ipa[:3000])
                     elif path == b"/cut.ipa":       # no length: only the zip's end tells
                         conn.sendall(b"HTTP/1.0 200 OK\r\n\r\n" + ipa[:3000])
+                    elif path in pages:             # a file host's page, HTTP 200 (issue 177)
+                        conn.sendall(b"HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n" + pages[path])
                     else:
                         conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
                                      % len(ipa) + ipa)
@@ -229,7 +234,9 @@ class Store(unittest.TestCase):
             good = hashlib.sha256(ipa).hexdigest()
             self.assertTrue(store.download(v("b.ipa", sha256=good.upper()), lambda d, t: None))
             for name, words, kw in (("short.ipa", "broke off", {}), ("cut.ipa", "not a whole IPA", {}),
-                                    ("c.ipa", "SHA-256", {"sha256": "00" * 32})):
+                                    ("c.ipa", "SHA-256", {"sha256": "00" * 32}),
+                                    ("page", "a web page, not an IPA", {"sha256": "00" * 32}),
+                                    ("quota", "Google Drive's download limit", {})):
                 with self.assertRaisesRegex(RuntimeError, words):
                     store.download(v(name, **kw), lambda d, t: None)
                 self.assertFalse(os.path.exists(store.cache_path(v(name, **kw))))
@@ -268,6 +275,46 @@ class Store(unittest.TestCase):
             asset["digest"] = ""
             with self.assertRaises(store.SourceError):
                 store.read_source(store.APPNEST_SOURCE)
+
+    def test_a_source_with_one_identifier_many_times(self):
+        """Issue 187: each entry is shown; names that differ in version numbers alone are one app, whose newest is its
+        update; an app installed before follows its own."""
+        def entry(name, version, date, file, id="com.v"):
+            return {"name": name, "bundleIdentifier": id, "versions": [
+                {"version": version, "date": date, "downloadURL": "https://x/%s.ipa" % file}]}
+        src = {"url": "https://s", "name": "S"}
+        plus = [entry("Plus (6.0.3) - v21.5", "21.5", "2026-12-22", "p3"), entry("Plus (6.0.2) - v21.4", "21.4", "2026-12-17", "p2")]
+        others = [entry("Plus (6.0.2) - iOS 16+", "21.3", "2026-12-20", "p16"), entry("Plus (6.0.2) - iOS 15+", "20.1", "2026-12-20", "p15")]
+        _, apps = store.parse_source({"apps": plus + others + [entry("Solo", "1", "2026-01-01", "solo", "com.solo")]}, src)
+        keys = [a["key"] for a in apps]
+        self.assertEqual(len(set(keys)), 5)
+        self.assertEqual((keys[0], keys[2], keys[4]), ("com.v#plus", "com.v#plus-ios-16", "com.solo"))
+        self.assertTrue(keys[1].startswith("com.v#plus#"))
+        # A newer one: the older takes a key of its own, the app's stays.
+        _, later = store.parse_source({"apps": [entry("Plus (6.1) - v21.6", "21.6", "2026-12-30", "p4")] + plus + others}, src)
+        self.assertEqual((later[0]["key"], later[1]["key"].startswith("com.v#plus#"), later[2]["key"]),
+                         ("com.v#plus", True, keys[1]))
+        # One app listed once a version keeps the identifier, as where an app is listed once.
+        _, same = store.parse_source({"apps": plus}, src)
+        self.assertEqual((same[0]["key"], same[1]["key"].startswith("com.v#")), ("com.v", True))
+
+        def moved(catalog, key, file):
+            return store.moved_key(catalog, install.Installed(bundle_id="com.v.T", original_id="com.v", store_key=key,
+                                                              source_url="https://x/%s.ipa" % file), "https://s")
+        self.assertEqual(moved(apps, "com.v", "p3"), "com.v#plus")
+        self.assertEqual(moved(later, "com.v", "p3"), "com.v#plus")         # its newer one is its update
+        self.assertEqual(moved(apps, "com.v", "p15"), "com.v#plus-ios-15")
+        self.assertIsNone(moved(apps, "com.v", "gone"))                     # not guessed
+        self.assertIsNone(moved(apps, "com.v#plus", "p3"))
+        self.assertIsNone(moved(apps, "com.v|Own.ipa", "p3"))
+        self.assertEqual(moved(same[:1], "com.v#plus", "gone"), "com.v")    # listed once again
+        a = app_mod.App()
+        a.i["catalog"] = later
+        install.save_installed([install.Installed(bundle_id="com.v.T", original_id="com.v", name="Plus", version="21.5",
+                                                  store_key="com.v", origin="https://s", source_url="https://x/p3.ipa")])
+        self.addCleanup(install.save_installed, [])
+        a.move_keys()
+        self.assertEqual([u["to"] for u in a.updates()], ["21.6"])
 
     def test_baristores_own_source(self):
         """BariStore's source (the altsource branch's apps.json, 1.4.3) gives
@@ -2292,6 +2339,29 @@ class Refreshes(unittest.TestCase):
         self.assertTrue(store.same_version("1.2.0", "45", "1.2.0 (45)"))
         self.assertFalse(store.same_version("1.3", "45", "1.2"))
         self.assertFalse(store.same_version("nightly", "", "1.2"))
+
+
+class RemoteEndpoint(unittest.TestCase):
+    def test_kept_once_the_device_is_reached(self):
+        from baristore.device import session
+        a, tried = app_mod.App(), []
+        self.addCleanup(state.save_settings, {"endpoint": ""})
+
+        def try_remote(host, port, record):
+            tried.append((host, port))
+            if host == "away":
+                raise session.OpenError(session.ENDPOINT_TUNNEL)
+        with patch.object(session, "try_remote", try_remote):
+            for bad, words in (("not a host", "Enter an IPv4 address"), ("away", "every TCP port")):
+                with self.assertRaisesRegex(app_mod.TaskError, words):
+                    a.set_endpoint(bad)
+                self.assertEqual(state.settings()["endpoint"], "")
+            a.set_endpoint(" 100.64.0.5:50000 ")
+            self.assertEqual(state.settings()["endpoint"], "100.64.0.5:50000")
+            self.assertFalse(a.page_task({"action": "install"}))        # no wait for a VPN, no Airplane Mode
+            a.set_endpoint("")
+            self.assertTrue(a.page_task({"action": "install"}))
+        self.assertEqual(tried, [("away", None), ("100.64.0.5", 50000)])
 
 
 class NetCase(unittest.TestCase):

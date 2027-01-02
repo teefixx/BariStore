@@ -166,6 +166,15 @@ Tailscale's or WireGuard's own app ([a GL.iNet router](https://github.com/Patric
 connection in a stack of its own and opens another one from there cannot: the device never sees the packet. Loon
 does so with a remote node, and without its IP rewrite.
 
+A reflector that answers at an address of its own, rather than at `10.7.0.1`, is named in **Options › Loopback VPN ›
+Remote endpoint**: an IPv4 address or a name, with the RemotePairing port if it is known. BariStore then uses it in place
+of the loopback VPN, for the pairing service and for the tunnel. Each session's tunnel has a port the device picks anew,
+so the endpoint must carry every TCP port unchanged: one forwarded port is not enough. It is kept only once the device
+was reached through it. The device still needs Wi-Fi.
+
+A VPN must not give the device `10.7.0.1` as its **own** address: what is sent there then never leaves the device, and its
+services refuse it. LocalDevVPN's tunnel IP is `10.7.1.1`, its device IP `10.7.0.1`.
+
 Before each connection BariStore checks both: Wi-Fi from `ifconfig` (an `en` interface with an IPv4 address: usually
 en0, on some devices en2; a-Shell can run it at any time, so joining Wi-Fi later needs no restart), then, at once,
 a datagram from a port of its own to that same port at `10.7.0.1` and a TCP connection to `10.7.0.1` on the port
@@ -228,8 +237,9 @@ A session stays open while BariStore runs and is checked before it is used again
   other way (each number texted or called, the devices, the same way again). An Apple ID with no second factor
   (`au=repair`) is signed in at once. Apple also asks for anisette data, the identity of the "computer" signing in,
   which an anisette server makes from a random identifier; it never sees your Apple ID. The sign-in names the app it
-  is for, as Xcode's does: since 2026-12-25 Apple answers one that names none with -20970. Apple then refuses many
-  new identities (-29004), so BariStore makes others until one is taken, which can take a few minutes.
+  is for, as Xcode's does: since 2026-12-25 Apple answers one that names none with -20970. Apple refuses identities
+  that come without a serial number (-29004), and since the turn of 2027 the one number most sideloading tools shared
+  (-20970), so each identity has a made-up one of its own.
 - **More than one Apple ID** (Options › Apple ID › Add another Apple ID; `accounts.py`): each keeps its own session,
   team, key and identity. The one in use signs what you install; every app is refreshed, updated and replaced with the one that signed it.
 - **Developer services**, the free provisioning Xcode uses: BariStore registers the device, gets a development

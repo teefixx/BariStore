@@ -25,6 +25,7 @@ import json
 import os
 import plistlib
 import re
+import secrets
 import threading
 import time
 import uuid
@@ -325,10 +326,16 @@ def advertised_for(client, server, claim):
     raise Unusable(words(first is not None and not isinstance(first, Unanswered))) from first
 
 
-# The serial number a new identity is made with, as iLoader and SideStore's users send it; no real Mac's (the fourth
-# character of one is a letter). Apple refuses most identities made without one (gsa.MISMATCH). Measured on 2026-12-29
-# on three servers: 18 of 18 taken with it, 0 of 15 without it or with it at the sign-in only.
-SERIAL = "C02000000000"
+# A Mac sends its serial number with its identity, and Apple refuses most identities made without one (gsa.MISMATCH).
+# Every sideloader sent this same one until Apple stopped taking it at a sign-in (by 2027-01-01, issues 188 and 190: -20970
+# for every account). So each identity has one of its own, made up in the form Macs have had since 2021, and keeps it.
+# Measured on 2027-01-01 on three servers: 12 of 12 identities made so were taken. One made with SHARED is taken with
+# another number, so nobody signs in again for it (renew_serial).
+SHARED = "C02000000000"
+
+
+def new_serial():
+    return "".join(secrets.choice("0123456789CDFGHJKLMNPQRTVWXY") for _ in range(10))
 
 
 class Headers:
@@ -341,11 +348,18 @@ class Headers:
                 ("X-Apple-I-MD-M", self.machine_id)] + serial_pairs(self.serial)
 
     def cpd(self):
-        """The cpd ("client provided data") dictionary GrandSlam requests carry."""
+        """The cpd ("client provided data") dictionary GrandSlam requests carry, with what Apple's own sign-in says of
+        the device there. Its routing info stays out: one that is not the identity's own is refused (-22405)."""
         d = {"bootstrap": "true", "icscrec": "true", "loc": "en_US", "pbe": "false", "prkgen": "true",
-             "svct": "iCloud"}
+             "svct": "iCloud", "X-Apple-I-Client-Time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+             "X-Apple-I-TimeZone": "UTC", "X-Apple-Locale": "en_US",
+             "X-Apple-I-MD-LU": local_user(uuid.UUID(self.device_id).bytes)}
         d.update(dict(self.pairs()))
         return d
+
+
+def local_user(keychain_id):
+    return hashlib.sha256(keychain_id).hexdigest()
 
 
 def serial_pairs(serial):
@@ -360,7 +374,7 @@ class Anisette:
         self.account = state.account        # whose identity it is (accounts.py)
         self.keychain_id = os.urandom(16)
         self.adi_pb = None
-        self.serial = SERIAL      # what it was made with, and signs in with: "" for one from before 1.7.5
+        self.serial = new_serial()      # "": an identity from before 1.7.5, which Apple takes without one
         try:
             with open(self.state_path(), "rb") as f:
                 d = plistlib.load(f)
@@ -389,11 +403,18 @@ class Anisette:
         return str(uuid.UUID(bytes=self.keychain_id))
 
     def local_user(self):
-        return hashlib.sha256(self.keychain_id).hexdigest()
+        return local_user(self.keychain_id)
 
-    def forget(self, serial=SERIAL):
-        """The next one is made with `serial`."""
-        self.keychain_id, self.adi_pb, self.serial = os.urandom(16), None, serial
+    def renew_serial(self):
+        """Gives an identity made with SHARED a number of its own: whether it had that one."""
+        if self.serial != SHARED:
+            return False
+        self.serial = new_serial()
+        self._save()
+        return True
+
+    def forget(self):
+        self.keychain_id, self.adi_pb, self.serial = os.urandom(16), None, new_serial()
         try:
             os.remove(self.state_path())
         except OSError:

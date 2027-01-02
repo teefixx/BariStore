@@ -365,6 +365,29 @@ pairing is tried three times (a device restored from another one needs it).
   the file whose SHA-256 the repository lists (1.6.9).
 - A row's words wrap before they are cut (owner, 2026-12-23): check long names at 320 px.
 
+## 1.7.7 (signing in confirmed on a device, the rest untested)
+
+- **Each anisette identity has a serial number of its own** (issues 188, 190; `anisette.new_serial`): since 2027-01-01 Apple
+  answers the number every sideloader shared (`SHARED`) with -20970 for every address. Measured at Apple that day on three
+  servers: ten characters of Apple's alphabet 12 of 12 taken, the shared one 0, none -29004. An identity made with the shared
+  one goes on with another (`renew_serial`), so nobody signs in again. BariStore's own app name is taken: it stays (pull
+  request 189 put it down to the name, and had iLoader's next shared number). The requests say what Apple's own say (`gsa.cpd`), but for the
+  routing info (-22405 where it is not the identity's). How to tell a refused client from an unknown address without an account:
+  `NOBODY` gets -1 once Apple looks for the account, -20970 before (`refuses_all`); a made-up `@icloud.com` shows -29004.
+  The owner signed in with it on 2027-01-01.
+- **One identifier many times in a source** (issue 187; `store._tell_apart`): each is an app of its own; names that differ in
+  version numbers alone are one app, whose newest is its update. Installed ones move to their key once (`moved_key`).
+- **A page that went black** (issue 186; `Web.watch`): the own view is looked at with no stop seen too, once it asks nothing for
+  8 s with a-Shell in front (`Bridge.active`).
+- **Room under the page** (issue 185, iOS 18.7; `Bridge.fit`): measured 84 pt, most likely a bar of a-Shell's keyboard in the
+  `keyboardLayoutGuide`; not proven. Only a page that finds the room asks for it.
+- **A VPN whose own address is 10.7.0.1** (issue 184) is said, in place of "Restart the device". **A web page in place of an IPA**
+  (issue 177: Google Drive's limit, HTTP 200) too.
+- **Remote endpoint** (issue 179; owner; `session.remote`): tried before it is kept; its dynamic ports are never searched. Wi-Fi only.
+- **Wi-Fi on en2** (issues 30, 180; owner, 2027-01-01): not planned. Pair-verify works and the device opens its tunnel's port, and no
+  connection to it arrives ("Did not receive a connection from host within 15 seconds"), with SideStore too. No project has a
+  fix that was proven.
+
 ## 1.7.6 (Open with a-Shell confirmed, the rest untested on device)
 
 - **Open with a-Shell** (issue 168; Options, off at first; owner: a switch, never a command to type): `baristore --opening` in
@@ -386,11 +409,9 @@ pairing is tried three times (a device restored from another one needs it).
 
 ## 1.7.5 (untested on device)
 
-- **A new anisette identity is made with a serial number** (issue 167; `anisette.SERIAL`, SideInstaller 2.7.3 and iLoader
-  2.4.7 found it): Apple refuses those made without one with -29004, and 1.7.4 went through 40 of them, 4 s each, which
-  looked endless. Measured at Apple with made-up `@icloud.com` addresses (`@example.com` gets -1 before the identity is
-  looked at, so it shows nothing here). It is kept with the identity: one from before goes on without, nobody signs in
-  again. Two refused with it, and the next are made without; ten in all (`gsa.IDENTITIES`).
+- **A new anisette identity is made with a serial number** (issue 167; SideInstaller 2.7.3 and iLoader 2.4.7 found it): Apple
+  refuses those made without one with -29004. It is kept with the identity; one from before goes on without. Ten identities
+  in all (`gsa.IDENTITIES`). Which number: § 1.7.7.
 - **Top supporters** lists 20 (owner). Its Worker is `barismd-supporters`: it and the Buy Me a Coffee levels are for all of the
   owner's projects.
 - A right password refused with -22406 (SideInstaller 282) is something else; its cause is not known.

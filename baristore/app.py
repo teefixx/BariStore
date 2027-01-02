@@ -718,10 +718,11 @@ class App:
 
     @staticmethod
     def page_task(asked):
-        """Whether `asked` (a task's request) is one the page started: a
-        Shortcut's command and an overridden endpoint ask for Wi-Fi."""
+        """Whether `asked` (a task's request) is one the page started and may
+        wait for the user: a Shortcut's command and another endpoint than the
+        loopback VPN's ask for Wi-Fi."""
         return bool(isinstance(asked, dict) and asked.get("action") and not asked.get("command")
-                    and not session_mod.override_endpoint())
+                    and not session_mod.override_endpoint() and not session_mod.remote())
 
     def mobile_data(self, near=False):
         """Off Wi-Fi a task the page started asks once whether to go on on
@@ -936,7 +937,8 @@ class App:
                 if t and not t["done"]:
                     t["step"], t["progress"] = session_mod.SEARCHING % pct, pct
         where = session_mod.endpoint(searching, wait)
-        return _bounded(lambda: session_mod.Session(record, where), 45, session_mod.NO_ANSWER,
+        elsewhere = session_mod.remote() is not None
+        return _bounded(lambda: session_mod.Session(record, where, elsewhere=elsewhere), 45, session_mod.NO_ANSWER,
                         lambda late: late.close())
 
     def _drop_session(self, wait=True):
@@ -1191,6 +1193,7 @@ class App:
                     self.refresh_again = False
                 try:
                     self.show_built(store.refresh())
+                    self.move_keys()
                     if store.offline():
                         from . import doctor
                         # Issue 60: what the network is when no source's address is found.
@@ -1249,6 +1252,25 @@ class App:
                 self.index_catalog(built.catalog)
                 self.i["catalog"], self.i["news"], self.built_gen = built.catalog, built.news, built.gen
             self.i["catalog_rev"] += 1
+
+    def move_keys(self):
+        """The installed apps whose source lists their identifier otherwise now: the key their updates are looked for
+        under (store.moved_key). Not while a task runs, which writes the list too: at the next refresh then."""
+        if not self.busy_lock.acquire(blocking=False):
+            return
+        try:
+            with self.lock:
+                catalog = self.i["catalog"]
+            entries, moved = install.installed(), 0
+            for e in entries:
+                key = store.moved_key(catalog, e, self.origin(e))
+                if key:
+                    e.store_key, moved = key, moved + 1
+            if moved:
+                install.save_installed(entries)
+                log("store: %d app(s) follow their own entry among those of one identifier" % moved)
+        finally:
+            self.busy_lock.release()
 
     def check_updates(self):
         """My Apps › Updates › Check: every source again, and whether a newer
@@ -1364,6 +1386,27 @@ class App:
         log("proxy: connected, GitHub %s" % ("answers" if github else "does not answer"))
         self.refresh_catalog()
         return "The proxy is connected." if github else "The proxy is connected, but GitHub does not answer through it."
+
+    def set_endpoint(self, address):
+        """Options › Loopback VPN › Remote endpoint: kept once the device is
+        reached through it (before pairing: its pairing service); "" goes back to
+        the loopback VPN."""
+        address = address.strip()
+        if address:
+            try:
+                host, port = session_mod.remote_address(address)
+            except ValueError:
+                raise TaskError("Enter an IPv4 address or a name, such as 100.64.0.5 or 100.64.0.5:49152.")
+            if self.busy():
+                raise TaskError("BariStore is busy with another task: try again once it ends.")
+            try:
+                _bounded(lambda: session_mod.try_remote(host, port, flow.load_record()), 45, session_mod.NO_ENDPOINT)
+            except session_mod.OpenError as e:
+                raise TaskError(str(e))
+            log("device: a remote endpoint in place of the loopback VPN")
+        self._drop_session()
+        state.save_settings({"endpoint": address})
+        return "The remote endpoint is connected." if address else ""
 
     def set_anisette(self, url):
         """Options › Anisette server: "" for automatic, else one of

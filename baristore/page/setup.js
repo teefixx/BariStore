@@ -289,8 +289,38 @@ VIEWS.loopback = (p) => {
       ${p.manual ? `<div class="open"><p>${t("In Clash Mi, Add Profile Link:")}</p>
         <div class="cmd"><code dir="ltr">${esc(S.loopback_profile).replace(/([^/])\/(?=[^/])/g, "$1/<wbr>")}</code><button class="get" onclick="copyText(S.loopback_profile)">${t("Copy")}</button></div>
         <p class="muted">${t("LocalDevVPN, or another loopback VPN you already have, works too.")}</p></div>` : ""}</div>
-    ${foot(t("This profile uses no proxy: what is not for 10.7.0.1 goes straight out."))}`);
+    ${foot(t("This profile uses no proxy: what is not for 10.7.0.1 goes straight out."))}
+    <div class="card ics" style="margin-top:22px">${navRow("push({kind:'endpoint'})", sq("globe", COLOURS.slate), t("Remote endpoint"),
+      S.settings.endpoint ? `<bdi dir="ltr">${esc(S.settings.endpoint)}</bdi>` : t("Off"))}</div>`);
 };
+/** A reflector on another machine in place of the loopback VPN (issue 179): kept once the device is reached through it. */
+VIEWS.endpoint = (p) => {
+  const now = S.settings.endpoint, busy = p.busy ? "disabled" : "";
+  const error = p.error ? `<div class="notice bad">${esc(tr(p.error))}</div>` : "";
+  const about = foot(t("For a loopback that runs on another machine, such as a router or a server reached over a VPN. It has to hand back every TCP port to this device, not one alone. The device still needs Wi-Fi."));
+  if (now) return pageHtml(t("Remote endpoint"), `<div class="card ics"><div class="li">${sq("globe", COLOURS.slate)}
+      <div class="grow ell"><bdi dir="ltr">${esc(now)}</bdi></div>
+      <button class="get iconbtn danger" aria-label="${t("Remove")}" ${busy} onclick="setEndpoint('')">${ic("trash")}</button></div></div>${about}${error}`);
+  return pageHtml(t("Remote endpoint"), `<div class="card"><input class="field" id="endpoint" autocapitalize="none" autocorrect="off" spellcheck="false"
+      inputmode="url" dir="ltr" placeholder="100.64.0.5:49152" aria-label="${t("Remote endpoint")}" ${busy} value="${esc(p.address || "")}"
+      oninput="cur().address = this.value" onkeydown="if(event.key==='Enter')setEndpoint(this.value)"></div>
+    ${foot(t("The port is optional: BariStore finds it."))}${about}${error}
+    <div class="btns"><button class="btn" ${busy} onclick="setEndpoint($('#endpoint').value)">${p.busy ? t("Checking…") : t("Connect")}</button></div>`);
+};
+async function setEndpoint(address) {
+  const p = cur();
+  if (p.busy) return;
+  letFocusGo();
+  p.busy = true;
+  p.error = "";
+  render();
+  const r = await act("endpoint", { address });
+  p.busy = false;
+  if (r.ok) p.address = "";
+  else p.error = r.message;
+  if (r.message && (r.ok || cur() !== p)) toast(r.message, !r.ok);
+  render();
+}
 function openOut(url) { act("open_link", { url }).then((r) => { if (!r.ok || !r.message) toast(r.message || "Safari did not open.", true); }); }
 function addClashMiProfile() {
   act("clashmi_profile").then((r) => { if (!r.ok || !r.message) toast(r.message || "Clash Mi did not open. Get it from the App Store first.", true); });

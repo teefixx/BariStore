@@ -1,4 +1,110 @@
 {
+ "1.7.7": {
+  "en": [
+   "Signing in with an Apple ID works again after Apple's latest change.",
+   "A source that lists an app in several variants shows every one of them, and updates follow the variant you installed.",
+   "A page that turned black while a-Shell was in the background comes back by itself.",
+   "The page fills the screen again on iPhones where a gap stayed under the tab bar.",
+   "Options › Loopback VPN › Remote endpoint uses a loopback on another machine, such as your router.",
+   "Clearer messages when a download is a web page, and when the VPN's own address is in the way."
+  ],
+  "es": [
+   "Iniciar sesión con un ID de Apple vuelve a funcionar tras el último cambio de Apple.",
+   "Una fuente que ofrece una app en varias variantes las muestra todas, y las actualizaciones siguen la variante que instalaste.",
+   "Una página que se quedó en negro con a-Shell en segundo plano vuelve sola.",
+   "La página vuelve a llenar la pantalla en los iPhone donde quedaba un hueco bajo la barra de pestañas.",
+   "Opciones › VPN loopback › Punto de conexión remoto usa un loopback en otra máquina, como tu router.",
+   "Mensajes más claros cuando una descarga es una página web y cuando la propia dirección de la VPN estorba."
+  ],
+  "pt": [
+   "Iniciar sessão com um ID Apple volta a funcionar após a última mudança da Apple.",
+   "Uma fonte que oferece um app em várias variantes mostra todas, e as atualizações seguem a variante que você instalou.",
+   "Uma página que ficou preta com o a-Shell em segundo plano volta sozinha.",
+   "A página volta a preencher a tela nos iPhones em que sobrava um espaço sob a barra de abas.",
+   "Opções › VPN loopback › Ponto de acesso remoto usa um loopback em outra máquina, como seu roteador.",
+   "Mensagens mais claras quando um download é uma página da web e quando o endereço da própria VPN atrapalha."
+  ],
+  "fr": [
+   "La connexion avec un compte Apple fonctionne de nouveau après le dernier changement d’Apple.",
+   "Une source qui propose une app en plusieurs variantes les affiche toutes, et les mises à jour suivent la variante installée.",
+   "Une page devenue noire pendant qu’a-Shell était en arrière-plan revient d’elle-même.",
+   "La page remplit de nouveau l’écran sur les iPhone où un vide restait sous la barre d’onglets.",
+   "Options › VPN loopback › Point d’accès distant utilise un loopback sur une autre machine, comme votre routeur.",
+   "Des messages plus clairs quand un téléchargement est une page web et quand l’adresse du VPN lui-même gêne."
+  ],
+  "it": [
+   "L'accesso con un Apple ID funziona di nuovo dopo l'ultima modifica di Apple.",
+   "Una sorgente che offre un'app in più varianti le mostra tutte, e gli aggiornamenti seguono la variante installata.",
+   "Una pagina diventata nera mentre a-Shell era in background torna da sola.",
+   "La pagina riempie di nuovo lo schermo sugli iPhone dove restava uno spazio sotto la barra dei pannelli.",
+   "Opzioni › VPN di loopback › Endpoint remoto usa un loopback su un'altra macchina, come il tuo router.",
+   "Messaggi più chiari quando un download è una pagina web e quando l'indirizzo della VPN stessa è d'intralcio."
+  ],
+  "nl": [
+   "Aanmelden met een Apple ID werkt weer na de laatste wijziging van Apple.",
+   "Een bron die een app in meerdere varianten aanbiedt, toont ze allemaal, en updates volgen de variant die je installeerde.",
+   "Een pagina die zwart werd terwijl a-Shell op de achtergrond stond, komt vanzelf terug.",
+   "De pagina vult het scherm weer op iPhones waar een lege strook onder de tabbalk bleef.",
+   "Opties › Loopback-VPN › Extern eindpunt gebruikt een loopback op een andere machine, zoals je router.",
+   "Duidelijkere meldingen als een download een webpagina is en als het eigen adres van de VPN in de weg zit."
+  ],
+  "tr": [
+   "Apple Kimliği ile giriş, Apple'ın son değişikliğinden sonra yeniden çalışıyor.",
+   "Bir uygulamayı birkaç çeşidiyle sunan kaynakta hepsi görünür; güncellemeler yüklediğiniz çeşidi izler.",
+   "a-Shell arka plandayken kararan sayfa kendiliğinden geri gelir.",
+   "Sekme çubuğunun altında boşluk kalan iPhone'larda sayfa yeniden ekranı doldurur.",
+   "Seçenekler › Loopback VPN › Uzak uç nokta, yönlendiriciniz gibi başka bir makinedeki loopback'i kullanır.",
+   "İndirilen dosya bir web sayfasıysa veya VPN'in kendi adresi engelse iletiler artık daha açık."
+  ],
+  "vi": [
+   "Đăng nhập bằng Apple ID hoạt động trở lại sau thay đổi mới nhất của Apple.",
+   "Nguồn cung cấp một ứng dụng với nhiều biến thể sẽ hiện tất cả, và bản cập nhật đi theo biến thể bạn đã cài.",
+   "Trang bị đen khi a-Shell ở nền sẽ tự trở lại.",
+   "Trang lại lấp đầy màn hình trên những iPhone còn khoảng trống dưới thanh tab.",
+   "Tùy chọn › Loopback VPN › Điểm cuối từ xa dùng loopback trên máy khác, chẳng hạn bộ định tuyến của bạn.",
+   "Thông báo rõ hơn khi tệp tải về là trang web và khi chính địa chỉ của VPN gây cản trở."
+  ],
+  "ru": [
+   "Вход с Apple ID снова работает после последнего изменения Apple.",
+   "Источник, где приложение есть в нескольких вариантах, показывает их все, а обновления следуют за установленным вариантом.",
+   "Страница, почерневшая, пока a-Shell был в фоне, возвращается сама.",
+   "Страница снова заполняет экран на iPhone, где под панелью вкладок оставалась пустая полоса.",
+   "Параметры › Loopback VPN › Удаленная точка использует loopback на другой машине, например на вашем роутере.",
+   "Более понятные сообщения, если загрузилась веб-страница или мешает собственный адрес VPN."
+  ],
+  "ar": [
+   "عاد تسجيل الدخول باستخدام معرف Apple إلى العمل بعد التغيير الأخير من Apple.",
+   "المصدر الذي يقدم تطبيقًا بعدة نسخ مختلفة يعرضها كلها، وتتبع التحديثات النسخة التي ثبّتها.",
+   "الصفحة التي اسودّت أثناء وجود a-Shell في الخلفية تعود من تلقاء نفسها.",
+   "تملأ الصفحة الشاشة من جديد على أجهزة iPhone التي بقي فيها فراغ أسفل شريط علامات التبويب.",
+   "الخيارات › Loopback VPN › نقطة نهاية بعيدة تستخدم حلقة loopback على جهاز آخر، مثل الموجّه لديك.",
+   "رسائل أوضح عندما يكون التنزيل صفحة ويب، وعندما يعترض عنوان VPN نفسه الطريق."
+  ],
+  "zh": [
+   "在 Apple 最近的更改之后，Apple ID 登录恢复正常。",
+   "软件源以多个变体提供同一 App 时会全部显示，更新会跟随你安装的变体。",
+   "a-Shell 在后台时变黑的页面会自行恢复。",
+   "在标签栏下方留有空隙的 iPhone 上，页面重新填满屏幕。",
+   "选项 › Loopback VPN › 远程端点可使用其他机器上的回环，例如你的路由器。",
+   "当下载到的是网页，或 VPN 自身的地址造成阻碍时，提示更清楚。"
+  ],
+  "zh-Hant": [
+   "在 Apple 最近的變更之後，Apple ID 登入恢復正常。",
+   "來源以多個變體提供同一 App 時會全部顯示，更新會跟隨你安裝的變體。",
+   "a-Shell 在背景時變黑的頁面會自行恢復。",
+   "在標籤列下方留有空隙的 iPhone 上，頁面重新填滿螢幕。",
+   "選項 › Loopback VPN › 遠端端點可使用其他機器上的回送，例如你的路由器。",
+   "當下載到的是網頁，或 VPN 自身的位址造成阻礙時，提示更清楚。"
+  ],
+  "ja": [
+   "Appleの最近の変更で使えなくなっていたApple IDでのサインインが、再びできるようになりました。",
+   "1つのアプリを複数の種類で配布するソースで、すべてが表示されます。アップデートはインストールした種類に従います。",
+   "a-Shellがバックグラウンドにある間に黒くなったページが自動で戻ります。",
+   "タブバーの下にすき間が残っていたiPhoneで、ページが再び画面全体に表示されます。",
+   "オプション › Loopback VPN › リモートエンドポイントで、ルーターなど別のマシンのループバックを使えます。",
+   "ダウンロードがWebページだったときや、VPN自身のアドレスが妨げになるときのメッセージがわかりやすくなりました。"
+  ]
+ },
  "1.7.6": {
   "en": [
    "Options › Open with a-Shell starts BariStore whenever a-Shell opens.",

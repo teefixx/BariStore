@@ -293,7 +293,7 @@ VIEWS.shortcuts = (p) => {
     : `<li class="plain"><div class="muted small">${t("Install an app first.")}</div></li>`;
   const picker = pick ? `<select class="pick" onchange="cur().app=this.value;render()" aria-label="${t("App")}">${opts(apps)}
     ${inLc.length ? `<optgroup label="${t("In LiveContainer")}">${opts(inLc)}</optgroup>` : ""}</select>${profile(pick.id)}` : "";
-  return pageHtml(t("Shortcuts"), `<div class="sclist">
+  return pageHtml(t("Shortcuts"), `<p class="foot" style="padding-top:0">${t("These are guides, not settings: nothing here turns on by itself. Make each one in the Shortcuts app.")}</p><div class="sclist">
     ${moduleShortcuts(card, runLong, long)}
         ${card("home", t("BariStore on the Home Screen"), esc(APP),
       `${vpn(t("Optional: then it needs no tap. Set VPN: Connect, Clash Mi."))}${run("baristore", "Yes")}`,

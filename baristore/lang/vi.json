@@ -1211,5 +1211,18 @@
  "No app opened {0}. Is it installed?": "Không có ứng dụng nào mở {0}. Ứng dụng đã được cài đặt chưa?",
  "Sending to {0}": "Đang gửi đến {0}",
  "Sent to {0}": "Đã gửi đến {0}",
- "Couldn't send to {0}": "Không thể gửi đến {0}"
+ "Couldn't send to {0}": "Không thể gửi đến {0}",
+ "Enter an IPv4 address or a name, such as 100.64.0.5 or 100.64.0.5:49152.": "Nhập một địa chỉ IPv4 hoặc một tên, chẳng hạn 100.64.0.5 hoặc 100.64.0.5:49152.",
+ "For a loopback that runs on another machine, such as a router or a server reached over a VPN. It has to hand back every TCP port to this device, not one alone. The device still needs Wi-Fi.": "Dành cho loopback chạy trên máy khác, chẳng hạn bộ định tuyến hoặc máy chủ truy cập qua VPN. Nó phải trả mọi cổng TCP về thiết bị này, không chỉ một cổng. Thiết bị vẫn cần Wi-Fi.",
+ "Remote endpoint": "Điểm cuối từ xa",
+ "The port is optional: BariStore finds it.": "Cổng là tùy chọn: BariStore sẽ tìm.",
+ "These are guides, not settings: nothing here turns on by itself. Make each one in the Shortcuts app.": "Đây là hướng dẫn, không phải cài đặt: không có gì ở đây tự bật. Hãy tạo từng phím tắt trong ứng dụng Phím tắt.",
+ "The loopback VPN gives the device 10.7.0.1 as its own address, so nothing comes back from it. Set its tunnel IP to 10.7.1.1 (LocalDevVPN), or use Clash Mi.": "Loopback VPN gán 10.7.0.1 làm địa chỉ của chính thiết bị nên không có gì quay lại từ đó. Hãy đặt IP đường hầm thành 10.7.1.1 (LocalDevVPN) hoặc dùng Clash Mi.",
+ "The remote endpoint does not answer. Check its address and the VPN that leads to it.": "Điểm cuối từ xa không phản hồi. Hãy kiểm tra địa chỉ của nó và VPN dẫn đến nó.",
+ "The device's pairing service does not answer at the remote endpoint. Check its port, or restart the device and try again.": "Dịch vụ ghép đôi của thiết bị không phản hồi tại điểm cuối từ xa. Hãy kiểm tra cổng, hoặc khởi động lại thiết bị rồi thử lại.",
+ "The remote endpoint does not carry the device's other ports. It has to pass every TCP port, unchanged.": "Điểm cuối từ xa không chuyển các cổng khác của thiết bị. Nó phải cho mọi cổng TCP đi qua mà không thay đổi.",
+ "The remote endpoint is connected.": "Điểm cuối từ xa đã kết nối.",
+ "Google Drive's download limit for this file is reached. Try again in a day.": "Đã đạt giới hạn tải xuống của Google Drive cho tệp này. Hãy thử lại sau một ngày.",
+ "The download is a web page, not an IPA. Tell the source's owner.": "Tệp tải về là một trang web, không phải IPA. Hãy báo cho chủ nguồn.",
+ "Apple refused the sign-in without looking at the Apple ID ({0}). Update BariStore, or try again later.": "Apple đã từ chối đăng nhập mà không xem Apple ID ({0}). Hãy cập nhật BariStore hoặc thử lại sau."
 }

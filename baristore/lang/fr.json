@@ -1274,5 +1274,18 @@
  "No app opened {0}. Is it installed?": "Aucune app n’a ouvert {0}. Est-elle installée ?",
  "Sending to {0}": "Envoi à {0}",
  "Sent to {0}": "Envoyé à {0}",
- "Couldn't send to {0}": "Impossible d’envoyer à {0}"
+ "Couldn't send to {0}": "Impossible d’envoyer à {0}",
+ "Enter an IPv4 address or a name, such as 100.64.0.5 or 100.64.0.5:49152.": "Saisissez une adresse IPv4 ou un nom, comme 100.64.0.5 ou 100.64.0.5:49152.",
+ "For a loopback that runs on another machine, such as a router or a server reached over a VPN. It has to hand back every TCP port to this device, not one alone. The device still needs Wi-Fi.": "Pour un loopback qui fonctionne sur une autre machine, comme un routeur ou un serveur joint par VPN. Il doit renvoyer tous les ports TCP à cet appareil, pas un seul. L’appareil a toujours besoin du Wi-Fi.",
+ "Remote endpoint": "Point d’accès distant",
+ "The port is optional: BariStore finds it.": "Le port est facultatif : BariStore le trouve.",
+ "These are guides, not settings: nothing here turns on by itself. Make each one in the Shortcuts app.": "Ce sont des guides, pas des réglages : rien ici ne s’active tout seul. Créez chacun d’eux dans l’app Raccourcis.",
+ "The loopback VPN gives the device 10.7.0.1 as its own address, so nothing comes back from it. Set its tunnel IP to 10.7.1.1 (LocalDevVPN), or use Clash Mi.": "Le VPN loopback donne à l’appareil 10.7.0.1 comme sa propre adresse, donc rien n’en revient. Réglez son IP de tunnel sur 10.7.1.1 (LocalDevVPN) ou utilisez Clash Mi.",
+ "The remote endpoint does not answer. Check its address and the VPN that leads to it.": "Le point d’accès distant ne répond pas. Vérifiez son adresse et le VPN qui y mène.",
+ "The device's pairing service does not answer at the remote endpoint. Check its port, or restart the device and try again.": "Le service de jumelage de l’appareil ne répond pas au point d’accès distant. Vérifiez son port, ou redémarrez l’appareil et réessayez.",
+ "The remote endpoint does not carry the device's other ports. It has to pass every TCP port, unchanged.": "Le point d’accès distant ne transporte pas les autres ports de l’appareil. Il doit laisser passer tous les ports TCP, sans les modifier.",
+ "The remote endpoint is connected.": "Le point d’accès distant est connecté.",
+ "Google Drive's download limit for this file is reached. Try again in a day.": "La limite de téléchargement de Google Drive pour ce fichier est atteinte. Réessayez dans un jour.",
+ "The download is a web page, not an IPA. Tell the source's owner.": "Le téléchargement est une page web, pas un IPA. Prévenez le responsable de la source.",
+ "Apple refused the sign-in without looking at the Apple ID ({0}). Update BariStore, or try again later.": "Apple a refusé la connexion sans examiner le compte Apple ({0}). Mettez BariStore à jour ou réessayez plus tard."
 }

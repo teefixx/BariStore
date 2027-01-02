@@ -25,6 +25,8 @@
 .lock .ds { color: var(--muted); font-size: 13.5px; }
 .card .lock { padding: 9px 16px; }
 .card .lock + .lock::before { inset-inline-start: 84px; }
+/* A source's variants of an app differ at their names' ends (issue 187). */
+.card .lock .nm { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 .chiprow { gap: 8px; padding: 2px 20px 10px; scroll-snap-type: none; }
 .chiprow button { flex: none; padding: 7px 14px; border-radius: 999px; background: var(--chip); font-size: 14px; font-weight: 600; color: var(--muted);
   transition: background-color .2s, color .2s; }

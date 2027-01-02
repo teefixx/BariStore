@@ -129,7 +129,10 @@ class Scene(Obj):
 
 class App(Obj):
     def __init__(self):
-        super().__init__(scenes=[], activated=[], destroyed=[])
+        super().__init__(scenes=[], activated=[], destroyed=[], state=0)
+
+    def applicationState(self):
+        return self.state
 
     def connectedScenes(self):
         return list(self.scenes)
@@ -175,6 +178,12 @@ class Constraint(Obj):
     def setActive_(self, on):
         self.active = on
 
+    def firstItem(self):
+        return self.a.owner
+
+    def firstAttribute(self):
+        return {"topAnchor": 3, "bottomAnchor": 4, "leadingAnchor": 5, "trailingAnchor": 6}[self.a.name]
+
 
 class Anchor(Obj):
     def __init__(self, owner, name):
@@ -182,12 +191,12 @@ class Anchor(Obj):
 
     def constraintEqualToAnchor_(self, other):
         fix = Constraint(self, other)
-        self.owner.constraints.append(fix)
+        self.owner.fixes.append(fix)
         return fix
 
 
 def anchored(obj):
-    obj.constraints = []
+    obj.fixes = []
     for name in ("topAnchor", "leadingAnchor", "trailingAnchor", "bottomAnchor"):
         setattr(obj, name, (lambda a: lambda: a)(Anchor(obj, name)))
 
@@ -216,6 +225,12 @@ class Contents(Anchored):
 
     def keyboardLayoutGuide(self):
         return self.guide
+
+    def window(self):
+        return self.in_window
+
+    def constraints(self):
+        return [c for v in self.subviews for c in v.fixes if c.active]
 
     def addSubview_(self, view):
         self.subviews.append(view)
@@ -268,6 +283,7 @@ class Root(Obj):
 
     def presentViewController_animated_completion_(self, vc, animated, completion):
         self.runtime.events.append("present")
+        vc.contents.in_window = self.runtime.window
         vc.presenter, self.presented = self, vc
 
 
@@ -411,7 +427,7 @@ class BridgeTest(unittest.TestCase):
         self.assertTrue(self.b.start(URL))
         self.assertFalse(self.wv.swipes)                # the edges are the page's own swipe, everywhere
         self.assertTrue(self.nav.hidden)
-        self.assertEqual(self.b.state(), {"on": True, "own": False, "edges": True})
+        self.assertEqual(self.b.state(), {"on": True, "own": False, "pinned": False, "edges": True})
         self.assertFalse(changed(self.terminal))        # a window that shows another page is left as it is
         self.assertTrue(self.b.start(URL))              # asked again: nothing more
         self.assertFalse(self.wv.swipes)
@@ -502,7 +518,7 @@ class BridgeTest(unittest.TestCase):
     def test_no_bar_found(self):
         self.wv.up = None
         self.assertTrue(self.b.start(URL))
-        self.assertEqual(self.b.state(), {"on": True, "own": False, "edges": True})
+        self.assertEqual(self.b.state(), {"on": True, "own": False, "pinned": False, "edges": True})
 
     def test_shown_reload_and_windows(self):
         self.assertFalse(self.b.shown())
@@ -725,7 +741,7 @@ class BridgeTest(unittest.TestCase):
                          or b.clear_history())
         self.assertFalse(b.to_window("w1", "w2"))
         b.stop(to_terminal=True)
-        self.assertEqual(b.state(), {"on": False, "own": False, "edges": False})
+        self.assertEqual(b.state(), {"on": False, "own": False, "pinned": False, "edges": False})
         self.assertEqual(bridge.context(), "")
 
 
@@ -746,7 +762,7 @@ class OwnViewTest(unittest.TestCase):
         self.assertTrue(self.b.present(URL, "w1", "dark"))
         vc = self.own()
         view, wv = vc.contents, vc.contents.subviews[0]
-        self.assertEqual(self.b.state(), {"on": True, "own": True, "edges": True})
+        self.assertEqual(self.b.state(), {"on": True, "own": True, "pinned": False, "edges": True})
         self.assertEqual(self.rt.window.ended, 1)               # the terminal's keyboard goes
         self.assertEqual(wv.loaded, URL)
         self.assertEqual((wv.sent["setTranslatesAutoresizingMaskIntoConstraints_"], wv.sent["setOpaque_"]), (False, False))
@@ -757,8 +773,8 @@ class OwnViewTest(unittest.TestCase):
         self.assertEqual(view.guide.sent, {"bottom": False})
         want = [("topAnchor", view.topAnchor()), ("leadingAnchor", view.leadingAnchor()),
                 ("trailingAnchor", view.trailingAnchor()), ("bottomAnchor", view.guide.topAnchor())]
-        self.assertEqual([(c.a.name, c.b) for c in wv.constraints], want)
-        self.assertTrue(all(c.active for c in wv.constraints))
+        self.assertEqual([(c.a.name, c.b) for c in wv.fixes], want)
+        self.assertTrue(all(c.active for c in wv.fixes))
         self.assertEqual([m.retained for m in self.rt.made], [1, 1])
         self.assertTrue(self.b.present(URL, "w1", "dark") is False)     # one at a time
         self.assertTrue(self.b.start(URL))
@@ -832,13 +848,39 @@ class OwnViewTest(unittest.TestCase):
         self.b.stop(to_terminal=True)                           # the terminal is asked once
         self.assertEqual(self.rt.center.posted, ["hideWebView"] * 2)
 
+    def test_room_left_under_the_page(self):
+        """Issue 185: down to the screen's bottom, to the keyboard's top while a field is typed in, one constraint at a
+        time; the next build knows."""
+        self.assertFalse(self.b.fit(False))                     # no own view
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        self.assertFalse(self.b.state()["pinned"])
+        view, wv = self.own().contents, self.own().contents.subviews[0]
+        bottom = lambda: [c.b for c in view.constraints() if c.a.name == "bottomAnchor"]
+        self.assertEqual(bottom(), [view.guide.topAnchor()])
+        for typing, to in ((False, view.bottomAnchor()), (True, view.guide.topAnchor()), (False, view.bottomAnchor())):
+            self.assertTrue(self.b.fit(typing))
+            self.assertEqual((bottom(), len(view.constraints())), ([to], 4))
+        self.assertEqual(self.rt.window.ended, 2)               # a-Shell's keyboard asked to go once more
+        self.assertTrue(self.b.state()["pinned"])
+        self.assertTrue(self.b.hand_over()["pinned"])
+
+    def test_whether_a_shell_is_in_front(self):
+        self.assertFalse(self.b.active())                       # a-Shell's browser: not asked
+        self.assertTrue(self.b.present(URL, "w1", "system"))
+        self.assertTrue(self.b.active())
+        self.rt.app.state = 2
+        self.assertFalse(self.b.active())
+        self.rt.main = lambda fn, **kw: setattr(self.rt, "stuck", True) or fn(1)     # stopped by iOS as it was asked
+        self.assertFalse(self.b.active())
+        self.assertFalse(self.rt.stuck)
+
     def test_an_update_hands_it_over(self):
         self.assertTrue(self.b.present(URL, "w1", "system"))
         vc = self.own()
         self.b.stop(keep=True)
         self.assertEqual((self.rt.events, vc.dismissed), (["present"], False))
         given = self.b.hand_over()
-        self.assertEqual(set(given), {"vc", "wv", "window", "close"})
+        self.assertEqual(set(given), {"vc", "wv", "window", "pinned", "close"})
         self.assertIsNone(self.b.own)
         self.assertIsNone(self.b.hand_over())
         saved = bridge.ashell.is_ashell, bridge.Runtime
@@ -898,7 +940,7 @@ class OwnViewTest(unittest.TestCase):
         self.assertEqual((self.wv.blanked, other.blanked, elsewhere.blanked), (1, 1, 0))    # taken or not
         self.assertEqual((self.b.views, self.wv.retained, other.retained), ([], 0, 0))      # all put back
         self.assertTrue(self.wv.swipes and not self.wv.up.nav.hidden)
-        self.assertEqual(self.b.state(), {"on": True, "own": True, "edges": True})
+        self.assertEqual(self.b.state(), {"on": True, "own": True, "pinned": False, "edges": True})
         self.assertEqual(self.b.windows(), ["w1"])              # its own view's window only: the browsers show nothing
         self.assertEqual(len(self.rt.made), 2)
 

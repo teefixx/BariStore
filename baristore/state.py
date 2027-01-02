@@ -133,11 +133,11 @@ def read_text(name, default=""):
 # automatic), the anisette servers the user added, the sources whose news
 # is off, the proxy kept and whether it is used (else the environment's, if any;
 # off for one kept by 1.6.4-alpha.1 or 2, which did not try it), the Apple
-# ID in use (accounts.py), the version whose news the user saw (update.py).
+# ID in use (accounts.py), the remote endpoint ("" the loopback VPN, session.remote), the version whose news the user saw (update.py).
 DEFAULTS = {"theme": "system", "language": "", "oled": True, "increased_memory": False,
             "remove_extensions": False, "watch_app": False, "install_main_profile": "", "keep_id": True, "setup_done": False,
             "anisette": "", "anisette_servers": [], "fallback_auto": True, "fallback_manual": False,
-            "jit_scripts": {}, "news_off": [], "proxy": "", "proxy_on": False, "account": "", "version_seen": ""}
+            "jit_scripts": {}, "news_off": [], "proxy": "", "proxy_on": False, "endpoint": "", "account": "", "version_seen": ""}
 
 _settings_lock = threading.Lock()
 

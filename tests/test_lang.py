@@ -252,7 +252,10 @@ class Catalogs(unittest.TestCase):
                     if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                         texts.append((node.lineno, arg.value))
             if name == "app":
-                from baristore.apple import anisette
+                from baristore.apple import anisette, gsa
+                from baristore.device import session
+                texts += [(0, v) for k, v in vars(session).items() if k.isupper() and isinstance(v, str) and " " in v]
+                texts.append((0, str(gsa.RequestRefused("{0}"))))
                 texts += [(0, s) for s in (anisette.NO_ANSWER, anisette.NO_USE, anisette.ALONE_NO_ANSWER,
                                            anisette.ALONE_NO_USE)]
                 texts += [(node.lineno, node.value.value) for node in tree.body if isinstance(node, ast.Assign)

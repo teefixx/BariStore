@@ -427,9 +427,9 @@ class Opened(unittest.TestCase):
             self.assertEqual((got["name"], got["app"]), ("One", "AB"))
             added = self.app.link_add(got["id"])
             self.assertEqual((added["message"], added["key"], added["app"], added["url"]), ("One", "a.b", "AB", url))
-            # Two of one key in a source: the catalog keeps the first, and so does the question.
+            # Two apps of one identifier in a source: the question names both (issue 187).
             files["https://dup.example/s.json"] = source_doc("Dup", ("d.e", "DE + Extra"), ("d.e", "DE"))
-            self.assertEqual(self.ready(["sourceapp", "https://dup.example/s.json", "d.e"])["app"], "DE + Extra")
+            self.assertEqual(self.ready(["sourceapp", "https://dup.example/s.json", "d.e"])["names"], ["DE", "DE + Extra"])
             self.assertEqual(self.ready(["sourceapp", url, "c.d"])["error"], "One does not offer this app: c.d.")
             got = self.ready(["sourceapp", url, "a.b"])
             self.assertEqual((got["have"], got["key"]), (url, "a.b"))

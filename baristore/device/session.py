@@ -13,9 +13,12 @@ device's services refuse it, so installing and refreshing need Wi-Fi, and
 that is said at once, before any port is knocked on."""
 
 import errno
+import ipaddress
+import itertools
 import json
 import os
 import queue
+import re
 import selectors
 import socket
 import struct
@@ -42,6 +45,12 @@ NO_ROUTE = "No connection to the device. Join Wi-Fi and connect the loopback VPN
 NO_ANSWER = "The device stopped answering. Turn the loopback VPN off and on, then try again."
 NOT_FOUND = "The device's pairing service does not answer. Restart the device, then try again."
 MOVED = "The device's pairing service moved. Try again."
+OWN_ADDRESS = ("The loopback VPN gives the device 10.7.0.1 as its own address, so nothing comes back from it. "
+               "Set its tunnel IP to 10.7.1.1 (LocalDevVPN), or use Clash Mi.")
+NO_ENDPOINT = "The remote endpoint does not answer. Check its address and the VPN that leads to it."
+ENDPOINT_PORT = ("The device's pairing service does not answer at the remote endpoint. "
+                 "Check its port, or restart the device and try again.")
+ENDPOINT_TUNNEL = "The remote endpoint does not carry the device's other ports. It has to pass every TCP port, unchanged."
 SEARCHING = "Looking for the device's pairing service (%d%%)."
 
 
@@ -80,6 +89,73 @@ def override_endpoint():
     v = os.environ.get("BARISTORE_DEVICE", "")
     host, _, port = v.rpartition(":")
     return (host, int(port)) if host and port.isdigit() else None
+
+
+def remote_address(text):
+    """(host, port or None) of a remote endpoint as typed: an IPv4 address or a name, with the RemotePairing service's
+    port when it is known. ValueError."""
+    m = re.fullmatch(r"([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::([0-9]{1,5}))?", text.strip())
+    port = int(m[2]) if m and m[2] else None
+    if not m or len(m[1]) > 253 or port is not None and not 0 < port < 65536:
+        raise ValueError(text)
+    if re.fullmatch(r"[0-9.]+", m[1]):
+        ipaddress.IPv4Address(m[1])
+    return m[1], port
+
+
+def remote():
+    """Options › Loopback VPN › Remote endpoint (issue 179): where a reflector on another machine answers for the
+    device, in place of a loopback VPN's 10.7.0.1. None when there is none."""
+    try:
+        return remote_address(state.settings()["endpoint"])
+    except ValueError:
+        return None
+
+
+def _resolved(host):
+    try:
+        return socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+    except (OSError, UnicodeError) as e:
+        log("device: the remote endpoint's address: %s" % e)
+        raise NoRoute(NO_ENDPOINT) from e
+
+
+def _reached(host, port, wait):
+    """Whether a remote endpoint is there: a connection to the pairing service's port is taken or refused. (Its echo is
+    not asked for: one that forwards to the device, rather than reflect, has none.)"""
+    try:
+        socket.create_connection((_resolved(host), port or _saved_port() or PAIRING_PORT), timeout=wait).close()
+    except (ConnectionRefusedError, ConnectionResetError):
+        pass
+    except (OSError, NoRoute):
+        return False
+    return True
+
+
+def _find_remote(host, port):
+    """Where the pairing service answers at a remote endpoint. Its dynamic ports are not searched: that is another
+    machine's to answer, and the device says its port by mDNS."""
+    address = _resolved(host)
+    saved = _saved_port()
+    first = [port] if port else [p for p in (saved, PAIRING_PORT) if p]
+    for p in itertools.chain(first, () if port else (q for q in advertised_ports() if q not in first)):
+        k = knock(address, p, 5)
+        if k == ANSWERED:
+            if p not in (port, saved, PAIRING_PORT):
+                _save_port(p)
+            return address, p
+        log("device: the remote endpoint %s on port %d" % ("does not answer" if k == SILENT else "refused", p))
+        if k == SILENT:
+            raise NoRoute(NO_ENDPOINT)
+    raise OpenError(ENDPOINT_PORT)
+
+
+def try_remote(host, port, record):
+    """Whether the device is reached through a remote endpoint, its dynamic tunnel port too: OpenError says why not.
+    Before pairing (`record` None), its pairing service alone."""
+    where = _find_remote(host, port)
+    if record is not None:
+        Session(record, where, elsewhere=True).close()
 
 
 def _bind_random(s):
@@ -175,7 +251,10 @@ def tcp_echo(host, data, wait):
 def looped(wait):
     """Whether a loopback VPN hands back what is sent to 10.7.0.1, asked both
     ways at once: a datagram (every packet reflected) and a TCP connection
-    (TCP alone)."""
+    (TCP alone). With a remote endpoint, whether it is there."""
+    elsewhere = remote()
+    if elsewhere:
+        return _reached(*elsewhere, max(wait, 2))
     word = ("BariStore %s" % os.urandom(8).hex()).encode()
     got = {}
 
@@ -208,6 +287,8 @@ def route(airplane=False, force=False):
     loopback VPN is asked."""
     if override_endpoint():
         return None
+    elsewhere = remote()
+    airplane = airplane and not elsewhere       # nothing leads to another machine there
     if not force and netinfo.wifi_joined() is False and not (airplane and netinfo.cellular_up() is False):
         _once("wifi", "device: not on Wi-Fi")
         return NO_WIFI_JIT if airplane else NO_WIFI
@@ -217,8 +298,9 @@ def route(airplane=False, force=False):
     end = time.monotonic() + VPN_WAIT
     while not looped(0.6):
         if time.monotonic() >= end:
-            _once("vpn", "device: the loopback VPN did not answer in %d s" % VPN_WAIT)
-            return NO_VPN
+            _once("vpn", "device: the %s did not answer in %d s" % ("remote endpoint" if elsewhere else "loopback VPN",
+                                                                    VPN_WAIT))
+            return NO_ENDPOINT if elsewhere else NO_VPN
         time.sleep(0.3)
     _said.clear()
     return None
@@ -386,6 +468,9 @@ class _Search:
             self.done.set()
 
     def _find(self):
+        elsewhere = remote()
+        if elsewhere:
+            return _find_remote(*elsewhere)
         tried, saved = [], _saved_port()
         for port in [p for p in (saved, PAIRING_PORT) if p]:
             k = knock(LOOPBACK, port, 5)
@@ -403,12 +488,19 @@ class _Search:
             # the device had is the one it has, unless it was restarted.
             log("device: not on Wi-Fi; the device refused on %s" % ", ".join(map(str, tried)))
             raise NoRoute(OFF_WIFI)
-        for port in advertised_ports():
+        said = advertised_ports()
+        for port in said:
             if port not in tried and knock(LOOPBACK, port, 5) == ANSWERED:
                 log("device: the pairing service answers on %d (mDNS)" % port)
                 _save_port(port)
                 return LOOPBACK, port
             tried.append(port)
+        # A tunnel whose own address is 10.7.0.1 never lets a packet for it out: the device answers itself, and its
+        # services refuse that (issue 184). Where the device said its port, there is nothing to search for.
+        own = netinfo.owns(LOOPBACK)
+        if own and said:
+            log("device: %s is the VPN's own address here, and every port refused" % LOOPBACK)
+            raise NoRoute(OWN_ADDRESS)
         log("device: %d is not the pairing service; searching the other dynamic ports" % PAIRING_PORT)
         started = time.monotonic()
         ports = [p for p in range(PAIRING_PORT + 1, 65536) if p != 62078 and p not in tried]
@@ -416,7 +508,7 @@ class _Search:
         found = _sweep(ports, self._progress)
         log("device: searched %d ports in %.0f s" % (len(ports), time.monotonic() - started))
         if found is None:
-            raise OpenError(NOT_FOUND)
+            raise OpenError(OWN_ADDRESS if own else NOT_FOUND)
         log("device: the pairing service answers on %d" % found)
         _save_port(found)
         return LOOPBACK, found
@@ -556,9 +648,9 @@ def _connects(ports, window, rate, wait, silent, answered, done):
 class Tunnel:
     """Pair-verify, createListener, TLS-PSK, CDTunnel, and our TCP stack on
     it. `where`: the RemotePairing service's (host, port), as `endpoint`
-    found it."""
+    found it; `elsewhere`: a remote endpoint's."""
 
-    def __init__(self, record, where, identified=False):
+    def __init__(self, record, where, identified=False, elsewhere=False):
         host, pairing_port = where
         try:
             self.control = rppairing.Control.open(host, pairing_port, record, identified)
@@ -567,7 +659,7 @@ class Tunnel:
         except rppairing.Refused as e:
             # It answered a moment ago (endpoint): the next time it is looked for again.
             log("device: %s" % e)
-            if host == LOOPBACK:
+            if host == LOOPBACK or elsewhere:
                 _forget_port()
             raise OpenError(MOVED)
         except rppairing.VerifyError as e:
@@ -588,6 +680,9 @@ class Tunnel:
             reader, writer = tls_psk.connect(self.sock, self.control.psk)
         except (OSError, tls_psk.TlsError) as e:
             self.close()
+            if elsewhere:
+                log("device: tunnel port %d: %s" % (port, e))
+                raise OpenError(ENDPOINT_TUNNEL)
             raise OpenError("tunnel port %d: %s" % (port, e))
         log("device: TLS-PSK tunnel up on port %d" % port)
         try:
@@ -685,8 +780,8 @@ class Tunnel:
 
 
 class Session:
-    def __init__(self, record, where, identified=False):
-        self.tunnel = Tunnel(record, where, identified)
+    def __init__(self, record, where, identified=False, elsewhere=False):
+        self.tunnel = Tunnel(record, where, identified, elsewhere)
         try:
             rsd = self.tunnel.stack.connect(self.tunnel.rsd_port)
             try:

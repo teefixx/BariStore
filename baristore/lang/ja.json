@@ -1211,5 +1211,18 @@
  "No app opened {0}. Is it installed?": "{0}を開くアプリがありませんでした。インストールされていますか？",
  "Sending to {0}": "{0}に送信中",
  "Sent to {0}": "{0}に送信しました",
- "Couldn't send to {0}": "{0}に送信できませんでした"
+ "Couldn't send to {0}": "{0}に送信できませんでした",
+ "Enter an IPv4 address or a name, such as 100.64.0.5 or 100.64.0.5:49152.": "IPv4アドレスか名前を入力してください。例：100.64.0.5、100.64.0.5:49152",
+ "For a loopback that runs on another machine, such as a router or a server reached over a VPN. It has to hand back every TCP port to this device, not one alone. The device still needs Wi-Fi.": "ルーターやVPN経由で接続するサーバーなど、別のマシンで動くループバック用です。1つのポートだけでなく、すべてのTCPポートをこのデバイスに戻す必要があります。デバイスには引き続きWi-Fiが必要です。",
+ "Remote endpoint": "リモートエンドポイント",
+ "The port is optional: BariStore finds it.": "ポートは省略できます。BariStoreが見つけます。",
+ "These are guides, not settings: nothing here turns on by itself. Make each one in the Shortcuts app.": "これは設定ではなく手順の説明です。ここにあるものは自動ではオンになりません。それぞれを「ショートカット」アプリで作成してください。",
+ "The loopback VPN gives the device 10.7.0.1 as its own address, so nothing comes back from it. Set its tunnel IP to 10.7.1.1 (LocalDevVPN), or use Clash Mi.": "loopback VPNが10.7.0.1をデバイス自身のアドレスにしているため、そこから何も戻りません。トンネルIPを10.7.1.1に変更するか（LocalDevVPN）、Clash Miを使ってください。",
+ "The remote endpoint does not answer. Check its address and the VPN that leads to it.": "リモートエンドポイントが応答しません。アドレスと、そこへつながるVPNを確認してください。",
+ "The device's pairing service does not answer at the remote endpoint. Check its port, or restart the device and try again.": "リモートエンドポイントでデバイスのペアリングサービスが応答しません。ポートを確認するか、デバイスを再起動してからもう一度お試しください。",
+ "The remote endpoint does not carry the device's other ports. It has to pass every TCP port, unchanged.": "リモートエンドポイントがデバイスのほかのポートを通していません。すべてのTCPポートを変更せずに通す必要があります。",
+ "The remote endpoint is connected.": "リモートエンドポイントに接続しました。",
+ "Google Drive's download limit for this file is reached. Try again in a day.": "このファイルはGoogle Driveのダウンロード上限に達しました。1日後にもう一度お試しください。",
+ "The download is a web page, not an IPA. Tell the source's owner.": "ダウンロードされたのはIPAではなくWebページです。ソースの管理者に知らせてください。",
+ "Apple refused the sign-in without looking at the Apple ID ({0}). Update BariStore, or try again later.": "AppleはApple IDを確認せずにサインインを拒否しました（{0}）。BariStoreをアップデートするか、あとでもう一度お試しください。"
 }

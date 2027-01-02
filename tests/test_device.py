@@ -21,6 +21,7 @@ import unittest
 import uuid
 import zipfile
 import zlib
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -1054,6 +1055,68 @@ class Finding(unittest.TestCase):
         self.assertEqual(session.route(), session.NO_VPN)
         self.assertLess(time.monotonic() - started, 1.5)
 
+    def test_a_vpn_whose_own_address_is_the_loopback_s(self):
+        # Issue 184: what is sent to 10.7.0.1 stays in the device, whose ports refuse it. Where the device said its
+        # port nothing is searched for; else the search's end says it.
+        owns, sweeps = [True], []
+        for name, value in (("knock", lambda *a: session.CLOSED), ("advertised_ports", lambda: said),
+                            ("_sweep", lambda *a: sweeps.append(1))):
+            p = patch.object(session, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        with patch.object(session.netinfo, "wifi_joined", lambda: True), \
+                patch.object(session.netinfo, "owns", lambda addr: owns[0]):
+            for own, said, searched, words in ((True, [50001], 0, session.OWN_ADDRESS), (True, [], 1, session.OWN_ADDRESS),
+                                               (False, [50001], 1, session.NOT_FOUND)):
+                owns[0] = own
+                sweeps.clear()
+                with self.assertRaises(session.OpenError) as e:
+                    session._Search()._find()
+                self.assertEqual((str(e.exception), len(sweeps)), (words, searched))
+        text = "utun4: flags=8051<UP,POINTOPOINT,RUNNING>\n\tinet %s --> 10.7.0.1 netmask 0xffffffff\n"
+        for addr, own in (("10.7.0.1", True), ("10.7.1.1", False)):
+            with patch.object(session.netinfo, "run_ifconfig", lambda: (text % addr, "")):
+                self.assertEqual(session.netinfo.owns("10.7.0.1"), own)
+
+    def test_a_remote_endpoint(self):
+        """Issue 179: another address than the loopback VPN's, which is then not asked; the port given, kept or said by
+        mDNS, and no search through another machine's ports."""
+        for text, want in ((" 100.64.0.5 ", ("100.64.0.5", None)), ("nas.local:50000", ("nas.local", 50000))):
+            self.assertEqual(session.remote_address(text), want)
+        for text in ("", "300.1.1.1", "1.2.3", "a b", "host:0", "host:70000", "http://host", "::1", "-a"):
+            with self.assertRaises(ValueError):
+                session.remote_address(text)
+        os.environ.pop("BARISTORE_DEVICE", None)
+        device = handshake_server(DEVICE_REPLY)
+        self.addCleanup(helpers.stop, device)
+        port = device.getsockname()[1]
+        closed = socket.create_server(("127.0.0.1", 0))
+        refused = closed.getsockname()[1]
+        closed.close()
+        self.addCleanup(session.state.save_settings, {"endpoint": ""})
+        self.addCleanup(session._forget_port)
+        use = lambda text: session.state.save_settings({"endpoint": text})
+        never = lambda *a, **k: self.fail("asked with a remote endpoint")
+        with patch.object(session, "udp_echo", never), patch.object(session, "tcp_echo", never), \
+                patch.object(session, "_sweep", never), patch.object(session, "PAIRING_PORT", refused), \
+                patch.object(session, "advertised_ports", lambda: [port]), patch.object(session, "VPN_WAIT", 0), \
+                patch.object(session.netinfo, "wifi_joined", lambda: True):
+            for text in ("127.0.0.1:%d" % port, "localhost"):
+                use(text)
+                self.assertIsNone(session.route())
+                self.assertEqual(session.endpoint(), ("127.0.0.1", port))
+            self.assertEqual(session._saved_port(), port)       # mDNS's, kept
+            use("127.0.0.1:%d" % refused)
+            self.assertIsNone(session.route())                  # a machine is there, the service is not
+            with self.assertRaises(session.OpenError) as e:
+                session.endpoint()
+            self.assertEqual(str(e.exception), session.ENDPOINT_PORT)
+            use("no-such-name.invalid")
+            self.assertEqual(session.route(), session.NO_ENDPOINT)
+            with patch.object(session.netinfo, "wifi_joined", lambda: False), \
+                    patch.object(session.netinfo, "cellular_up", lambda: False):
+                self.assertEqual(session.route(airplane=True), session.NO_WIFI)
+
     def test_one_search_for_everyone(self):
         os.environ.pop("BARISTORE_DEVICE", None)
         calls, release = [], threading.Event()
@@ -1132,6 +1195,16 @@ class Tunnel(unittest.TestCase):
             t.stack.connect(RSD_PORT)
         except Exception:
             pass
+
+    def test_a_remote_endpoint_that_carries_one_port_alone(self):
+        self.device(self.record.host.public_key())
+        closed = socket.create_server(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+        closed.close()
+        with patch.object(rppairing.Control, "create_tcp_listener", lambda c: port), \
+                self.assertRaises(session.OpenError) as e:
+            session.Session(self.record, session.endpoint(), elsewhere=True)
+        self.assertEqual(str(e.exception), session.ENDPOINT_TUNNEL)
 
     def test_a_host_the_device_does_not_know(self):
         d = self.device(crypto.ed25519_public(os.urandom(32)))

@@ -1211,5 +1211,18 @@
  "No app opened {0}. Is it installed?": "沒有 App 打開 {0}。是否已安裝？",
  "Sending to {0}": "正在傳送到 {0}",
  "Sent to {0}": "已傳送到 {0}",
- "Couldn't send to {0}": "無法傳送到 {0}"
+ "Couldn't send to {0}": "無法傳送到 {0}",
+ "Enter an IPv4 address or a name, such as 100.64.0.5 or 100.64.0.5:49152.": "請輸入 IPv4 位址或名稱，例如 100.64.0.5 或 100.64.0.5:49152。",
+ "For a loopback that runs on another machine, such as a router or a server reached over a VPN. It has to hand back every TCP port to this device, not one alone. The device still needs Wi-Fi.": "適用於在其他機器上執行的回送，例如路由器或透過 VPN 連接的伺服器。它必須把所有 TCP 連接埠都送回此裝置，而不只是一個連接埠。裝置仍然需要 Wi-Fi。",
+ "Remote endpoint": "遠端端點",
+ "The port is optional: BariStore finds it.": "連接埠可不填：BariStore 會自行尋找。",
+ "These are guides, not settings: nothing here turns on by itself. Make each one in the Shortcuts app.": "這些是指南，不是設定：這裡的任何內容都不會自行開啟。請在「捷徑」App 中逐一製作。",
+ "The loopback VPN gives the device 10.7.0.1 as its own address, so nothing comes back from it. Set its tunnel IP to 10.7.1.1 (LocalDevVPN), or use Clash Mi.": "loopback VPN 把 10.7.0.1 設成了裝置自己的位址，因此沒有任何內容從那裡傳回。請將通道 IP 設為 10.7.1.1（LocalDevVPN），或使用 Clash Mi。",
+ "The remote endpoint does not answer. Check its address and the VPN that leads to it.": "遠端端點沒有回應。請檢查它的位址以及通往它的 VPN。",
+ "The device's pairing service does not answer at the remote endpoint. Check its port, or restart the device and try again.": "裝置的配對服務在遠端端點上沒有回應。請檢查連接埠，或重新啟動裝置後再試一次。",
+ "The remote endpoint does not carry the device's other ports. It has to pass every TCP port, unchanged.": "遠端端點沒有轉送裝置的其他連接埠。它必須原樣傳遞所有 TCP 連接埠。",
+ "The remote endpoint is connected.": "遠端端點已連接。",
+ "Google Drive's download limit for this file is reached. Try again in a day.": "此檔案已達到 Google Drive 的下載上限。請一天後再試。",
+ "The download is a web page, not an IPA. Tell the source's owner.": "下載到的是網頁，不是 IPA。請告知來源的維護者。",
+ "Apple refused the sign-in without looking at the Apple ID ({0}). Update BariStore, or try again later.": "Apple 未查看 Apple ID 就拒絕了登入（{0}）。請更新 BariStore，或稍後再試。"
 }

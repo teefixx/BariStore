@@ -152,6 +152,12 @@ def discover():
     return info
 
 
+def owns(addr):
+    """Whether `addr` is one of this device's own."""
+    text, _ = run_ifconfig()
+    return any(e["addr"] == addr for i in parse_ifconfig(text) for e in i["inet"])
+
+
 def beside(wifi, addr):
     """Whether `addr` is another device's on the network of `wifi` (discover's)."""
     try:

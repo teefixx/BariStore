@@ -41,24 +41,34 @@ class WrongPassword(LoginError):
 
 
 class UnknownAccount(WrongPassword):
-    """-20970, before the password is sent: Apple knows no account by this address. (A request that does not name its
-    app got it too, whatever the address: APP.)"""
+    """-20970, before the password is sent: Apple knows no account by this address, or refuses the request whatever the
+    address (RequestRefused)."""
 
     def __str__(self):
         return "Apple does not know this Apple ID (%s). Check the email address." % self.args[0]
 
 
+class RequestRefused(LoginError):
+    """-20970 for every address (`refuses_all`): Apple wants something else of the client, and the account is fine."""
+
+    def __str__(self):
+        return ("Apple refused the sign-in without looking at the Apple ID (%s). "
+                "Update BariStore, or try again later." % self.args[0])
+
+
 # The app a sign-in comes from: since 2026-12-25 Apple answers a password exchange that names none with -20970, without
-# looking at the account (issues 118, 121; SideInstaller 2.7.1 found it). Any name does; only that exchange needs it.
+# looking at the account (issues 118, 121; SideInstaller 2.7.1 found it). Any name does.
 APP = {"X-Apple-I-Client-Bundle-Id": "io.github.barismd.baristore", "X-Apple-Client-App-Name": "BariStore"}
 
+# An address that cannot be an Apple ID (example.com is nobody's). Apple answers it with -1 once it looks for the
+# account, and with -20970 when it refused the request before.
+NOBODY = "nobody@example.com"
+
 # "Possible environment mismatch": Apple refuses most new identities made without a serial number so, for good and before
-# it looks at the account; one made with anisette.SERIAL it takes. Every sideloader sends the same one, so Apple can stop
-# taking it: after SERIAL_TRIES refused with it the next are made without. A sign-in offers up to IDENTITIES of them, 4 s
-# each, on each of two servers.
+# it looks at the account (anisette.new_serial). A sign-in offers up to IDENTITIES of them, 4 s each, on each of two
+# servers.
 MISMATCH = -29004
 IDENTITIES = 5
-SERIAL_TRIES = 2
 
 
 class IdentityRefused(LoginError):
@@ -217,7 +227,7 @@ class GrandSlam:
         return http.Headers([("Content-Type", kind), ("Accept", kind),
                              ("X-Mme-Client-Info", self.info["client_info"]),
                              ("User-Agent", self.info["user_agent"]),
-                             ("X-Xcode-Version", "14.2 (14C18)"),
+                             ("X-Xcode-Version", "27.0 (27A5218g)"),
                              ("X-Apple-App-Info", "com.apple.gs.xcode.auth")])
 
     def url(self, key):
@@ -381,6 +391,28 @@ def _other(f, *args):
         raise Other(str(e)) from e
 
 
+def cpd(h):
+    """What the requests to gsService say of the device (`h`) and, as Apple's own, of the app."""
+    return dict(h.cpd(), capp=APP["X-Apple-Client-App-Name"], cbid=APP["X-Apple-I-Client-Bundle-Id"])
+
+
+def init_request(h, client, email):
+    return request_body({"A2k": client.public(), "cpd": cpd(h), "o": "init", "ps": ["s2k", "s2k_fo"], "u": email})
+
+
+def refuses_all(gs):
+    """Whether Apple answers this client with -20970 whoever signs in."""
+    try:
+        reply = _post(gs, _other(gs.url, "gsService"), init_request(_other(gs.headers), srp.Client(srp.GRANDSLAM), NOBODY),
+                      APP)
+    except LoginError as e:
+        log("gsa: could not ask whether Apple refuses every sign-in: %s" % e)
+        return False
+    status = reply.get("Status") if isinstance(reply.get("Status"), dict) else {}
+    log("gsa: Apple answers an address that is nobody's with %s" % status.get("ec"))
+    return status.get("ec") == -20970
+
+
 # What srp_login ends in: ("logged_in", spd), ("devices", spd, sent) where
 # `sent` means Apple pushed a code already (hsc 409), or ("phone", spd).
 
@@ -389,18 +421,14 @@ def srp_login(gs, email, password):
     headers = _other(gs.headers)
     client = srp.Client(srp.GRANDSLAM)
 
-    def init(h):
-        return request_body({"A2k": client.public(), "cpd": h.cpd(), "o": "init", "ps": ["s2k", "s2k_fo"],
-                             "u": email})
-
-    r1 = _post(gs, url, init(headers), APP)
+    r1 = _post(gs, url, init_request(headers, client, email), APP)
     # Windows-library servers get hsc 434 (-22421) on a machine's first
     # sign-in, with resync data for ADI; once applied, the same request works.
     sim = _resync_sim(r1)
     if sim is not None:
         log("gsa: Apple asked for an anisette resync (hsc 434)")
         headers = _other(gs.resync, sim)
-        r1 = _post(gs, url, init(headers), APP)
+        r1 = _post(gs, url, init_request(headers, client, email), APP)
     check(r1)
 
     def data(d, k):
@@ -424,7 +452,7 @@ def srp_login(gs, email, password):
     x = srp.x_without_user(srp.GRANDSLAM, salt, derived)
     session = _other(client.process, email.encode(), salt, b_pub, x)
 
-    r2 = _post(gs, url, request_body({"M1": session.client_proof, "c": c, "cpd": headers.cpd(), "o": "complete",
+    r2 = _post(gs, url, request_body({"M1": session.client_proof, "c": c, "cpd": cpd(headers), "o": "complete",
                                       "u": email}), APP)
     check(r2)
     if not srp.same(data(r2, "M2"), session.server_proof):
@@ -700,9 +728,9 @@ def app_token(gs, account):
     headers = _other(gs.headers)
     checksum = hmac.new(account.session_key, b"apptokens" + account.adsid.encode() + app.encode(),
                         hashlib.sha256).digest()
-    request = {"app": [app], "c": account.c, "checksum": checksum, "cpd": headers.cpd(), "o": "apptokens",
+    request = {"app": [app], "c": account.c, "checksum": checksum, "cpd": cpd(headers), "o": "apptokens",
                "u": account.adsid, "t": account.idms_token}
-    reply = _post(gs, _other(gs.url, "gsService"), request_body(request))
+    reply = _post(gs, _other(gs.url, "gsService"), request_body(request), APP)
     check(reply)
     sealed = reply.get("et")
     if not isinstance(sealed, bytes):
@@ -778,7 +806,8 @@ def login(email, password, ask, status):
     * No code (NoCode): the other claim is tried; that claim is not tried
       again on other servers (Apple decides it by the client).
     * -20101/-20970/-22406 (credentials) stop at once: more attempts with the
-      same password risk a lock.
+      same password risk a lock. A -20970 every address gets (RequestRefused)
+      is no such answer: as HTTP 503, with a new identity.
     * An identity its own server refuses is made anew there, once.
     * An identity Apple refuses with MISMATCH is made anew at once, there and
       as the same client, up to IDENTITIES times; then one more server is
@@ -788,7 +817,7 @@ def login(email, password, ask, status):
       other server changes (issue 53: "no anisette server answered" hid it)."""
     email = email.strip().lower()
     last, silent = Other(anisette.NO_ANSWER), True
-    refused, no_code, attempts, no_bag, mismatched, numbered = [], [], 0, 0, 0, 0
+    refused, no_code, attempts, no_bag, mismatched = [], [], 0, 0, 0
     route = saved_route()
     anisette.refresh_routes()
     for server in anisette.attempts(route[0] if route else None):
@@ -833,9 +862,22 @@ def login(email, password, ask, status):
             status("Signing in to Apple" if attempts == 1 else "Signing in to Apple (attempt %d)" % attempts)
             log("gsa: trying %s as %s (%s)" % (host, claim, gs.info["client_info"]))
             try:
-                account = login_on(gs, email, password, ask)
+                with gs.anisette_lock:
+                    gs.anisette.renew_serial()
+                try:
+                    account = login_on(gs, email, password, ask)
+                except UnknownAccount as e:
+                    if refuses_all(gs):
+                        raise RequestRefused(e.args[0]) from e
+                    raise
                 gs.route = (server, claim, adv)
                 return gs, account
+            except RequestRefused as e:
+                log("gsa: %s as %s: refused before the account (%s)" % (host, claim, e.args[0]))
+                with gs.anisette_lock:
+                    gs.anisette.forget()
+                refused.append(claim)
+                last = e
             except ServiceRefused as e:
                 log("gsa: %s as %s: %s" % (host, claim, e.args[0]))
                 refused.append(claim)
@@ -846,9 +888,8 @@ def login(email, password, ask, status):
                 last = e
             except IdentityRefused as e:
                 log("gsa: %s as %s: identity refused (%s)" % (host, claim, e.args[0]))
-                numbered += e.mismatch() and bool(gs.anisette.serial)
                 with gs.anisette_lock:
-                    gs.anisette.forget(anisette.SERIAL if numbered < SERIAL_TRIES else "")
+                    gs.anisette.forget()
                 last = e
                 if e.mismatch():
                     mismatched += 1
@@ -893,7 +934,13 @@ def resume():
             raise SignInLost("the identity it was made with is gone")
         try:
             try:
-                app_token(gs, account)
+                try:
+                    app_token(gs, account)
+                except UnknownAccount:
+                    if not gs.anisette.renew_serial():
+                        raise
+                    log("gsa: Apple no longer takes the serial number every sideloader sent: another, once more")
+                    app_token(gs, account)
             except ServiceRefused:
                 # A saved session uses one route. Retry only this token request.
                 log("gsa: HTTP 503 renewing the saved token, retrying once in 2 s")

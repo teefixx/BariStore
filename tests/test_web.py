@@ -994,7 +994,10 @@ class Web(unittest.TestCase):
     def test_a_blank_page_loaded_again_by_the_bridge(self):
         # With the bridge, in its own web view (no history entry), and only while a-Shell shows it.
         class Bridge:
-            on, shows, reloaded = True, True, 0
+            on, shows, reloaded, own = True, True, 0, None
+
+            def active(self):
+                return False
 
             def shown(self):
                 return self.shows
@@ -1012,6 +1015,33 @@ class Web(unittest.TestCase):
         b.shows = False
         self.watch_through([0.5, 0.06, 0.06], lambda w: True, asked=now, bridge=b)
         self.assertEqual(b.reloaded, 1)
+
+    def test_the_own_view_s_page_that_went_black(self):
+        """Issue 186: iOS ends the page's process, and nothing loads BariStore's own view again. After a stop whatever
+        the page said before it; with no stop, once it asks nothing with a-Shell in front."""
+        class Bridge:
+            on, own, front, reloaded = True, object(), True, 0
+
+            def shown(self):
+                return True
+
+            def active(self):
+                return self.front
+
+            def reload(self):
+                self.reloaded += 1
+        now = time.time()
+        b = Bridge()
+        self.watch_through([0.5, 0.06, 0.06], lambda w: True, asked=now, left=now + 0.01, bridge=b)
+        self.assertEqual(b.reloaded, 1)
+        alive = lambda w: setattr(w, "asked_at", time.time()) or True
+        for front, answers, silent, reloads in ((True, lambda w: True, 0.2, 1), (False, lambda w: True, 0.2, 0),
+                                                (True, alive, 0.3, 0), (True, lambda w: True, 60, 0)):
+            b = Bridge()
+            b.front = front
+            with patch.object(web.Web, "lost", silent), patch.object(web.Web, "shown", 1):
+                self.watch_through([0.1] * 26, answers, asked=now, bridge=b)
+            self.assertEqual(b.reloaded, reloads, (front, silent))
 
     def test_the_page_there_or_left(self):
         before = time.time()

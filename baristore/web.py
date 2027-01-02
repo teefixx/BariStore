@@ -430,6 +430,7 @@ class Web:
     every = 3               # watch: seconds between asks of its own address
     wait_page = 1.5         # after a stop, the page that was there asks within this, or it is loaded again
     shown = 3               # front: the page asks for the state every 0.9 s while it is shown
+    lost = 8                # an own view whose page asks nothing for this long with a-Shell in front lost its process
     silent = 15             # a shown page that asks nothing for this long as a module's program works is gone
 
     def __init__(self, app, port, key, on_quit, bridge=None):
@@ -493,9 +494,13 @@ class Web:
         make the listener again too. A shown page that falls silent while a
         module's program works was ended by iOS, for the memory it took: the
         program is not started again (it would do the same), its task ends,
-        and the page is loaded again."""
+        and the page is loaded again. BariStore's own view, which nothing
+        else loads again, is looked at with no stop seen too (issue 186: iOS
+        ends the web process behind a-Shell while it runs on): a page that
+        asks nothing for `lost` seconds, a-Shell being in front for the last
+        three of them."""
         misses, last, asked, back, there, asked_again = 0, time.time(), time.time(), 0.0, False, 0.0
-        feed_check = 0
+        feed_check, started, look_at, in_front = 0, time.time(), 0.0, 0.0
         while not self.stopped.wait(self.tick):
             now = time.time()
             if now >= feed_check and self.front():
@@ -503,7 +508,8 @@ class Web:
                 threading.Thread(target=anisette.refresh, daemon=True, name="anisette-list").start()
             if now - last > self.gap:
                 log("web: a-Shell was stopped for %d s" % (now - last))
-                back, there, asked_again = now, self.asked_at > self.left_at, now
+                back, asked_again = now, now
+                there = self.bridge.own is not None or self.asked_at > self.left_at      # the own view has no other page
                 if not self.answers(timeout=0.5):
                     self.make_again()
                 misses, asked = 0, time.time()
@@ -521,6 +527,17 @@ class Web:
             if at and heard and not at.lost and self.shown_at > self.app.hidden_at and time.time() - heard >= self.silent:
                 at.lost, asked_again = True, time.time()
                 self.page_again()
+            if at or self.quitting or now - max(heard, started) < self.lost:
+                in_front = 0.0
+            elif now >= look_at:
+                look_at = now + 1
+                if not self.bridge.active():
+                    in_front = 0.0
+                elif not in_front:
+                    in_front = now          # a page that is there asks as it comes back: given a moment
+                elif now - in_front >= self.shown:
+                    asked_again, in_front = time.time(), 0.0
+                    self.page_again()
             if back and time.time() - back >= self.wait_page:
                 if there and self.asked_at < back:
                     self.page_again()
@@ -687,7 +704,7 @@ def _options(r):
 # The actions the log has no use for: those that read, poll or follow the page, and those that start a task, whose
 # "task: start" line says it.
 QUIET = frozenset((
-    "answer", "check", "cache_size", "log", "checks", "front", "history", "bridge_bar", "window_shows", "app_ids",
+    "answer", "check", "cache_size", "log", "checks", "front", "fit", "history", "bridge_bar", "window_shows", "app_ids",
     "ipa_info", "check_self_update", "check_updates", "lc_apps", "certificates", "kept_certificates",
     "catalog_refresh", "copy", "dismiss", "wait_check", "link_done", "link_send", "open_link", "open_shortcuts", "clashmi_profile",
     "pair", "import_pairing", "login", "reauthenticate", "sources_import", "install", "install_local", "ipa_fetch", "lc_install", "lc_install_local",
@@ -1007,6 +1024,8 @@ def action(app, r, web):
             return ok(app.set_proxy(_s(r, "kind"), _s(r, "server"), _s(r, "user"), _s(r, "password")))
         if name == "proxy_on":
             return ok(app.turn_proxy(r.get("on") is True, r.get("forget") is True))
+        if name == "endpoint":
+            return ok(app.set_endpoint(_s(r, "address")))
         if name == "anisette":
             return ok(app.set_anisette(_s(r, "url")))
         if name == "anisette_add":
@@ -1053,7 +1072,7 @@ def action(app, r, web):
             return ok()
         if name == "settings":
             patch = r.get("settings") if isinstance(r.get("settings"), dict) else {}
-            state.save_settings({k: v for k, v in patch.items() if not k.startswith("proxy")})      # tried first (_use_proxy)
+            state.save_settings({k: v for k, v in patch.items() if k != "endpoint" and not k.startswith("proxy")})    # tried first
             if "theme" in patch:
                 # BariStore's own view follows, from a thread of its own: the page has its answer first.
                 threading.Thread(target=bridge_follows, args=(web,), daemon=True, name="bridge-setting").start()
@@ -1103,6 +1122,8 @@ def action(app, r, web):
             web.bridge.start(web.url())
             app.refresh_old_catalog()
             return ok()
+        if name == "fit":
+            return ok("fitted" if web.bridge.fit(r.get("typing") is True) else "")
         if name == "window_shows":
             # A `baristore` run in another window: does that window show the page already (M8)?
             # With an own view, never a-Shell's browser: another window's (an iPad's) is brought in front and

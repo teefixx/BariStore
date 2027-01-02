@@ -1274,5 +1274,18 @@
  "No app opened {0}. Is it installed?": "{0} adresini hiçbir uygulama açmadı. Yüklü mü?",
  "Sending to {0}": "{0} adresine gönderiliyor",
  "Sent to {0}": "{0} adresine gönderildi",
- "Couldn't send to {0}": "{0} adresine gönderilemedi"
+ "Couldn't send to {0}": "{0} adresine gönderilemedi",
+ "Enter an IPv4 address or a name, such as 100.64.0.5 or 100.64.0.5:49152.": "Bir IPv4 adresi veya ad girin; örneğin 100.64.0.5 ya da 100.64.0.5:49152.",
+ "For a loopback that runs on another machine, such as a router or a server reached over a VPN. It has to hand back every TCP port to this device, not one alone. The device still needs Wi-Fi.": "Yönlendirici veya VPN ile ulaşılan bir sunucu gibi başka bir makinede çalışan loopback içindir. Tek bir bağlantı noktasını değil, tüm TCP bağlantı noktalarını bu aygıta geri vermelidir. Aygıtın yine Wi-Fi'ye ihtiyacı vardır.",
+ "Remote endpoint": "Uzak uç nokta",
+ "The port is optional: BariStore finds it.": "Bağlantı noktası isteğe bağlıdır: BariStore bulur.",
+ "These are guides, not settings: nothing here turns on by itself. Make each one in the Shortcuts app.": "Bunlar ayar değil, kılavuzdur: burada hiçbir şey kendiliğinden açılmaz. Her birini Kestirmeler uygulamasında oluşturun.",
+ "The loopback VPN gives the device 10.7.0.1 as its own address, so nothing comes back from it. Set its tunnel IP to 10.7.1.1 (LocalDevVPN), or use Clash Mi.": "Loopback VPN, 10.7.0.1'i aygıta kendi adresi olarak veriyor; bu yüzden oradan hiçbir şey geri gelmiyor. Tünel IP'sini 10.7.1.1 yapın (LocalDevVPN) veya Clash Mi kullanın.",
+ "The remote endpoint does not answer. Check its address and the VPN that leads to it.": "Uzak uç nokta yanıt vermiyor. Adresini ve ona götüren VPN'i kontrol edin.",
+ "The device's pairing service does not answer at the remote endpoint. Check its port, or restart the device and try again.": "Aygıtın eşleme hizmeti uzak uç noktada yanıt vermiyor. Bağlantı noktasını kontrol edin veya aygıtı yeniden başlatıp tekrar deneyin.",
+ "The remote endpoint does not carry the device's other ports. It has to pass every TCP port, unchanged.": "Uzak uç nokta aygıtın diğer bağlantı noktalarını taşımıyor. Tüm TCP bağlantı noktalarını değiştirmeden geçirmelidir.",
+ "The remote endpoint is connected.": "Uzak uç nokta bağlı.",
+ "Google Drive's download limit for this file is reached. Try again in a day.": "Google Drive'ın bu dosya için indirme sınırına ulaşıldı. Bir gün sonra yeniden deneyin.",
+ "The download is a web page, not an IPA. Tell the source's owner.": "İndirilen dosya IPA değil, bir web sayfası. Kaynağın sahibine bildirin.",
+ "Apple refused the sign-in without looking at the Apple ID ({0}). Update BariStore, or try again later.": "Apple, Apple Kimliği'ne bakmadan girişi reddetti ({0}). BariStore'u güncelleyin veya daha sonra yeniden deneyin."
 }

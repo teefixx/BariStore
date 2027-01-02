@@ -463,7 +463,7 @@ def parse_source(doc, source):
                 "warning": _text(ours(v), "warning") or
                 ("A beta track (%s): pre-release builds may be unstable." % channel if channel else "")}
 
-    apps = []
+    apps, same_id = [], {}
     for a in _list(doc, "apps"):
         listed_id = _text(a, "bundleIdentifier")
         bundle_id = _text(ours(a), "bundleIdentifier") or listed_id
@@ -495,15 +495,59 @@ def parse_source(doc, source):
         if not versions:
             continue
         copy = _text(ours(a), "copy")
-        catalog_key = _text(ours(a), "key") or bundle_id
         for v in versions:
             v["copy"] = copy
-        apps.append({"key": catalog_key, "bundle_id": bundle_id, "name": _text(a, "name"),
+        key = _text(ours(a), "key")
+        if not key:
+            same_id.setdefault(bundle_id, []).append(len(apps))
+        apps.append({"key": key or bundle_id, "bundle_id": bundle_id, "name": _text(a, "name"),
                      "developer": _text(a, "developerName"), "subtitle": _text(a, "subtitle"),
                      "description": _text(a, "localizedDescription"), "icon": _text(a, "iconURL"),
                      "tint": _text(a, "tintColor"), "category": _text(a, "category").lower(),
                      "recommended": listed_id in recommended, "screenshots": screenshots(a), "versions": versions})
+    for at in same_id.values():
+        if len(at) > 1:
+            _tell_apart([apps[i] for i in at])
     return name, apps
+
+
+VARIANT = "#"
+
+
+def _tell_apart(apps):
+    """Keys for one source's entries of the same identifier (issue 187: a source of 251 apps had 125 YouTubes, of which
+    one was shown). Those whose names differ in version numbers alone are one app: its newest has the key an update is
+    looked for under, the older ones a key of their own, which offers only themselves. Where every entry is one app,
+    that key is the identifier, as in the sources that list an app once."""
+    variants = {}
+    for a in apps:
+        name = re.sub(r"\bv?\d+(?:\.\d+)+\b", " ", a["name"].lower())
+        variants.setdefault("-".join(re.findall(r"\w+", name)), []).append(a)
+    for name, same in variants.items():
+        newest = max(same, key=lambda a: _when(a["versions"][0]["date"]) or 0)
+        for a in same:
+            if len(variants) > 1:
+                a["key"] += VARIANT + name
+            if a is not newest:
+                a["key"] += VARIANT + hashlib.sha256(a["versions"][0]["url"].encode()).hexdigest()[:12]
+
+
+def moved_key(catalog, e, origin):
+    """The key an installed app (`e`, from the source `origin`) has in the catalog now, where its source lists its
+    identifier otherwise than when it was installed (_tell_apart): the entry it was downloaded from, else the only one.
+    None when its key is there, or it cannot be told."""
+    if e.store_key.split(VARIANT)[0] != e.original_id:
+        return None
+    here = [a for a in catalog if a["bundle_id"] == e.original_id and a["key"].split(VARIANT)[0] == e.original_id and
+            any(v["source_url"] == origin for v in a["versions"])]
+    if any(a["key"] == e.store_key for a in here):
+        return None
+    from_it = [a for a in here if any(v["source_url"] == origin and v["url"] == e.source_url for v in a["versions"])]
+    if from_it:
+        key, keys = from_it[0]["key"], {a["key"] for a in here}
+        newest = key.rpartition(VARIANT)[0]     # an older entry's app, where its updates are
+        return newest if newest in keys else key
+    return here[0]["key"] if len(here) == 1 else None
 
 
 NEWS_PER_SOURCE = 10
@@ -1055,6 +1099,18 @@ def whole_zip(path):
     return found[1] < size if found[0] == "zip64" else found[1] + found[2] <= size
 
 
+def _web_page(path):
+    """What to say of a download that is a web page: a file host answers its limits and its questions with one, HTTP
+    200 (issue 177). None for anything else."""
+    with open(path, "rb") as f:
+        head = f.read(65536).lstrip(b"\xef\xbb\xbf \t\r\n")
+    if not re.match(rb"<(!doctype html|html|head|!--)", head, re.I):
+        return None
+    if b"Google Drive - Quota exceeded" in head:
+        return "Google Drive's download limit for this file is reached. Try again in a day."
+    return "The download is a web page, not an IPA. Tell the source's owner."
+
+
 def download(v, progress):
     """Downloads `v` into ~/.baristore/ipas/, reusing a complete earlier
     copy; streamed to disk a mebibyte at a time, never whole in memory.
@@ -1098,6 +1154,10 @@ def download(v, progress):
         if length is not None and done != length:
             log("store: %s: %d of %d bytes" % (v["url"], done, length))
             raise RuntimeError("The download broke off (%d of %d MB)." % (done // 1000000, length // 1000000))
+        page = _web_page(partial)
+        if page:
+            log("store: %s: a web page of %d bytes, not an IPA" % (v["url"], done))
+            raise RuntimeError(page)
         if v["sha256"] and h.hexdigest() != v["sha256"].lower():
             raise RuntimeError("The download does not match its published SHA-256.")
         if not whole_zip(partial):

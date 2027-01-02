@@ -1295,5 +1295,18 @@
  "No app opened {0}. Is it installed?": "Nessuna app ha aperto {0}. È installata?",
  "Sending to {0}": "Invio a {0}",
  "Sent to {0}": "Inviato a {0}",
- "Couldn't send to {0}": "Impossibile inviare a {0}"
+ "Couldn't send to {0}": "Impossibile inviare a {0}",
+ "Enter an IPv4 address or a name, such as 100.64.0.5 or 100.64.0.5:49152.": "Inserisci un indirizzo IPv4 o un nome, come 100.64.0.5 o 100.64.0.5:49152.",
+ "For a loopback that runs on another machine, such as a router or a server reached over a VPN. It has to hand back every TCP port to this device, not one alone. The device still needs Wi-Fi.": "Per un loopback che funziona su un'altra macchina, come un router o un server raggiunto tramite VPN. Deve restituire a questo dispositivo tutte le porte TCP, non una sola. Il dispositivo ha comunque bisogno del Wi-Fi.",
+ "Remote endpoint": "Endpoint remoto",
+ "The port is optional: BariStore finds it.": "La porta è facoltativa: la trova BariStore.",
+ "These are guides, not settings: nothing here turns on by itself. Make each one in the Shortcuts app.": "Queste sono guide, non impostazioni: qui nulla si attiva da solo. Crea ognuna nell'app Comandi Rapidi.",
+ "The loopback VPN gives the device 10.7.0.1 as its own address, so nothing comes back from it. Set its tunnel IP to 10.7.1.1 (LocalDevVPN), or use Clash Mi.": "La VPN di loopback dà al dispositivo 10.7.0.1 come proprio indirizzo, quindi da lì non torna nulla. Imposta il suo IP del tunnel su 10.7.1.1 (LocalDevVPN) o usa Clash Mi.",
+ "The remote endpoint does not answer. Check its address and the VPN that leads to it.": "L'endpoint remoto non risponde. Controlla il suo indirizzo e la VPN che vi porta.",
+ "The device's pairing service does not answer at the remote endpoint. Check its port, or restart the device and try again.": "Il servizio di abbinamento del dispositivo non risponde all'endpoint remoto. Controlla la porta, oppure riavvia il dispositivo e riprova.",
+ "The remote endpoint does not carry the device's other ports. It has to pass every TCP port, unchanged.": "L'endpoint remoto non trasporta le altre porte del dispositivo. Deve far passare tutte le porte TCP, senza modifiche.",
+ "The remote endpoint is connected.": "L'endpoint remoto è connesso.",
+ "Google Drive's download limit for this file is reached. Try again in a day.": "Il limite di download di Google Drive per questo file è stato raggiunto. Riprova tra un giorno.",
+ "The download is a web page, not an IPA. Tell the source's owner.": "Il download è una pagina web, non un IPA. Avvisa chi gestisce la sorgente.",
+ "Apple refused the sign-in without looking at the Apple ID ({0}). Update BariStore, or try again later.": "Apple ha rifiutato l'accesso senza guardare l'Apple ID ({0}). Aggiorna BariStore o riprova più tardi."
 }

@@ -80,12 +80,18 @@ def _report(app, checks):
     for k, v in netinfo.summary():
         add(k, v)
     add("DNS", dns())
+    elsewhere = session.remote()
+    if elsewhere:
+        host, port = elsewhere
+        add("endpoint", "%s, %s" % (netinfo.shown(host) if host.replace(".", "").isdigit() else "a name",
+                                    "port %d" % port if port else "no port given"))
     why = session.route()
-    add("connection", "Wi-Fi and the loopback VPN" if why is None else why)
+    add("connection", "Wi-Fi and the %s" % ("remote endpoint" if elsewhere else "loopback VPN") if why is None else why)
     add("device port", "%s" % (session._saved_port() or "%d (none saved)" % session.PAIRING_PORT))
     if checks and why is None:
         try:
-            add("pairing svc", "%s:%d" % session.endpoint())
+            host, port = session.endpoint()
+            add("pairing svc", "%s:%d" % (netinfo.shown(host), port))
         except Exception as e:
             add("pairing svc", str(e))
     record = flow.load_record()
@@ -147,7 +153,7 @@ def environment():
 
 def private_words(app):
     """What a log must not show: the Apple ID, its owner's names and its
-    team's, the device's name and UDID and those of the devices modules
+    team's, the remote endpoint, the device's name and UDID and those of the devices modules
     paired with (a name that is only its kind stays), the added
     certificates' names and teams."""
     words = []
@@ -163,6 +169,9 @@ def private_words(app):
         words += [record.peer.name, record.peer.udid]
     setup = app.i["setup"]
     words += [setup["device_name"], setup["udid"]]
+    elsewhere = session.remote()
+    if elsewhere and netinfo.shown(elsewhere[0]) != elsewhere[0]:       # a private address may be shown
+        words.append(elsewhere[0])
     for d in devices.everyone():
         words += [d.name, d.about.get("udid")]
     try:

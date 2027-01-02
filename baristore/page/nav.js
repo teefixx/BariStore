@@ -585,7 +585,7 @@ const KEPT = { app: ["key", "v", "offer"], category: ["cat", "filter"], search: 
   srcimport: ["text", "sent", "invalid", "already"], addipa: ["url"], local: ["ipa"], enterprises: [], enterprise: [], certificate: ["serial"],
   updates: [], appids: [], news: [], story: ["id", "src"], newssources: [],
   installed: ["id"], account: [], pairing: [], install: [], appearance: [], language: [], shortcuts: [], help: [], storage: [],
-  about: [], certs: [], anisette: [], proxy: [], log: [], home: [], lcapps: [], lcapp: ["id"], scripts: [], loopback: [], donate: [],
+  about: [], certs: [], anisette: [], proxy: [], log: [], home: [], lcapps: [], lcapp: ["id"], scripts: [], loopback: [], endpoint: [], donate: [],
   modules: [], module: ["id"], modfolder: ["id"], modnews: ["id"], modulesource: ["id"], moddevice: ["module", "id"] };
 function saveNav() {
   if (closed) return;
@@ -673,7 +673,7 @@ const TITLES = {
   newssources: () => t("News sources"), lcapps: () => t("In LiveContainer"), scripts: () => t("JIT scripts"), enterprises: () => t("Added certificates"), certs: () => t("Apple certificates"), anisette: () => t("Anisette server"), proxy: () => t("Proxy"), log: () => t("Log"), reuse: () => t("Reuse an App ID"),
   enterprise: () => t("Add a certificate"), certificate: (p) => S.setup.enterprise.find((c) => c.serial === p.serial)?.team_name || t("Certificates"),
   report: (p) => p.type === "bug" ? t("Report a problem") : t("Request or suggestion"),
-  loopback: () => t("Loopback VPN"), donate: () => t("Support BariStore"),
+  loopback: () => t("Loopback VPN"), endpoint: () => t("Remote endpoint"), donate: () => t("Support BariStore"),
 };
 /** The bar's line and title come once the page is scrolled; an app page's icon and Install, once its own are gone. */
 function lineNav(el) {
@@ -877,6 +877,26 @@ function checkTyping() {
   const a = document.activeElement, typing = typable(a) && a.isConnected;
   document.body.classList.toggle("typing", typing);
   if (!typing) unroom();       // the room a field near the bottom was given (below), gone with its focus
+  fitView(typing);
+}
+/** BariStore's own view ends at the keyboard's top. On an iPhone where room stays under it with no field typed in
+ *  (issue 185: a bar of a-Shell's keyboard that iOS still counts), the bridge takes it down to the screen's bottom, and
+ *  back to the keyboard's top while a field has the focus. */
+let fitTimer = 0, fitted = null;      // what the bridge was asked last: typing or not; null: nothing yet
+const roomBelow = () => Math.round((innerWidth < innerHeight ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) - innerHeight);
+function fitView(typing) {
+  if (!S?.bridge?.own || !/iPhone/.test(navigator.userAgent)) return;
+  if (S.bridge.pinned || fitted != null) { if (typing !== (fitted ?? false)) askFit(typing); return; }
+  clearTimeout(fitTimer);
+  // Not as a keyboard goes or the device turns: room that stays.
+  if (!typing && roomBelow() > 20) fitTimer = setTimeout(() => {
+    if (!document.hidden && !typable(document.activeElement) && roomBelow() > 20) askFit(false);
+  }, 1200);
+}
+function askFit(typing) {
+  const was = fitted;
+  fitted = typing;
+  act("fit", { typing }).then((r) => { if (!r.ok || !r.message) fitted = was; });
 }
 document.addEventListener("focusin", checkTyping);
 document.addEventListener("focusout", () => setTimeout(checkTyping, 0));
@@ -887,7 +907,7 @@ addEventListener("resize", () => requestAnimationFrame(() => {
   if (typable(a)) {
     if (innerHeight < seenH) keyboardH = seenH - innerHeight;
     a.scrollIntoView({ block: "nearest" });
-  } else seenH = innerHeight;
+  } else { seenH = innerHeight; fitView(false); }
 }));
 /** A field near the bottom of a page (Install options' custom bundle ID, `#customid`): at focus the web view is still as
  *  tall as before the keyboard, so the field lies where the keyboard will be and WebKit reveals it by panning the whole

@@ -1274,5 +1274,18 @@
  "No app opened {0}. Is it installed?": "Geen app heeft {0} geopend. Is hij geïnstalleerd?",
  "Sending to {0}": "Versturen naar {0}",
  "Sent to {0}": "Verstuurd naar {0}",
- "Couldn't send to {0}": "Versturen naar {0} mislukt"
+ "Couldn't send to {0}": "Versturen naar {0} mislukt",
+ "Enter an IPv4 address or a name, such as 100.64.0.5 or 100.64.0.5:49152.": "Voer een IPv4-adres of een naam in, zoals 100.64.0.5 of 100.64.0.5:49152.",
+ "For a loopback that runs on another machine, such as a router or a server reached over a VPN. It has to hand back every TCP port to this device, not one alone. The device still needs Wi-Fi.": "Voor een loopback die op een andere machine draait, zoals een router of een server die via een VPN bereikbaar is. Die moet alle TCP-poorten aan dit apparaat teruggeven, niet één. Het apparaat heeft nog steeds wifi nodig.",
+ "Remote endpoint": "Extern eindpunt",
+ "The port is optional: BariStore finds it.": "De poort is optioneel: BariStore vindt die.",
+ "These are guides, not settings: nothing here turns on by itself. Make each one in the Shortcuts app.": "Dit zijn handleidingen, geen instellingen: niets hier gaat vanzelf aan. Maak ze elk in de Opdrachten-app.",
+ "The loopback VPN gives the device 10.7.0.1 as its own address, so nothing comes back from it. Set its tunnel IP to 10.7.1.1 (LocalDevVPN), or use Clash Mi.": "De loopback-VPN geeft het apparaat 10.7.0.1 als eigen adres, dus er komt niets van terug. Zet het tunnel-IP op 10.7.1.1 (LocalDevVPN) of gebruik Clash Mi.",
+ "The remote endpoint does not answer. Check its address and the VPN that leads to it.": "Het externe eindpunt reageert niet. Controleer het adres en de VPN die ernaartoe leidt.",
+ "The device's pairing service does not answer at the remote endpoint. Check its port, or restart the device and try again.": "De koppelservice van het apparaat reageert niet op het externe eindpunt. Controleer de poort, of start het apparaat opnieuw op en probeer het nog eens.",
+ "The remote endpoint does not carry the device's other ports. It has to pass every TCP port, unchanged.": "Het externe eindpunt geeft de andere poorten van het apparaat niet door. Het moet alle TCP-poorten ongewijzigd doorlaten.",
+ "The remote endpoint is connected.": "Het externe eindpunt is verbonden.",
+ "Google Drive's download limit for this file is reached. Try again in a day.": "De downloadlimiet van Google Drive voor dit bestand is bereikt. Probeer het over een dag opnieuw.",
+ "The download is a web page, not an IPA. Tell the source's owner.": "De download is een webpagina, geen IPA. Laat het de eigenaar van de bron weten.",
+ "Apple refused the sign-in without looking at the Apple ID ({0}). Update BariStore, or try again later.": "Apple weigerde de aanmelding zonder naar de Apple ID te kijken ({0}). Werk BariStore bij of probeer het later opnieuw."
 }
